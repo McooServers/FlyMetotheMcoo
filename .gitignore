@@ -21,10 +21,18 @@ bin/
 
 # Test logs and generated evidence (kept locally only)
 *.log
-!docs/evidence/*.log
 logs/
 crash-reports/
 screenshots/
+
+# Local internal dev docs (kept locally only, never committed)
+/PLAN.md
+/REQUIREMENTS.md
+/GUI_DESIGN_MAPPING.md
+/HIORE_MODEL_PREVIEW.md
+/GEMINI.md
+/docs/archive/
+/docs/evidence/
 
 # OS noise
 .DS_Store

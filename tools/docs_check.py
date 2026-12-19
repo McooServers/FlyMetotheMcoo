@@ -2,7 +2,10 @@
 """Development-doc consistency check for Fly Me to the Mcoo.
 
 Checks (fails with non-zero exit so it can gate commits / `gradle check`):
-  1. gradle.properties mod_version follows <year>.<features>.<fixes>+<mc> and matches PLAN.md.
+  0. Local-only internal docs (PLAN/REQUIREMENTS/GUI mapping/HiOrE preview/archive/evidence)
+     are checked when present and skipped gracefully in a clean clone.
+  1. gradle.properties mod_version follows <year>.<features>.<fixes>+<mc> and matches PLAN.md
+     (when PLAN.md exists locally).
   2. No un-marked stale terms (Velocity / D12 / G7 / 跨服) or overturned facts
      (REPAIRING / 切子服 / 会同步 scoreboard tags) in active docs.
   3. D12 must not read "已确认" alongside "Velocity".
@@ -31,6 +34,18 @@ ACTIVE_DOCS = [
     "GUI_DESIGN_MAPPING.md",
     "VEHICLE_PACK_SPEC.md",
 ]
+# Internal docs are gitignored and kept locally: check them when present, skip in a clean clone.
+LOCAL_INTERNAL_DOCS = {
+    "PLAN.md",
+    "REQUIREMENTS.md",
+    "HIORE_MODEL_PREVIEW.md",
+    "GUI_DESIGN_MAPPING.md",
+}
+# References to these paths may be dangling in a clean clone without being broken links.
+LOCAL_INTERNAL_REF_RE = re.compile(
+    r"^(?:PLAN\.md|REQUIREMENTS\.md|GUI_DESIGN_MAPPING\.md|HIORE_MODEL_PREVIEW\.md|GEMINI\.md)$"
+    r"|^docs/(?:archive|evidence)/"
+)
 ARCHIVED_DOCS = [
     "FEASIBILITY.md",
     "HIORE_3D_PREVIEW_REQUIREMENTS.md",
@@ -41,10 +56,33 @@ PLANNED_OR_EXTERNAL_MD = {
 }
 PLANNED_EVIDENCE_RE = re.compile(r"^docs/evidence/(T\d+|Phase\d+).*\.md$")
 errors = []
+skipped_local_docs = []
 
 
 def read(rel_path: str) -> str:
     return (ROOT / rel_path).read_text(encoding="utf-8")
+
+
+def read_optional(rel_path: str) -> str | None:
+    path = ROOT / rel_path
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
+def load_active_docs() -> dict[str, str]:
+    """Load active docs. Missing local internal docs are skipped; public docs must exist."""
+    texts = {}
+    for fn in ACTIVE_DOCS:
+        text = read_optional(fn)
+        if text is not None:
+            texts[fn] = text
+        elif fn in LOCAL_INTERNAL_DOCS:
+            skipped_local_docs.append(fn)
+        else:
+            errors.append(f"{fn}: 仓库公开文档缺失")
+    return texts
+
+
+ACTIVE_DOC_TEXTS = load_active_docs()
 
 
 # 1) version format & single-source consistency (gradle.properties -> PLAN.md)
@@ -57,18 +95,19 @@ if m:
 else:
     errors.append("gradle.properties: 缺少 mod_version")
 
-plan_text = read("PLAN.md")
-plan_ver_line = next((l for l in plan_text.splitlines() if "当前版本" in l), "")
-if version and version not in plan_ver_line:
-    errors.append(f"PLAN.md 的“当前版本”未包含 gradle.properties 中的 {version}")
+plan_text = ACTIVE_DOC_TEXTS.get("PLAN.md")
+if plan_text is not None:
+    plan_ver_line = next((l for l in plan_text.splitlines() if "当前版本" in l), "")
+    if version and version not in plan_ver_line:
+        errors.append(f"PLAN.md 的“当前版本”未包含 gradle.properties 中的 {version}")
 
 # 2) stale terms & overturned technical facts across all active docs (skip dated history rows)
 ALLOW_CROSS_SERVER = ["作废", "取消", "不做跨服", "单一生存服", "仅保留历史", "历史", "不跨服"]
 STALE_CROSS_SERVER = re.compile(r"Velocity|D12|G7|跨服")
 OVERTURNED_FACTS = re.compile(r"\bREPAIRING\b|切子服|会同步\s*scoreboard\s*tags")
 
-for fn in ACTIVE_DOCS:
-    for i, line in enumerate(read(fn).splitlines(), 1):
+for fn, text in ACTIVE_DOC_TEXTS.items():
+    for i, line in enumerate(text.splitlines(), 1):
         s = line.strip()
         if s.startswith("| 2026-"):
             continue
@@ -78,40 +117,48 @@ for fn in ACTIVE_DOCS:
             errors.append(f"{fn}:{i}: 包含已推翻旧结论 -> {s[:80]}")
 
 # 3) D12 contradiction
-for fn in ACTIVE_DOCS:
-    for i, line in enumerate(read(fn).splitlines(), 1):
+for fn, text in ACTIVE_DOC_TEXTS.items():
+    for i, line in enumerate(text.splitlines(), 1):
         if "Velocity" in line and "已确认" in line and "D12" in line:
             errors.append(f"{fn}:{i}: D12 仍写“已确认 Velocity”")
 
 # 4) REQUIREMENTS.md header version is well formed (changelog now lives in git log)
-req_text = read("REQUIREMENTS.md")
-req_ver_match = re.search(r"状态：\*\*v(\d+\.\d+)", req_text)
-if not req_ver_match:
-    errors.append("REQUIREMENTS.md: 顶部缺少 '状态：**vX.Y' 版本标注")
+req_text = ACTIVE_DOC_TEXTS.get("REQUIREMENTS.md")
+if req_text is not None:
+    req_ver_match = re.search(r"状态：\*\*v(\d+\.\d+)", req_text)
+    if not req_ver_match:
+        errors.append("REQUIREMENTS.md: 顶部缺少 '状态：**vX.Y' 版本标注")
 
-# 5) archive cleanliness & G1..G5 evidence presence
-for archived in ARCHIVED_DOCS:
-    if (ROOT / archived).exists():
-        errors.append(f"{archived} 应保留在 docs/archive/，不应留在根目录")
-    if not (ROOT / "docs" / "archive" / archived).is_file():
-        errors.append(f"docs/archive/{archived} 缺失")
+# 5) archive cleanliness & G1..G5 evidence presence (local internal docs: skip if absent)
+archive_dir = ROOT / "docs" / "archive"
+if archive_dir.is_dir():
+    for archived in ARCHIVED_DOCS:
+        if (ROOT / archived).exists():
+            errors.append(f"{archived} 应保留在 docs/archive/，不应留在根目录")
+        if not (archive_dir / archived).is_file():
+            errors.append(f"docs/archive/{archived} 缺失")
+else:
+    skipped_local_docs.append("docs/archive/")
 
 ev = ROOT / "docs" / "evidence"
-names = [p.name.lower() for p in ev.glob("*")] if ev.is_dir() else []
-gate_tokens = {
-    "G1": ["g1"],
-    "G2": ["g2"],
-    "G3": ["g3"],
-    "G4": ["g4-g5", "g4"],
-    "G5": ["g4-g5", "g5"],
-}
-for gate, toks in gate_tokens.items():
-    if not any(any(t in n for t in toks) for n in names):
-        errors.append(f"docs/evidence 缺少 {gate} 的证据文件")
+if ev.is_dir():
+    names = [p.name.lower() for p in ev.glob("*")]
+    gate_tokens = {
+        "G1": ["g1"],
+        "G2": ["g2"],
+        "G3": ["g3"],
+        "G4": ["g4-g5", "g4"],
+        "G5": ["g4-g5", "g5"],
+    }
+    for gate, toks in gate_tokens.items():
+        if not any(any(t in n for t in toks) for n in names):
+            errors.append(f"docs/evidence 缺少 {gate} 的证据文件")
+else:
+    skipped_local_docs.append("docs/evidence/")
 
 # 6) table " || " concatenation (only on Markdown table rows, not Java boolean expressions)
-for fn in ACTIVE_DOCS:
-    for i, line in enumerate(read(fn).splitlines(), 1):
+for fn, text in ACTIVE_DOC_TEXTS.items():
+    for i, line in enumerate(text.splitlines(), 1):
         if line.lstrip().startswith("|") and " || " in line:
             errors.append(f"{fn}:{i}: 表格出现 ' || ' 拼接")
 
@@ -128,20 +175,22 @@ for i, line in enumerate(readme_text.splitlines(), 1):
 
 # 8) backticked local .md references in active docs exist on disk (skip dated history rows)
 MD_REF = re.compile(r"`([A-Za-z0-9_./-]+\.md)`")
-for fn in ACTIVE_DOCS:
-    for i, line in enumerate(read(fn).splitlines(), 1):
+for fn, text in ACTIVE_DOC_TEXTS.items():
+    for i, line in enumerate(text.splitlines(), 1):
         if line.strip().startswith("| 2026-"):
             continue
         for ref in MD_REF.findall(line):
             if ref in PLANNED_OR_EXTERNAL_MD or PLANNED_EVIDENCE_RE.match(ref):
                 continue
             if not (ROOT / ref).is_file():
+                if LOCAL_INTERNAL_REF_RE.match(ref):
+                    continue
                 errors.append(f"{fn}:{i}: 引用了不存在的本地文档 `{ref}`")
 
 # 9) AGENTS.md §2 module boundary must cover every settings.gradle include
 settings_text = read("settings.gradle")
 included_modules = sorted(set(re.findall(r"include\s+['\"]([^'\"]+)['\"]", settings_text)))
-agents_text = read("AGENTS.md")
+agents_text = ACTIVE_DOC_TEXTS.get("AGENTS.md", "")
 if "## 2. 模块边界" not in agents_text:
     errors.append("AGENTS.md: 缺少 '## 2. 模块边界' 章节")
 else:
@@ -219,5 +268,10 @@ if errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"docsCheck OK (version={version}, active_docs={len(ACTIVE_DOCS)}, "
-      f"payload_channels={len(registered_channels)}, max_model_format={max_model})")
+skipped_note = ""
+if skipped_local_docs:
+    skipped = sorted(set(skipped_local_docs))
+    skipped_note = f", local_docs_skipped={len(skipped)} [{', '.join(skipped)}]"
+
+print(f"docsCheck OK (version={version}, active_docs={len(ACTIVE_DOC_TEXTS)}, "
+      f"payload_channels={len(registered_channels)}, max_model_format={max_model}{skipped_note})")

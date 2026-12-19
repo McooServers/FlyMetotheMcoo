@@ -109,7 +109,7 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、GUI 图标等）
 
 ## 6. 远程同步与经验登记
 
-- **GitHub**：远程 `https://github.com/McooServers/FlyMetotheMcoo.git`；推送失败立即切 SSH。每个可验证阶段/非平凡变更后检查 `git status` 与 `.gitignore`，不提交 `.research/`、`build/`、`run/`、`.gradle/`、`.arts/`、`.codeartsdoer/`、`.security/`、日志或密钥，再 commit/push 到 `origin` 当前分支；网络不可用时先本地 commit 并在 `PLAN.md` 记录“已提交未推送”。
+- **GitHub**：远程 `https://github.com/McooServers/FlyMetotheMcoo.git`；推送失败立即切 SSH。每个可验证阶段/非平凡变更后检查 `git status` 与 `.gitignore`，不提交 `.research/`、`build/`、`run/`、`.gradle/`、`.arts/`、`.codeartsdoer/`、`.security/`、日志或密钥。除 `AGENTS.md` 外的内部开发约束与过程文档（`PLAN.md`、`REQUIREMENTS.md`、`GUI_DESIGN_MAPPING.md`、`HIORE_MODEL_PREVIEW.md`、`GEMINI.md`、`docs/archive/`、`docs/evidence/`）仅本地保留、不提交 Git 仓库；再 commit/push 到 `origin` 当前分支。网络不可用时先本地 commit 并在 `PLAN.md` 记录“已提交未推送”。
 - **经验登记**：修复构建/API/渲染/网络/持久化/许可/兼容问题须留**现象 / 根因 / 修复 / 验证**四段记录；有 `alioth` 时当次登记，否则写入 `docs/evidence/` 或提交说明。
 - **发布流程**：“执行发布流程” = 代码与文档远程同步 + GitHub Release + 更新 Wiki，并核验远端结果。从 `gradle.properties` 读版本并同步 `README.md`/`PLAN.md`/需求规格；通过单测、`docsCheck`、构件校验后提交推送并创建 `v<mod_version>` 标签，从标签构建安装 JAR、API 及源码/Javadoc、完整源码与示例包，校验许可/版本/清单/SHA-256 后发布。
 - **本地包同步**：包新增/变更后同步到仓库根 `载具包/`（受 `.gitignore` 排除）；新/更新包用中文 ZIP 外部文件名，包内路径、`pack_id`、定义 ID 遵循规格，现有英文包可直接加载。
