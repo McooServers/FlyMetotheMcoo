@@ -19,6 +19,13 @@ import org.junit.jupiter.api.Test;
 
 /** Wire contracts for the P6-2 ground control, horn and telemetry payloads. */
 class GroundPayloadTest {
+    @Test void garageTuningRoundTripsLegacyAndAwd() {
+        var bounds = new dev.flymetothemcoo.api.GroundTuningBounds(-1,.5f,0,1,-.2f,.5f,-1,1,-1,1);
+        var packet = new dev.flymetothemcoo.adapter262.VehicleNetworking.GarageTuningPayload(java.util.Map.of(
+                "example:old",new dev.flymetothemcoo.api.GarageTuning.Specs(bounds,null),
+                "example:awd",new dev.flymetothemcoo.api.GarageTuning.Specs(bounds,new dev.flymetothemcoo.api.Differential(.45f,.65f,.28f))));
+        assertEquals(packet,roundTrip(dev.flymetothemcoo.adapter262.VehicleNetworking.GarageTuningPayload.CODEC,packet));
+    }
     private static final float EPSILON = 1.0E-4f;
 
     @Test

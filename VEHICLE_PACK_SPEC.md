@@ -1108,6 +1108,8 @@ API 1.8 新增可选 `v4/control_ground_tuning`（`GroundTuningPayload`：实例
 
 漂移模式下，后轴失去抓地、带油门且侧滑角从约 20° 增至 35° 时，持续过度转向逐渐增强。回中仍可能甩尾，反打量影响维持或收小角度，收油后恢复抓地。滑过 90° 时车身可继续旋转并向后滑行。遥测 `driftAngleDeg` 仍表示相对车身纵轴的夹角，需结合 `forwardSpeedMps` 的符号区分倒滑。
 
+高级驾驶手刹按左右后轮接地及滑动附着计算减速，沿水平速度矢量施加。水平总速度小于 0.08 m/s 才允许停车及原地弹射。滑移中的手刹不叠加固定发动机制动或基于侧滑角的指数减速。
+
 API 1.5 允许获胜地面提供方请求 `v4/control_drift`，布局同 `control_ground`，每次只发送一种。仅有效驾驶帧选择漂移分支，轮式偏好独立保存。前后轴在每 tick 四个子步中按接地点侧向速度和地表附着求解。后轴受动力与手刹影响，低速衔接轮式转向和前轴烧胎。跟随镜头水平角限制 ±70°，自由观察优先。
 
 可选 `v4/wheel_steering` C2S 仅传一个布尔值，客户端在驾驶时通过 `canSend` 判断支持后同步本地首选项。服务端只对当前连接本人实际驾驶的实例生效，断线清除。默认关闭。原控制包、遥测布局和存档格式沿用既有版本。
@@ -1277,6 +1279,7 @@ reload 请求
 | S2C | `v4/proxy_ground_tuning_bounds` | `ProxyGroundTuningBoundsPayload` | tracking 建立/重绑时一次；仅 `VehicleType.GROUND` | `entityId`、`downforce`、5 轴 `[min, max]`（10×float） | API 1.8 独立可选通道；同步下压力系数与按剖面/载具包裁决的调校子区间，旧客户端零影响 |
 | S2C | `v4/ground_wheels` | `GroundWheelsPayload` | 仅 GROUND 且 canSend；驾驶员及 32 格内 10 Hz，64 格内 5 Hz，96 格内 2 Hz | 代理 ID、实例 UUID、物理 tick、轮数（1–16）、各轮接地点及动力学数据 | API 1.9 可选，不改旧帧。无四点采样时无有效快照 |
 | S2C | `v4/ground_drive` | `DriveConfigPayload` | 追踪建立，仅支持此通道的客户端 | 代理 ID、实例 UUID、原厂前轴分配、加速和滑行锁止 | API 1.10，前轴分配 0 为后驱，1 为前驱 |
+| S2C | `v4/garage_tuning` | `GarageTuningPayload` | 机库打开或定义重载时，限 canSend | 最多 256 个地面车型，每项为定义 ID、五轴范围及可选原厂差速器 | API 1.11，按机库所选实例 UUID 交给已注册的客户端调校附属，旧 gui_state 帧不变 |
 | C2S | `v4/control_differential` | `DifferentialPayload` | 驾驶员变更时，沿用驾驶限频和归属校验 | 实例 UUID、三个 [-1,1] 调校偏移 | 仅声明传动系统的高级驾驶生效 |
 | S2C | `v4/proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
 | S2C | `v4/proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`、权威 `x/y/z`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags、`actuatorFlags` | 在 112 B 预算内保持 10 Hz；`actuatorFlags` 为 VarInt，仅门/灯光/起落架状态 |

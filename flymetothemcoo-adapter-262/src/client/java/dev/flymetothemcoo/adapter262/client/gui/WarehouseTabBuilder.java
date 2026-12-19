@@ -1,6 +1,9 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
+import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
+import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
+import dev.flymetothemcoo.api.GarageTuning;
 import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
@@ -33,6 +36,7 @@ final class WarehouseTabBuilder {
     private final List<ToggleBinding> toggleBindings = new ArrayList<>();
     private OreButton summonButton;
     private OreButton storeButton;
+    private OreButton tuningButton;
     private OreIconButton favoriteButton;
     private String previewModelId = "";
 
@@ -125,6 +129,23 @@ final class WarehouseTabBuilder {
         storeButton.setEnabled(canStore);
         GaragePlacement.button(storeButton, 681f, 379f, 95f, 20f);
         page.addChild(storeButton);
+        if (GarageTuning.labelKey()!=null && def!=null && "GROUND".equals(def.type())) {
+            var label=net.minecraft.network.chat.Component.translatable(GarageTuning.labelKey()).getString();
+            tuningButton=new OreButton(context,ButtonVariant.SECONDARY,ControlSize.MD,new LiteralText(label),this::openTuning);
+            GaragePlacement.button(tuningButton,574f,344f,202f,22f);
+            tuningButton.setEnabled(instance!=null && ClientGuiState.tuning(def.id())!=null);
+            page.addChild(tuningButton);
+        }
+    }
+
+    private void openTuning() {
+        var def=screen.selectedDef();
+        var car=screen.selectedInstance();
+        if (def==null || car==null || !def.id().equals(car.defId())) return;
+        var specs=ClientGuiState.tuning(def.id());
+        if (specs==null) return;
+        ClientGuiState.rememberSelection(def.id(),car.instanceId());
+        new GarageTuning(car.instanceId(),def.id(),ClientPackLangOverlay.resolve(def.nameKey(),def.name()),specs).open();
     }
 
     /**
@@ -148,6 +169,7 @@ final class WarehouseTabBuilder {
         if (summonButton != null) {
             summonButton.setEnabled(instance != null && GarageViewLogic.canSummon(instance));
         }
+        if (tuningButton!=null) tuningButton.setEnabled(instance!=null && def!=null && ClientGuiState.tuning(def.id())!=null);
         if (storeButton != null) {
             storeButton.setEnabled(instance != null && GarageViewLogic.canStore(instance));
         }

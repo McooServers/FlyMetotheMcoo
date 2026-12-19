@@ -138,7 +138,11 @@ final class DriftDynamics {
             double slipResistance = beta - powerSlide * (beta - Math.clamp(beta, -.85, .85));
             beta += ((omega + (frontForce + rearForce) * .18) * blend - slipResistance * damping) * dt;
             if (Math.abs(beta) >= Math.PI / 2) spinning = true;
-            magnitude *= Math.exp(-dt * Math.abs(beta) * (.32 + (handbrake ? .25 * rearSurface : 0)));
+            if (handbrake) {
+                // Rear contact drag was integrated by the solver. Only add the front
+                // tyres' lateral work, bounded by available friction even on ice.
+                magnitude=Math.max(0,magnitude-dt*4.905*Math.abs(frontForce*Math.sin(beta)));
+            } else magnitude *= Math.exp(-dt * Math.abs(beta) * .32);
             speed = magnitude * Math.cos(beta);
             lateral = magnitude * Math.sin(beta);
         }

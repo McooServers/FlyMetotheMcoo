@@ -88,7 +88,7 @@ public final class FlyMeApi {
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
     /** Current API contract version. */
-    public static final String API_VERSION = "1.10";
+    public static final String API_VERSION = "1.11";
 
     /** Stock front torque fraction and differential lock fractions for the current vehicle. @since 1.10 */
     public static Optional<Differential> currentDifferential() {

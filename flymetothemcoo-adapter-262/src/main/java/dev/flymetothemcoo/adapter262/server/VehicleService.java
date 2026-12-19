@@ -1,5 +1,10 @@
 package dev.flymetothemcoo.adapter262.server;
 
+import dev.flymetothemcoo.adapter262.VehicleNetworking.GarageTuningPayload;
+import dev.flymetothemcoo.api.GarageTuning;
+import dev.flymetothemcoo.api.Differential;
+import dev.flymetothemcoo.api.GroundTuningBounds;
+
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
 import dev.flymetothemcoo.adapter262.net.PayloadWireMetrics;
@@ -87,6 +92,7 @@ public final class VehicleService {
     private static void handle(ServerPlayer player, GuiRequestPayload request) {
         GuiStatePayload state = process(player, request);
         if (ServerPlayNetworking.canSend(player, GuiStatePayload.TYPE)) {
+            if (state.ok() && request.action()==VehicleProtocol.ACTION_OPEN) sendGarageTuning(player);
             ServerPlayNetworking.send(player, state);
         }
         MinecraftServer server = player.level().getServer();
@@ -478,6 +484,22 @@ public final class VehicleService {
                 target.x + width / 2.0, target.y + height, target.z + width / 2.0)
                 .deflate(1.0e-4);
         return level.noBlockCollision(null, box);
+    }
+
+    static void sendGarageTuning(ServerPlayer player) {
+        if (!ServerPlayNetworking.canSend(player, GarageTuningPayload.TYPE)) return;
+        var defs = new java.util.LinkedHashMap<String, GarageTuning.Specs>();
+        for (var def : DefinitionManager.current().all().values()) {
+            var config = def.groundPhysics();
+            if (!def.isGround() || config==null) continue;
+            var b = config.tuningBounds();
+            var d = config.drivetrain();
+            defs.put(def.id(),new GarageTuning.Specs(new GroundTuningBounds(b.gearMin(),b.gearMax(),
+                    b.driftMin(),b.driftMax(),b.brakeMin(),b.brakeMax(),b.suspensionMin(),b.suspensionMax(),
+                    b.steeringMin(),b.steeringMax()), d==null ? null : new Differential(d.front(),d.accel(),d.coast())));
+            if (defs.size()==VehicleProtocol.MAX_MANIFEST_DEFINITIONS) break;
+        }
+        ServerPlayNetworking.send(player,new GarageTuningPayload(defs));
     }
 
     private static GuiStatePayload buildState(ServerPlayer player, String requestId,

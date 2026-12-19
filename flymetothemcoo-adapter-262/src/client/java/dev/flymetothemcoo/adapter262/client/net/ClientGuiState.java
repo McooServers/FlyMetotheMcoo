@@ -20,6 +20,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class ClientGuiState {
+    private static java.util.Map<String,dev.flymetothemcoo.api.GarageTuning.Specs> tuning=java.util.Map.of();
+
+    public static dev.flymetothemcoo.api.GarageTuning.Specs tuning(String id) { return tuning.get(id); }
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/gui");
     private static volatile GuiStatePayload latest;
     private static volatile boolean pendingOpen;
@@ -33,6 +36,9 @@ public final class ClientGuiState {
 
     public static void register() {
         ClientModelCache.init();
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)-> tuning=java.util.Map.of());
+        ClientPlayNetworking.registerGlobalReceiver(dev.flymetothemcoo.adapter262.VehicleNetworking.GarageTuningPayload.TYPE,
+                (payload,context)->context.client().execute(()->tuning=payload.definitions()));
         LegacyV2Discard.register();
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
                 client.execute(() -> ClientModelCache.onJoin(client)));

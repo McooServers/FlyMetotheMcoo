@@ -246,6 +246,7 @@ public final class PackSyncManager {
                     SCHEDULER.pendingBytes(player.getUUID().toString()));
 
             if (ServerPlayNetworking.canSend(player, GuiStatePayload.TYPE)) {
+                VehicleService.sendGarageTuning(player);
                 ServerPlayNetworking.send(player,
                         VehicleService.buildStateForPlayer(player, "Definitions reloaded"));
             }

@@ -3,6 +3,8 @@ package dev.flymetothemcoo.adapter262;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.api.Differential;
+import dev.flymetothemcoo.api.GarageTuning;
+import dev.flymetothemcoo.api.GroundTuningBounds;
 import dev.flymetothemcoo.api.ShipProgram;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
@@ -57,6 +59,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(GroundTuningPayload.TYPE, GroundTuningPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DifferentialPayload.TYPE, DifferentialPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(DriveConfigPayload.TYPE, DriveConfigPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(GarageTuningPayload.TYPE, GarageTuningPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
@@ -204,6 +207,57 @@ public final class VehicleNetworking {
         public static final StreamCodec<RegistryFriendlyByteBuf, DriftPayload> CODEC = VehicleControlCodec.DRIFT;
         @Override public Type<DriftPayload> type() { return TYPE; }
     }
+    public record GarageTuningPayload(Map<String, GarageTuning.Specs> definitions) implements CustomPacketPayload {
+        public static final Type<GarageTuningPayload> TYPE = new Type<>(VehicleProtocol.v4("garage_tuning"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, GarageTuningPayload> CODEC =
+                StreamCodec.of(GarageTuningPayload::write, GarageTuningPayload::read);
+
+        public GarageTuningPayload {
+            definitions = Map.copyOf(definitions);
+            checkCount(definitions.size());
+        }
+
+        private static void checkCount(int count) {
+            if (count < 0 || count > VehicleProtocol.MAX_MANIFEST_DEFINITIONS) {
+                throw new IllegalArgumentException("Invalid garage tuning count");
+            }
+        }
+
+        private static void write(RegistryFriendlyByteBuf buf, GarageTuningPayload payload) {
+            buf.writeVarInt(payload.definitions.size());
+            payload.definitions.forEach((id, specs) -> {
+                buf.writeUtf(id, VehicleProtocol.MAX_DEFINITION_ID_CHARS);
+                var b = specs.bounds();
+                buf.writeFloat(b.gearMin()).writeFloat(b.gearMax());
+                buf.writeFloat(b.driftMin()).writeFloat(b.driftMax());
+                buf.writeFloat(b.brakeMin()).writeFloat(b.brakeMax());
+                buf.writeFloat(b.suspensionMin()).writeFloat(b.suspensionMax());
+                buf.writeFloat(b.steeringMin()).writeFloat(b.steeringMax());
+                var d = specs.differential();
+                buf.writeBoolean(d != null);
+                if (d != null) buf.writeFloat(d.front()).writeFloat(d.accel()).writeFloat(d.coast());
+            });
+        }
+
+        private static GarageTuningPayload read(RegistryFriendlyByteBuf buf) {
+            int count = buf.readVarInt();
+            checkCount(count);
+            Map<String, GarageTuning.Specs> defs = new java.util.HashMap<>();
+            for (int i=0; i<count; i++) {
+                String id = buf.readUtf(VehicleProtocol.MAX_DEFINITION_ID_CHARS);
+                var bounds = new GroundTuningBounds(buf.readFloat(),buf.readFloat(),buf.readFloat(),buf.readFloat(),
+                        buf.readFloat(),buf.readFloat(),buf.readFloat(),buf.readFloat(),buf.readFloat(),buf.readFloat());
+                var d = buf.readBoolean() ? readDiff(buf) : null;
+                if (d != null && (!d.valid() || d.front()<0 || d.accel()<0 || d.coast()<0)) {
+                    throw new IllegalArgumentException("Invalid garage differential");
+                }
+                defs.put(id,new GarageTuning.Specs(bounds,d));
+            }
+            return new GarageTuningPayload(defs);
+        }
+        @Override public Type<GarageTuningPayload> type() { return TYPE; }
+    }
+
     private static void writeDiff(RegistryFriendlyByteBuf buf, UUID id, Differential d) {
         buf.writeUUID(id);
         buf.writeFloat(d.front()); buf.writeFloat(d.accel()); buf.writeFloat(d.coast());

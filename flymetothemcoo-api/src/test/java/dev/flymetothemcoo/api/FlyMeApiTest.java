@@ -28,7 +28,7 @@ class FlyMeApiTest {
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.10", FlyMeApi.API_VERSION);
+        assertEquals("1.11", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 

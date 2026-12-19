@@ -247,6 +247,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
         boolean sport = input.drift() && hasControl && onGround && !inWater && !input.inLava();
+        if (linear && !sport) handbrakePedal=false;
         DriveLayout layout=sport ? (differential==null ? config.drivetrain() : differential) : null;
         float response = config.steeringSmoothing();
         boolean linearUnwind = false;
@@ -310,7 +311,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         // comes from the pack config; nothing branches on a vehicle id.
         boolean launchRequest = !spinning && config.launchControlEnabled() && onGround && hasControl && powered
                 && pressure == 0 && handbrakePedal && throttle > 0.5f
-                && Math.abs(forwardSpeed) < LAUNCH_MAX_ENTRY_SPEED_MPS;
+                && (sport ? Math.hypot(forwardSpeed,lateralSpeed)<STOP_EPSILON_MPS
+                          : Math.abs(forwardSpeed) < LAUNCH_MAX_ENTRY_SPEED_MPS);
         boolean launchRelease = launching && onGround && hasControl && powered
                 && pressure == 0 && !handbrakePedal && throttle > 0.1f
                 && launchCharge >= LAUNCH_MIN_RELEASE_CHARGE;
@@ -348,9 +350,28 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         double footDecel = (brakePedal ? 1 : pressure) * config.braking() * tractionScale;
-        double handDecel = sport ? AxleGrip.handbrakeLimit(config.grip() * rearSurface, footDecel,
-                config.handbrakeDecel()) : config.handbrakeDecel();
-        if (handbrakePedal) {
+        double handDecel = config.handbrakeDecel();
+        if (handbrakePedal && sport) {
+            double grip = rearSurface;
+            if (sample.hasFourWheelHeights()) {
+                grip = .5 * (rearContactGrip(sample.rlHeight(),sample.rlGrip())
+                        + rearContactGrip(sample.rrHeight(),sample.rrGrip()));
+            }
+            // Locked rears slide along the actual travel vector. A nearly broadside car
+            // can have zero forward speed while still moving quickly across the road.
+            double speed = Math.hypot(forwardSpeed,lateralSpeed);
+            double slide = Math.min(1,Math.abs(lateralSpeed)/Math.max(.1,speed));
+            double mu = config.grip() + (Math.min(config.grip(),config.driftGrip())-config.grip())*slide;
+            handDecel = AxleGrip.handbrakeLimit(mu*grip,footDecel,config.handbrakeDecel());
+            double resistance = config.rollingResistance()*9.81 + config.dragCoefficient()*speed*speed*.0022;
+            double remaining = Math.max(0,speed-(handDecel+resistance)*SECONDS_PER_TICK);
+            if (remaining<STOP_EPSILON_MPS) remaining=0;
+            double factor = speed>0 ? remaining/speed : 0;
+            forwardSpeed*=factor;
+            lateralSpeed*=factor;
+            braking=remaining==0;
+            if (forwardSpeed<=0 && Math.abs(lateralSpeed)>.1) spinning=true;
+        } else if (handbrakePedal) {
             forwardSpeed = moveTowardZero(forwardSpeed, handDecel * SECONDS_PER_TICK);
             if (Math.abs(forwardSpeed) < HANDBRAKE_STOP_EPSILON_MPS) {
                 forwardSpeed = 0.0;
@@ -409,7 +430,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         boolean coasting = !hasControl || !powered || Math.abs(throttle) < 0.05f;
-        if (coasting && !braking) {
+        if (coasting && !braking && !(sport && handbrakePedal)) {
             double engineBrake = config.engineBraking();
             double rollingBrake = config.rollingResistance() * 9.81;
             double dragBrake = config.dragCoefficient() * forwardSpeed
@@ -426,7 +447,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double speedScale = inWater ? WATER_SPEED_SCALE : 1.0;
         forwardSpeed = clamp(forwardSpeed, -config.maxReverseSpeed() * speedScale,
                 config.maxForwardSpeed() * speedScale);
-        if (Math.abs(forwardSpeed) < STOP_EPSILON_MPS && !forwardDrive && !reversing) {
+        if (Math.abs(forwardSpeed) < STOP_EPSILON_MPS && !forwardDrive && !reversing
+                && !(sport && handbrakePedal && Math.abs(lateralSpeed)>.01)) {
             forwardSpeed = 0.0;
         }
         if (reversing && forwardSpeed >= 0.0) {
@@ -461,8 +483,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             if (spinning) {
                 braking = brakeForce > 0 || handbrakePedal;
                 reversing = false;
-                drift.coastSpin(incomingForward, lateralSpeed, surfaceGripMultiplier,
-                        brakeForce + (handbrakePedal ? handDecel : 0));
+                if (handbrakePedal) {
+                    drift.coastSpin(forwardSpeed,lateralSpeed,surfaceGripMultiplier*.5,0);
+                } else drift.coastSpin(incomingForward, lateralSpeed, surfaceGripMultiplier,brakeForce);
             } else {
                 drift.forces=layout==null ? null : forces;
                 drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, forwardDrive ? throttle : 0,
@@ -575,6 +598,11 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
         enginePower.update(engineTarget);
         engineRotation = (engineRotation + enginePower.getSmooth() * 10f) % 1000f;
+    }
+
+    private double rearContactGrip(float height,float grip) {
+        if (height<y-config.suspensionTravel()-.1 || height>y+config.stepHeight()+.05) return 0;
+        return clamp(1-(1-grip)*config.surfaceFrictionSensitivity(),.12,1.1);
     }
 
     private double surfaceGripMultiplier(float surfaceFriction) {
