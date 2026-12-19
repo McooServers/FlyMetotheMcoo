@@ -37,6 +37,7 @@ final class WarehouseTabBuilder {
     private OreButton summonButton;
     private OreButton storeButton;
     private OreButton tuningButton;
+    private boolean tuningHovered;
     private OreIconButton favoriteButton;
     private String previewModelId = "";
 
@@ -133,9 +134,29 @@ final class WarehouseTabBuilder {
             var label=net.minecraft.network.chat.Component.translatable(GarageTuning.labelKey()).getString();
             tuningButton=new OreButton(context,ButtonVariant.SECONDARY,ControlSize.MD,new LiteralText(label),this::openTuning);
             GaragePlacement.button(tuningButton,574f,344f,202f,22f);
-            tuningButton.setEnabled(instance!=null && ClientGuiState.tuning(def.id())!=null);
+            refreshTuningButton();
             page.addChild(tuningButton);
+            // Disabled OreButtons have no HOVER state. Let HiOre handle hit testing and scaling.
+            var hover = new dev.hiore.components.OreWidget(context) {
+                @Override public boolean contains(float x, float y) {
+                    return !tuningButton.isEnabled() && super.contains(x,y);
+                }
+                @Override public void setHovered(boolean hovered) { tuningHovered=hovered; }
+            };
+            place(hover,574f,344f,202f,22f);
+            page.addChild(hover);
         }
+    }
+
+    void refreshTuningButton() {
+        if (tuningButton==null) return;
+        var car=screen.selectedInstance();
+        boolean enabled=car!=null && ClientGuiState.tuning(car.defId())!=null && GarageTuning.disabledReasonKey()==null;
+        if (tuningButton.isEnabled()!=enabled) tuningButton.setEnabled(enabled);
+    }
+
+    String tuningTooltip() {
+        return tuningHovered && tuningButton!=null && !tuningButton.isEnabled() ? GarageTuning.disabledReasonKey() : null;
     }
 
     private void openTuning() {
@@ -169,7 +190,7 @@ final class WarehouseTabBuilder {
         if (summonButton != null) {
             summonButton.setEnabled(instance != null && GarageViewLogic.canSummon(instance));
         }
-        if (tuningButton!=null) tuningButton.setEnabled(instance!=null && def!=null && ClientGuiState.tuning(def.id())!=null);
+        refreshTuningButton();
         if (storeButton != null) {
             storeButton.setEnabled(instance != null && GarageViewLogic.canStore(instance));
         }

@@ -89,6 +89,10 @@ public final class VehicleGarageScreen extends Screen {
         ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) -> {
             garageContext.bindExtractor(extractor, tickDelta);
             submitMaterialTooltip(extractor, mouseX, mouseY);
+            if (tab==0 && warehouseTab!=null && overlayManager().top()==null) {
+                String key=warehouseTab.tuningTooltip();
+                if (key!=null) extractor.setTooltipForNextFrame(Component.translatable(key),mouseX,mouseY);
+            }
         });
         SceneModel scene = SceneBuilder.create(800f, 450f)
                 .preferredGuiScale(2)
@@ -283,6 +287,7 @@ public final class VehicleGarageScreen extends Screen {
     public void tick() {
         super.tick();
         screenTick++;
+        if (tab==0 && warehouseTab!=null) warehouseTab.refreshTuningButton();
         // Pack lang assets stream in after the initial GUI snapshot; refresh once they land so a
         // localized vehicle name replaces the display.name fallback without reopening the screen.
         int langGeneration = ClientPackLangOverlay.generation();
