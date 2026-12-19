@@ -4,10 +4,24 @@ package dev.flymetothemcoo.core.physics;
 final class DriftDynamics {
     double blend;
     double forward, side, rate;
+    boolean spinning;
     private double release, reversal, previousSteer;
     private final AxleGrip axles = new AxleGrip();
 
-    void reset() { rate = release = blend = reversal = previousSteer = 0; }
+    void reset() { rate = release = blend = reversal = previousSteer = 0; spinning = false; }
+
+    // After passing broadside, momentum stays in world space as the body rotates beneath it.
+    void coastSpin(double longitudinal, double lateral, double friction, double braking) {
+        double speed = Math.hypot(longitudinal, lateral);
+        double remaining = Math.max(0, speed - (.05 * (9.81 * friction + braking)));
+        rate *= Math.exp(-.05 * (1.4 * friction + braking * .04));
+        double angle = Math.atan2(lateral, longitudinal) + Math.toRadians(rate * .05);
+        forward = remaining * Math.cos(angle);
+        side = remaining * Math.sin(angle);
+        blend = 1;
+        spinning = remaining > 0;
+        if (!spinning) rate = 0;
+    }
 
     void step(GroundPhysicsConfig c, double speed, double lateral, double angle, double drive,
               boolean handbrake, double frontSurface, double rearSurface, double speedFactor,
@@ -60,6 +74,14 @@ final class DriftDynamics {
         double stability = handbrake ? 0 : (1 - slide) * (1 - cornerLoad
                 * Math.min(1, Math.abs(steer) * 2.5) * (.5 + .5 * tractionUse));
         target *= 1 - stability;
+        // Once sliding under power, rear slip depends on the actual velocity vector even
+        // with a centred rack. Fade back to normal grip on lift, at low speed or on slicks
+        // with little difference between rolling and sliding friction.
+        double powerSlide = Math.clamp((Math.abs(beta) - .35) / .26, 0, 1)
+                * Math.clamp((Math.hypot(speed, lateral) - 4) / 7, 0, 1)
+                * Math.clamp((roadGrip * rearSurface - rearGrip) / .45, 0, 1)
+                * Math.clamp(drive * 1.4, 0, 1);
+        target = Math.max(target, powerSlide);
         boolean counter = steer * beta > .012;
         double recovery = counter ? 3.5 : 2.5 / (1 + 2 * slide);
         recovery *= Math.sqrt(rearSurface);
@@ -83,6 +105,11 @@ final class DriftDynamics {
             double yawTarget = requestedYaw * (frontResponse + (1 - frontResponse) * release * frontSurface);
             // Axle torque sustains oversteer after the initiating input. Countersteer unloads it.
             yawTarget += (rearForce - frontForce) * release * c.driftYawGain() * .65;
+            // Saturated front tyres produce yaw while the rear axle is unloaded. A
+            // proportional opposite lock reduces that moment before reversing the turn.
+            double oversteer = (rearForce - frontForce) * c.driftYawGain() * 1.25
+                    - steer * Math.toRadians(limit);
+            yawTarget += powerSlide * release * (oversteer - yawTarget);
             if (handbrake) yawTarget *= c.driftYawGain();
             double cap = Math.toRadians(limit * (1 + (handbrake ? .65 : .32) * release));
             double response = handbrake ? 22 : counter ? 16 : 18 - 13 * slide * (1 - Math.abs(steer));
@@ -97,8 +124,10 @@ final class DriftDynamics {
             double damping = .45 * frontGrip + 7 * grip * (1 - .86 * release);
             damping += 6 * rearSurface * stability;
             if (!counter) damping *= 1 - .42 * slide * (1 - Math.abs(steer));
-            beta += ((omega + (frontForce + rearForce) * .18) * blend - beta * damping) * dt;
-            beta = Math.clamp(beta, -1.12, 1.12);
+            // Lateral resistance saturates at large angles instead of growing without bound.
+            double slipResistance = beta - powerSlide * (beta - Math.clamp(beta, -.85, .85));
+            beta += ((omega + (frontForce + rearForce) * .18) * blend - slipResistance * damping) * dt;
+            if (Math.abs(beta) >= Math.PI / 2) spinning = true;
             magnitude *= Math.exp(-dt * Math.abs(beta) * (.32 + (handbrake ? .25 * rearSurface : 0)));
             speed = magnitude * Math.cos(beta);
             lateral = magnitude * Math.sin(beta);

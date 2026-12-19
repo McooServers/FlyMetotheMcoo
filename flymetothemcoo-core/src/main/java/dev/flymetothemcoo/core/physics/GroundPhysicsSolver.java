@@ -276,6 +276,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double rightZ = Math.sin(yawRadians);
         double forwardSpeed = (velocityX * forwardX + velocityZ * forwardZ) * TICKS_PER_SECOND;
         double lateralSpeed = (velocityX * rightX + velocityZ * rightZ) * TICKS_PER_SECOND;
+        boolean spinning = sport && drift.spinning;
+        double incomingForward = forwardSpeed;
 
         boolean customTires = config.tireType() != TireType.DEFAULT && onGround && !inWater && !input.inLava();
         double frontSurface = clamp(1 - (1 - sample.frontGrip()) * config.surfaceFrictionSensitivity(), .12, 1.1);
@@ -293,7 +295,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         // W/Space + Shift launch control: hold the brake at a standstill, build charge and spin
         // the rear wheels, then release Shift while still on the throttle to launch. Every value
         // comes from the pack config; nothing branches on a vehicle id.
-        boolean launchRequest = config.launchControlEnabled() && onGround && hasControl && powered
+        boolean launchRequest = !spinning && config.launchControlEnabled() && onGround && hasControl && powered
                 && pressure == 0 && handbrakePedal && throttle > 0.5f
                 && Math.abs(forwardSpeed) < LAUNCH_MAX_ENTRY_SPEED_MPS;
         boolean launchRelease = launching && onGround && hasControl && powered
@@ -411,7 +413,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 && Math.abs(rawSteer) > config.steeringDeadzone();
         double lateralGrip = (handbrakePedal ? config.driftGrip() : config.grip())
                 * surfaceGripMultiplier;
-        boolean dynamic = sport && forwardSpeed > 0 && !launchRequest;
+        boolean dynamic = spinning || sport && forwardSpeed > 0 && !launchRequest;
         if (!dynamic) {
             drift.reset();
             lateralSpeed *= Math.exp(-lateralGrip * 12.0 * SECONDS_PER_TICK);
@@ -430,9 +432,16 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean rolling = wheelMode && !drifting && !dynamic;
         wheelSteerDeg = smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
         if (dynamic) {
-            drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, forwardDrive ? throttle : 0,
-                    handbrakePedal, frontSurface, rearSurface, highSpeedFactor,
-                    Math.max(footDecel, -throttle * config.braking() * tractionScale), handDecel);
+            double brakeForce = Math.max(footDecel, -throttle * config.braking() * tractionScale);
+            if (spinning) {
+                braking = brakeForce > 0 || handbrakePedal;
+                reversing = false;
+                drift.coastSpin(incomingForward, lateralSpeed, surfaceGripMultiplier,
+                        brakeForce + (handbrakePedal ? handDecel : 0));
+            } else {
+                drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, forwardDrive ? throttle : 0,
+                        handbrakePedal, frontSurface, rearSurface, highSpeedFactor, brakeForce, handDecel);
+            }
             yawRateDeg = drift.rate;
             wheels.advance(yaw, drift.forward / TICKS_PER_SECOND, rearX, rearZ, yawRateDeg);
             yaw = wrapDegrees((float)(yaw + yawRateDeg / 20));
@@ -443,7 +452,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             rightZ = -forwardX;
             forwardSpeed = drift.forward;
             lateralSpeed = drift.side;
-            drifting = Math.abs(lateralSpeed) > forwardSpeed * .14;
+            drifting = Math.abs(lateralSpeed) > Math.abs(forwardSpeed) * .14;
         } else if (rolling) {
             if (launchRequest) {
                 yawRateDeg = -smoothedSteer * Math.min(120, config.turnRateMax() * config.driftYawGain())
