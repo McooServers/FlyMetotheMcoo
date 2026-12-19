@@ -15,7 +15,24 @@ public record GroundTerrainSample(
         float frHeight,
         float rlHeight,
         float rrHeight,
-        boolean inWater, float frontGrip, float rearGrip) {
+        boolean inWater, float frontGrip, float rearGrip,
+        float flGrip, float frGrip, float rlGrip, float rrGrip) {
+
+    public GroundTerrainSample(float friction, boolean four, float fl, float fr, float rl, float rr,
+                               boolean water, float front, float rear) {
+        this(friction, four, fl, fr, rl, rr, water, front, rear, front, front, rear, rear);
+    }
+
+    public float gripAt(int index) {
+        float grip = switch (index) {
+            case 0 -> flGrip;
+            case 1 -> frGrip;
+            case 2 -> rlGrip;
+            case 3 -> rrGrip;
+            default -> throw new IndexOutOfBoundsException(index);
+        };
+        return Float.isFinite(grip) ? Math.clamp(grip, .1f, 1.1f) : 1;
+    }
 
     public GroundTerrainSample(float friction, boolean four, float fl, float fr, float rl, float rr, boolean water) {
         this(friction, four, fl, fr, rl, rr, water, defaultGrip(friction), defaultGrip(friction));

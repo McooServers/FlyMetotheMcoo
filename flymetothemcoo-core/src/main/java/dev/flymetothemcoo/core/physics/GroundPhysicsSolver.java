@@ -64,6 +64,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private float tunedGear, tunedDrift, tunedBrake, tunedSuspension, tunedSteering;
     private final WheelMotion wheels = new WheelMotion();
     private final DriftDynamics drift = new DriftDynamics();
+    private final WheelDynamics wheelDynamics = new WheelDynamics();
+
+    public WheelDynamics wheelDynamics() { return wheelDynamics; }
     private final double frontX, frontZ, rearX, rearZ;
     private final VehicleProperties properties;
     private final GroundSuspensionDynamics suspension;
@@ -345,6 +348,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             }
         }
 
+        double beforeDrive = forwardSpeed;
         boolean forwardDrive = false;
         if (hasControl && powered && !handbrakePedal && !brakePedal && !locked) {
             double pedalBrake = config.braking() * SECONDS_PER_TICK * tractionScale * (linear ? Math.abs(throttle) : 1);
@@ -377,6 +381,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             }
         }
 
+        double drive = launchRequest ? config.acceleration() : forwardDrive || reversing
+                ? Math.copySign(Math.max(0, Math.abs(forwardSpeed) - Math.abs(beforeDrive)) * TICKS_PER_SECOND, throttle) : 0;
         if (hasControl && (brakePedal || pressure > 0)) {
             braking = true;
             forwardSpeed = moveTowardZero(forwardSpeed,
@@ -469,6 +475,12 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
         }
 
+        double wheelBrake = braking && footDecel == 0 ? Math.abs(throttle) * config.braking() : footDecel;
+        double pivot = launchRequest ? frontZ : rearZ;
+        double centreSide = rolling ? Math.toRadians(yawRateDeg) * pivot : dynamic
+                ? lateralSpeed * drift.blend + Math.toRadians(yawRateDeg) * rearZ * (1-drift.blend) : lateralSpeed;
+        wheelDynamics.step(config, sample, suspension, x, y, z, yawRadians, onGround, forwardSpeed,
+                centreSide, yawRateDeg, wheelSteerDeg, spinning ? 0 : drive, wheelBrake, handbrakePedal, launchRequest);
         updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier);
 
         velocityX = rolling ? wheels.vx : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
@@ -788,6 +800,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         clearTuning();
         drift.reset();
         suspension.reset();
+        wheelDynamics.reset();
         suspension.seedAttitude(pitch, roll);
         suspensionFl = 0f;
         suspensionFr = 0f;

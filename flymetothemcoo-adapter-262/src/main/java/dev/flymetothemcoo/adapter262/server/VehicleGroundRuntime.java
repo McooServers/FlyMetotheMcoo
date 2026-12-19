@@ -58,6 +58,7 @@ final class VehicleGroundRuntime {
     private final GroundMoveResolver.Result groundMoveResult = new GroundMoveResolver.Result();
     private final GroundStepResolver.SupportSurfaceProbe stepSurfaceProbe = this::probeStepSurface;
     private final float[] wheelSampleHeights = new float[4];
+    private final float[] wheelGrip = new float[4];
     private GroundTerrainSample lastGroundSample;
     private double groundSampleX;
     private double groundSampleY;
@@ -214,46 +215,33 @@ final class VehicleGroundRuntime {
         double maxRise = config.stepHeight() + 0.05;
         float front = 0;
         float rear = 0;
-        // Per-tick tire block lookups are only meaningful while drifting, while an explicit tire
-        // preset is being driven, or while an unmanned vehicle is still coasting. A parked
-        // unmanned vehicle (DEFAULT or explicit preset) skips them; the 4 wheel-support heights
-        // are still sampled below for pose/step handling.
+        // Preserve the chassis' legacy axle averages while sampling all four contact patches.
         double horizontalSpeed = Math.sqrt(solver.vx() * solver.vx() + solver.vz() * solver.vz());
         boolean sampleTires = runtime.controls().drift() || (config.tireType() != TireType.DEFAULT
                 && (hasControl || horizontalSpeed > 0.05));
-        float rain = runtime.controls().drift() && level.isRaining() ? level.getRainLevel(1f) : 0f;
+        float rain = level.isRaining() ? level.getRainLevel(1f) : 0f;
         for (int index = 0; index < 4; index++) {
             GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
             double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
             double worldZ = solver.z() + wheel.x() * sin + wheel.z() * cos;
             wheelSampleHeights[index] = sampleColumnTop(level, worldX, worldZ, maxRise);
-            if (sampleTires) {
-                float height = wheelSampleHeights[index];
-                float grip = .1f;
-                if (height > level.getMinY()
-                        && height >= solver.y() - config.suspensionTravel() - .1) {
-                    var block = level.getBlockState(terrainScanPos.set(Mth.floor(worldX),
-                            Mth.floor(height - .001), Mth.floor(worldZ)));
-                    grip = roadGrip(block, config.tireType());
-                    if (rain > 0 && level.isRainingAt(terrainScanPos.set(Mth.floor(worldX),
-                            Mth.floor(height - .001) + 1, Mth.floor(worldZ)))) {
-                        grip = AxleGrip.wetGrip(grip, rain);
-                    }
-                }
-                if (index < 2) {
-                    front += grip * .5f;
-                } else {
-                    rear += grip * .5f;
-                }
+            float height = wheelSampleHeights[index];
+            float grip = .1f;
+            boolean wet = false;
+            if (height > level.getMinY() && height >= solver.y() - config.suspensionTravel() - .1) {
+                int bx = Mth.floor(worldX), by = Mth.floor(height - .001), bz = Mth.floor(worldZ);
+                grip = roadGrip(terrainStateAt(level,bx,by,bz), config.tireType());
+                wet = rain > 0 && level.isRainingAt(terrainScanPos.set(bx,by+1,bz));
             }
+            wheelGrip[index] = wet ? AxleGrip.wetGrip(grip,rain) : grip;
+            if (runtime.controls().drift()) grip = wheelGrip[index];
+            if (index < 2) front += grip * .5f;
+            else rear += grip * .5f;
         }
-        if (sampleTires) {
-            return new GroundTerrainSample(friction, true, wheelSampleHeights[0],
-                    wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3],
-                    inWater, front, rear);
-        }
-        return GroundTerrainSample.fourWheel(friction, wheelSampleHeights[0],
-                wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3], inWater);
+        if (!sampleTires) front = rear = GroundTerrainSample.defaultGrip(friction);
+        return new GroundTerrainSample(friction, true, wheelSampleHeights[0],
+                wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3],
+                inWater, front, rear, wheelGrip[0], wheelGrip[1], wheelGrip[2], wheelGrip[3]);
     }
 
     static float roadGrip(BlockState state, TireType tire) {

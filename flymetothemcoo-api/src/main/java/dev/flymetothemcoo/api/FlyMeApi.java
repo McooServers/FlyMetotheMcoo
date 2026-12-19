@@ -88,7 +88,24 @@ public final class FlyMeApi {
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
     /** Current API contract version. */
-    public static final String API_VERSION = "1.7";
+    public static final String API_VERSION = "1.9";
+
+    /**
+     * Query on the client thread for a local or remote ground proxy.
+     * @param entityId Minecraft proxy entity ID
+     * @param partialTick fraction of the current client tick, clamped to [0,1]
+     * @return empty for unavailable, expired or untracked samples
+     * @since 1.9
+     */
+    public static Optional<GroundWheelTelemetry> getGroundWheelTelemetry(int entityId, float partialTick) {
+        var backend = clientQueryBackend;
+        if (backend == null || !Float.isFinite(partialTick)) return Optional.empty();
+        try {
+            return nonNull(backend.groundWheelTelemetry(entityId, Math.clamp(partialTick, 0f, 1f)));
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
 
     /**
      * Read on the client thread. Returns the engine visual telemetry of the local pilot's tracked

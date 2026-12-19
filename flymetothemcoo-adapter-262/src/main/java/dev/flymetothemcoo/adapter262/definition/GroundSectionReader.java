@@ -37,7 +37,7 @@ final class GroundSectionReader {
             "drag_coefficient", "steering_deadzone", "climb_speed", "wheel_radius", "wheelbase",
             "track_width", "max_pitch_deg", "max_roll_deg", "wheel_positions", "body_length",
             "launch_control_enabled", "launch_charge_seconds", "launch_speed_ratio", "tire_type",
-            "downforce", "tuning_bounds");
+            "downforce", "tuning_bounds", "wheel_width");
 
     private GroundSectionReader() {
     }
@@ -125,7 +125,8 @@ final class GroundSectionReader {
                             "GROUND_INVALID"), dev.flymetothemcoo.core.physics.TireType.valueOf(
                                     optString(ground, "tire_type", "DEFAULT")),
                     finiteFloat(ground, "downforce", defaults.downforce(), true, "GROUND_INVALID"),
-                    readTuningBounds(ground.get("tuning_bounds"), defaults.tuningBounds(), unknownKeys));
+                    readTuningBounds(ground.get("tuning_bounds"), defaults.tuningBounds(), unknownKeys),
+                    finiteFloat(ground, "wheel_width", defaults.wheelWidth(), true, "GROUND_INVALID"));
         } catch (IllegalArgumentException exception) {
             String message = exception.getMessage();
             if (message != null && message.startsWith("GROUND_INVALID:")) {

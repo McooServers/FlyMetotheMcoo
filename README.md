@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.66.134+26.2**
+当前版本 **26.67.134+26.2**
 
 地面载具新增零和手感调校接口（传动齿比、抓地/漂移倾向、制动偏置、悬架软硬、转向齿比），无需更换配件即可在服务端权威下平衡调整操控性格，默认原厂配置不受影响。
 
@@ -103,7 +103,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.66.134+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.67.134+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

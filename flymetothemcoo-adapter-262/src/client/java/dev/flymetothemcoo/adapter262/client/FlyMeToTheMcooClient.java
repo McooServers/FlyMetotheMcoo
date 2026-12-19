@@ -239,6 +239,11 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         }
 
         @Override
+        public Optional<dev.flymetothemcoo.api.GroundWheelTelemetry> groundWheelTelemetry(int entityId, float partialTick) {
+            return ClientProxyStateRegistry.groundWheelTelemetry(entityId, partialTick);
+        }
+
+        @Override
         public Optional<GroundVehicleParams> currentGroundParams() {
             return ClientProxyStateRegistry.currentGroundParams();
         }

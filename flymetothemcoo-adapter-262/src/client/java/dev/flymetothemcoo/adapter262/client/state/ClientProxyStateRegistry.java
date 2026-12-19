@@ -17,6 +17,8 @@ import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.GroundVehicleParams;
+import dev.flymetothemcoo.api.GroundWheelTelemetry;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.GroundWheelsPayload;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
@@ -90,6 +92,15 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onTelemetry(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyGroundTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onGroundTelemetry(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(GroundWheelsPayload.TYPE,
+                (packet, context) -> context.client().execute(() -> {
+                    var state = STATES.get(packet.frame().entityId());
+                    if (state != null && packet.instanceId().equals(state.controlId)
+                            && state.config != null && !state.config.airplane()) {
+                        if (state.wheels == null) state.wheels = new WheelTimeline();
+                        state.wheels.accept(packet.frame(), clientTick);
+                    }
+                }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyGroundConfigPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onGroundConfig(payload)));
         ClientPlayNetworking.registerGlobalReceiver(
@@ -255,6 +266,11 @@ public final class ClientProxyStateRegistry {
         return ClientProxyApiMapper.groundStatus(instanceId);
     }
 
+    public static Optional<GroundWheelTelemetry> groundWheelTelemetry(int id, float partial) {
+        var state = STATES.get(id);
+        return state == null || state.wheels == null ? Optional.empty() : state.wheels.sample(clientTick,partial);
+    }
+
     public static Optional<GroundVehicleParams> currentGroundParams() {
         return ClientProxyApiMapper.currentGroundParams();
     }
@@ -321,6 +337,7 @@ public final class ClientProxyStateRegistry {
             STATES.put(payload.entityId(), state);
         }
         ClientProxyPacketApplier.applyConfig(state, payload);
+        state.wheels = null;
         MODEL_REGISTRY.bind(payload.entityId(), payload.definitionId(), payload.modelFile());
         if (client != null && client.level != null) {
             Entity entity = client.level.getEntity(payload.entityId());
@@ -515,6 +532,7 @@ public final class ClientProxyStateRegistry {
         public ProxyFlightParamsPayload flightParams;
         /** Read-only ground envelope synchronized by {@code proxy_ground_config} (GROUND only). */
         public ProxyGroundConfigPayload groundConfig;
+        private WheelTimeline wheels;
         /** Optional ground downforce and per-vehicle tuning bounds (API 1.8). */
         public dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTuningBoundsPayload groundTuningBounds;
         /** Orientation/animation overrides; defaults keep legacy packs untouched. */

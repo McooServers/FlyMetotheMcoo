@@ -1275,6 +1275,7 @@ reload 请求
 | S2C | `v4/proxy_flight_params` | `ProxyFlightParamsPayload` | proxy config/toggle 广播时一次 | `entityId`、`flightProfile`、`engineSpeed`、`yawSpeed`、`pitchSpeed`、`lift`、`glideFactor`、`rollFactor`、`mass` | 只读参数；profile ≤ 32 字符，非有限 float 归一化为 `0` |
 | S2C | `v4/proxy_ground_config` | `ProxyGroundConfigPayload` | tracking 建立/重绑时一次；仅 `VehicleType.GROUND` | `entityId`、`groundProfile`、`maxForwardSpeed`、`maxReverseSpeed`、`stepHeight`、`wheelRadius`、`wheelbase`、`trackWidth`、`collisionSafeSpeed`、`launchControlEnabled`、`launchChargeSeconds`、`launchSpeedRatio`、`revSoundSupported` | API 1.3 独立可选通道；仅 `definition.isGround()` 且 `canSend`；`proxy_config` 线格式不变，AIR/旧客户端零影响 |
 | S2C | `v4/proxy_ground_tuning_bounds` | `ProxyGroundTuningBoundsPayload` | tracking 建立/重绑时一次；仅 `VehicleType.GROUND` | `entityId`、`downforce`、5 轴 `[min, max]`（10×float） | API 1.8 独立可选通道；同步下压力系数与按剖面/载具包裁决的调校子区间，旧客户端零影响 |
+| S2C | `v4/ground_wheels` | `GroundWheelsPayload` | 仅 GROUND 且 canSend；驾驶员及 32 格内 10 Hz，64 格内 5 Hz，96 格内 2 Hz | 代理 ID、实例 UUID、物理 tick、轮数（1–16）、各轮接地点及动力学数据 | API 1.9 可选，不改旧帧。无四点采样时无有效快照 |
 | S2C | `v4/proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
 | S2C | `v4/proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`、权威 `x/y/z`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags、`actuatorFlags` | 在 112 B 预算内保持 10 Hz；`actuatorFlags` 为 VarInt，仅门/灯光/起落架状态 |
 | C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
@@ -1718,6 +1719,9 @@ public interface VehiclePhysicsSolverFactory {
 
 - `flymetothemcoo-api` 1.3 新增 `GroundVehicleStatus`、`GroundVehicleParams`、`GroundControlContext`、`GroundInputSink` 与 `GroundControlProvider`；仅使用 JDK 标准库，保持 API 1.0–1.2 源码与二进制兼容。
 - 只读查询：`FlyMeApi.currentGroundStatus()`/`groundStatus(instanceId)` 返回本机驾驶或附近已追踪 `GROUND` 实例的轮速、轮转角、方向盘、滑移角、动态俯仰/横滚、四轮悬挂、`launchCharge`、信号/制动状态与有符号前向速度；`currentGroundParams()`/`groundParams(instanceId)` 返回 `v4/proxy_ground_config` 同步的剖面与包线。AIR、未知实例、旧服与未收到地面遥测时返回 `Optional.empty()`。
+- API 1.9 `FlyMeApi.getGroundWheelTelemetry(entityId, partialTick)` 在客户端查询本地或远端代理，未同步、过期（超过 15 客户端 tick）返回空。只读 `wheels()` 按 FL/FR/RL/RR 排序，按长度遍历。`physicsTick` 为最新服务端采样时刻，`partialTick` 在两帧间按到达后经过的客户端时间平滑，接地和锁止变化立即切换。断流或离地应断开轮迹。
+- 车轮接地点为本拍开始时的轮下碰撞顶面（世界格，法线向上），离地时坐标不可用于绘制。轮宽 `ground.wheel_width`（0.05–2 格，默认 0.24）。当前动力模型后驱，前轮转角左正，角速度 rad/s 前进为正。滑移率按行进方向统一，分母为圆周与纵向速度绝对值较大者，至少 0.5 m/s，空转正、抱死负。侧滑角为轮坐标系侧向速度相对纵向速度绝对值的夹角，侧向朝局部 +X 为正。
+- 逐轮动力模型基于车身速度、偏航、驱动/制动需求、悬挂及路面采样估算载荷（N）、摩擦圆利用率（0–1）和滑动耗散（W），不回写车身轨迹。压缩量归一化到 0–1。利用率满值不代表打滑，效果应同时检查接地、滑移与功率。无 Jagger 也可用。
 - 地面控制：`GroundControlProvider.sample(context, sink)` 仅通过 `GroundInputSink.set(throttle, steer, brake, handbrake)` 提交归一化轴（油门正前进/负刹车倒车，转向正左/负右，平台限幅 `[-1,1]`、非有限归零）；`triggerHorn()` 与 `setRevving(boolean)` 仍受服务端 8 tick 喇叭冷却、驾驶位校验与包内 `sound.loop_profile.rev` 约束。
 - 采样与回退：客户端每 tick 在握手通过、本地驾驶受管 `GROUND` 且遥测新鲜时按注册顺序尝试 `isActive` → `sample`；返回 true 且至少一次 `sink.set(...)` 才采纳，异常/未写入/落选继续下一个 provider；全部失败无缝回退原生 `GroundControlMapper`（W/Space、S、A/D、Shift、W+Shift 弹射、Space 长按 rev、G、L、R 行为不变）。
 - 控制权与镜头：赢家跨 tick 保持；换车、下机、断线、注销或本 tick 无赢家时对上一赢家精确调用一次 `onControlLost()`。`FlyMeApi.requestCameraOverride(...)` 可在 `sample` 期间申请临时 `CameraFollowOptions`，由 `McooFlightSimCompat` 的地面租约路径与飞行租约隔离管理，失权时先释放镜头再回调。

@@ -58,6 +58,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
                 ProxyGroundTelemetryPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(GroundWheelsPayload.TYPE, GroundWheelsPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundConfigPayload.TYPE,
                 ProxyGroundConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTuningBoundsPayload.TYPE,
@@ -568,6 +569,14 @@ public final class VehicleNetworking {
                 ProxyConfigCodec.PROXY_GROUND_TUNING_BOUNDS;
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
+    public record GroundWheelsPayload(UUID instanceId, dev.flymetothemcoo.api.GroundWheelTelemetry frame)
+            implements CustomPacketPayload {
+        public static final Type<GroundWheelsPayload> TYPE = new Type<>(VehicleProtocol.v4("ground_wheels"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, GroundWheelsPayload> CODEC =
+                StreamCodec.of(WheelCodec::write, WheelCodec::read);
+        @Override public Type<GroundWheelsPayload> type() { return TYPE; }
+    }
+
     public record ProxyGroundTelemetryPayload(int entityId, float wheelSpinDeg, float wheelSteerDeg,
             float steeringWheelNorm, float forwardSpeedMps, float driftAngleDeg,
             float bodyPitchDynDeg, float bodyRollDynDeg, float suspensionFl, float suspensionFr,

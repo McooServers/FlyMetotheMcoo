@@ -53,7 +53,7 @@ public record GroundPhysicsConfig(
         float launchSpeedRatio,
         TireType tireType,
         float downforce,
-        GroundTuningBounds tuningBounds) {
+        GroundTuningBounds tuningBounds, float wheelWidth) {
 
     public GroundPhysicsConfig(GroundProfile profile, float stepHeight, float maxForwardSpeed,
             float maxReverseSpeed, float acceleration, float braking, float engineBraking,
@@ -72,7 +72,7 @@ public record GroundPhysicsConfig(
                 dragCoefficient, steeringDeadzone, climbSpeed, wheelRadius, wheelbase, trackWidth,
                 maxPitchDeg, maxRollDeg, wheelPositions, bodyLength, launchControlEnabled,
                 launchChargeSeconds, launchSpeedRatio, TireType.DEFAULT, 0f,
-                GroundTuningBounds.defaultsFor(profile));
+                GroundTuningBounds.defaultsFor(profile), .24f);
     }
 
     public GroundPhysicsConfig(GroundProfile profile, float stepHeight, float maxForwardSpeed,
@@ -92,7 +92,7 @@ public record GroundPhysicsConfig(
                 dragCoefficient, steeringDeadzone, climbSpeed, wheelRadius, wheelbase, trackWidth,
                 maxPitchDeg, maxRollDeg, wheelPositions, bodyLength, launchControlEnabled,
                 launchChargeSeconds, launchSpeedRatio, tireType, 0f,
-                GroundTuningBounds.defaultsFor(profile));
+                GroundTuningBounds.defaultsFor(profile), .24f);
     }
 
     public static final float DEFAULT_STEERING_DEADZONE = 0.03f;
@@ -151,6 +151,7 @@ public record GroundPhysicsConfig(
         requireRange("steeringDeadzone", steeringDeadzone, 0f, 0.5f);
         requireRange("climbSpeed", climbSpeed, 0.02f, 1f);
         requireRange("wheelRadius", wheelRadius, 0.1f, 2f);
+        requireRange("wheelWidth", wheelWidth, .05f, 2f);
         requireRange("wheelbase", wheelbase, 0.5f, 10f);
         requireRange("trackWidth", trackWidth, 0.5f, 10f);
         requireRange("maxPitchDeg", maxPitchDeg, 1f, 89f);
@@ -234,7 +235,7 @@ public record GroundPhysicsConfig(
                         new WheelPosition(-halfTrack, 0f, -halfWheelbase),
                         new WheelPosition(halfTrack, 0f, -halfWheelbase)),
                 0f, true, DEFAULT_LAUNCH_CHARGE_SECONDS, launchSpeedRatio, TireType.DEFAULT,
-                downforce, GroundTuningBounds.defaultsFor(profile));
+                downforce, GroundTuningBounds.defaultsFor(profile), .24f);
     }
 
     private static void requireRange(String name, float value, float min, float max) {

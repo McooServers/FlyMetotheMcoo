@@ -12,6 +12,8 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.api.RotorStatus;
+import dev.flymetothemcoo.api.GroundWheelTelemetry;
+import dev.flymetothemcoo.api.WheelTelemetry;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInput;
@@ -574,6 +576,37 @@ public final class VehicleRuntime {
         return new VehicleNetworking.ProgramState(proxy.getId(), instance.instanceId(), program);
     }
 
+    private VehicleNetworking.GroundWheelsPayload wheelPacket(GroundPhysicsSolver car) {
+        var config = car.effectiveConfig();
+        var wheels = new java.util.ArrayList<WheelTelemetry>(4);
+        for (int i=0; i<4; i++) {
+            var p = car.wheelDynamics().patch(i);
+            wheels.add(new WheelTelemetry(i, p.grounded(), i>=2, p.locked(), p.x(), p.y(), p.z(),
+                    0,1,0,p.steer(),p.rimSpeed()/config.wheelRadius(),config.wheelRadius(),config.wheelWidth(),
+                    p.ratio(),p.angle(),p.usage(),p.load(),p.compression(),p.mu(),p.power()));
+        }
+        return new VehicleNetworking.GroundWheelsPayload(instance.instanceId(),
+                new GroundWheelTelemetry(proxy.getId(),proxy.level().getGameTime(),wheels));
+    }
+
+    private void sendWheelTelemetry(Collection<ServerPlayer> tracking, ServerPlayer pilot) {
+        if (!(solver instanceof GroundPhysicsSolver car) || !car.wheelDynamics().valid()) return;
+        var type = VehicleNetworking.GroundWheelsPayload.TYPE;
+        VehicleNetworking.GroundWheelsPayload packet = null;
+        if (pilot != null && ServerPlayNetworking.canSend(pilot, type)) {
+            packet = wheelPacket(car);
+            ServerPlayNetworking.send(pilot, packet);
+        }
+        for (ServerPlayer viewer : tracking) {
+            if (viewer == pilot) continue;
+            double distance = viewer.distanceToSqr(proxy);
+            int interval = distance <= 32*32 ? 2 : distance <= 64*64 ? 4 : 10;
+            if (distance > 96*96 || telemetryTicker % interval != 0 || !ServerPlayNetworking.canSend(viewer,type)) continue;
+            if (packet == null) packet = wheelPacket(car);
+            ServerPlayNetworking.send(viewer,packet);
+        }
+    }
+
     private void tickTelemetryAndHud(ServerPlayer pilot) {
         if (++telemetryTicker % HUD_INTERVAL != 0) {
             return;
@@ -584,6 +617,7 @@ public final class VehicleRuntime {
         }
         ProxyTelemetryPayload telemetry = buildTelemetryPayload();
         ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
+        sendWheelTelemetry(tracking,pilot);
         var r = solver instanceof AirPhysicsSolver air ? air.rotorDrive() : null;
         boolean hasRotor = r != null;
         if (hasRotor || shouldSendRotorClear(hasRotor, rotorSent)) {
