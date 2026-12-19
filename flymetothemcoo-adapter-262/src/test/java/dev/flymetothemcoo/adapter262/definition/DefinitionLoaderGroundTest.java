@@ -17,6 +17,29 @@ import org.slf4j.LoggerFactory;
 
 /** Schema v3 {@code ground} section parsing and back-compatibility for existing GROUND packs. */
 class DefinitionLoaderGroundTest {
+    @Test void drivetrainGatesAndSplitGrip() {
+        String prefix="{\"id\":\"test:car\",\"type\":\"GROUND\",\"ground\":{";
+        for (String bad : new String[]{"\"drivetrain\":\"SUV\"","\"lsd_accel\":1.1", "\"drivetrain\":\"RWD\",\"front_torque_ratio\":0.3",
+                "\"drivetrain\":\"AWD\",\"front_torque_ratio\":1", "\"drivetrain\":\"FWD\",\"lsd_coast\":-1"}) {
+            assertThrows(IllegalArgumentException.class,()->parse(prefix+bad+"}}"));
+        }
+        for (String type : new String[]{"FWD","RWD","AWD"}) {
+            var c=parse(prefix+"\"drivetrain\":\""+type+"\"}}").groundPhysics();
+            var stock=new dev.flymetothemcoo.core.physics.GroundPhysicsSolver(parse(prefix+"}}").groundPhysics(),0,64,0,0);
+            var open=new dev.flymetothemcoo.core.physics.GroundPhysicsSolver(c,0,64,0,0);
+            var lsd=new dev.flymetothemcoo.core.physics.GroundPhysicsSolver(c,0,64,0,0);
+            lsd.setDifferential(0,1,0);
+            for(int i=0;i<80;i++) {
+                var surface=new dev.flymetothemcoo.core.physics.GroundTerrainSample(.6f,true,64,64,64,64,false,.6f,.6f,.2f,1,.2f,1);
+                var frame=new dev.flymetothemcoo.core.physics.VehiclePhysicsInput(new dev.flymetothemcoo.core.VehicleInput(i,1,0,0,false),true,false,false,64,false,0,surface,true,i>=40,0);
+                stock.step(frame);open.step(frame);lsd.step(frame);
+                if(i<40) assertEquals(stock.state(),lsd.state());
+            }
+            assertTrue(lsd.groundState().speedMps()>open.groundState().speedMps(),type);
+            assertEquals(!type.equals("RWD"),lsd.wheelDynamics().patch(0).driven());
+            assertEquals(!type.equals("FWD"),lsd.wheelDynamics().patch(3).driven());
+        }
+    }
     private static final Logger LOGGER = LoggerFactory.getLogger("DefinitionLoaderGroundTest");
 
     @Test

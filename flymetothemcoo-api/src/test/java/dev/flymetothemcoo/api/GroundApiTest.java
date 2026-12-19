@@ -28,7 +28,7 @@ class GroundApiTest {
     @Test
     void wheelApiIsOptional() {
         assertTrue(FlyMeApi.getGroundWheelTelemetry(42, .5f).isEmpty());
-        assertEquals("1.9", FlyMeApi.API_VERSION);
+        assertEquals("1.10", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 

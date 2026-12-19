@@ -93,6 +93,19 @@ public final class VehicleRuntimeRegistry {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.GroundTuningPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleGroundTuning(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.DifferentialPayload.TYPE,
+                (payload, context) -> context.server().execute(() -> {
+                    var player=context.player();
+                    var d=payload.offsets();
+                    if (!VehicleService.requestGate().allowControlPacket(player.getUUID()) || !d.valid()) return;
+                    Entity proxy=player.getVehicle();
+                    var car=proxy!=null && ProxyTags.isProxy(proxy.entityTags()) ? find(proxy) : null;
+                    if (car!=null && car.isRidingPilot(player) && car.owner().equals(player.getUUID())
+                            && car.instance().instanceId().equals(payload.instanceId())
+                            && car.solver() instanceof dev.flymetothemcoo.core.physics.GroundPhysicsSolver ground) {
+                        ground.setDifferential(d.front(),d.accel(),d.coast());
+                    }
+                }));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.WheelSteeringPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleWheelSteering(context.player(), payload.enabled())));

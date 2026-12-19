@@ -65,6 +65,14 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private final WheelMotion wheels = new WheelMotion();
     private final DriftDynamics drift = new DriftDynamics();
     private final WheelDynamics wheelDynamics = new WheelDynamics();
+    private final DriveForces forces = new DriveForces();
+    private DriveLayout differential;
+
+    public void setDifferential(float split, float power, float lift) {
+        var layout=baseConfig.drivetrain();
+        if (layout!=null && Math.abs(split)<=1 && Math.abs(power)<=1 && Math.abs(lift)<=1)
+            differential=layout.tune(split,power,lift);
+    }
 
     public WheelDynamics wheelDynamics() { return wheelDynamics; }
     private final double frontX, frontZ, rearX, rearZ;
@@ -203,6 +211,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
     /** Restores the pack's stock ground configuration immediately. */
     public void clearTuning() {
+        differential=null;
         setTuning(0f, 0f, 0f, 0f, 0f);
     }
 
@@ -238,6 +247,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
         boolean sport = input.drift() && hasControl && onGround && !inWater && !input.inLava();
+        DriveLayout layout=sport ? (differential==null ? config.drivetrain() : differential) : null;
         float response = config.steeringSmoothing();
         boolean linearUnwind = false;
         if (hasControl && onGround && !inWater && !input.inLava() && !reversing && throttle >= 0
@@ -383,6 +393,15 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
         double drive = launchRequest ? config.acceleration() : forwardDrive || reversing
                 ? Math.copySign(Math.max(0, Math.abs(forwardSpeed) - Math.abs(beforeDrive)) * TICKS_PER_SECOND, throttle) : 0;
+        if (layout!=null) {
+            double demand=launchRequest ? drive : drive==0 || spinning ? 0 : throttle*config.acceleration()*(reversing?.65:1);
+            forces.resolve(layout,config,sample,y,incomingForward,Math.toRadians(drift.rate),demand,
+                    footDecel,handbrakePedal);
+            if (drive!=0 && !launchRequest && !spinning) {
+                double delta=Math.min(Math.abs(drive),Math.abs(forces.acceleration));
+                forwardSpeed=beforeDrive+Math.copySign(delta,drive)*SECONDS_PER_TICK;
+            }
+        }
         if (hasControl && (brakePedal || pressure > 0)) {
             braking = true;
             forwardSpeed = moveTowardZero(forwardSpeed,
@@ -445,6 +464,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 drift.coastSpin(incomingForward, lateralSpeed, surfaceGripMultiplier,
                         brakeForce + (handbrakePedal ? handDecel : 0));
             } else {
+                drift.forces=layout==null ? null : forces;
                 drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, forwardDrive ? throttle : 0,
                         handbrakePedal, frontSurface, rearSurface, highSpeedFactor, brakeForce, handDecel);
             }
@@ -475,10 +495,11 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
         }
 
-        double wheelBrake = braking && footDecel == 0 ? Math.abs(throttle) * config.braking() : footDecel;
+        double wheelBrake = braking && !launchRequest && footDecel == 0 ? Math.abs(throttle) * config.braking() : footDecel;
         double pivot = launchRequest ? frontZ : rearZ;
         double centreSide = rolling ? Math.toRadians(yawRateDeg) * pivot : dynamic
                 ? lateralSpeed * drift.blend + Math.toRadians(yawRateDeg) * rearZ * (1-drift.blend) : lateralSpeed;
+        wheelDynamics.forces=layout==null ? null : forces;
         wheelDynamics.step(config, sample, suspension, x, y, z, yawRadians, onGround, forwardSpeed,
                 centreSide, yawRateDeg, wheelSteerDeg, spinning ? 0 : drive, wheelBrake, handbrakePedal, launchRequest);
         updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier);

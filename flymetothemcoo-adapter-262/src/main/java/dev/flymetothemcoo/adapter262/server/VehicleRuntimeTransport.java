@@ -62,6 +62,13 @@ final class VehicleRuntimeTransport {
                 ProxyGroundConfigPayload groundConfig = runtime.buildGroundConfigPayload();
                 if (groundConfig != null) {
                     ServerPlayNetworking.send(player, groundConfig);
+                    var layout=runtime.definition().groundPhysics().drivetrain();
+                    if (layout!=null && ServerPlayNetworking.canSend(player,
+                            dev.flymetothemcoo.adapter262.VehicleNetworking.DriveConfigPayload.TYPE)) {
+                        ServerPlayNetworking.send(player,new dev.flymetothemcoo.adapter262.VehicleNetworking.DriveConfigPayload(
+                                runtime.proxy().getId(),runtime.instance().instanceId(),
+                                new dev.flymetothemcoo.api.Differential(layout.front(),layout.accel(),layout.coast())));
+                    }
                 }
             } catch (VirtualMachineError error) {
                 throw error;

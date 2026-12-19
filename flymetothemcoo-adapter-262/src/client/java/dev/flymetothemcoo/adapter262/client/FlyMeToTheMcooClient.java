@@ -239,6 +239,13 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         }
 
         @Override
+        public Optional<dev.flymetothemcoo.api.Differential> currentDifferential() {
+            var player=net.minecraft.client.Minecraft.getInstance().player;
+            if (player==null || player.getVehicle()==null) return Optional.empty();
+            return ClientProxyStateRegistry.currentDifferential(player.getVehicle().getId());
+        }
+
+        @Override
         public Optional<dev.flymetothemcoo.api.GroundWheelTelemetry> groundWheelTelemetry(int entityId, float partialTick) {
             return ClientProxyStateRegistry.groundWheelTelemetry(entityId, partialTick);
         }

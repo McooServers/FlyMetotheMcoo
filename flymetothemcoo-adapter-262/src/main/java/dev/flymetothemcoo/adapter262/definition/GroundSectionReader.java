@@ -7,6 +7,7 @@ import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.GroundTuningBounds;
+import dev.flymetothemcoo.core.physics.DriveLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -37,7 +38,7 @@ final class GroundSectionReader {
             "drag_coefficient", "steering_deadzone", "climb_speed", "wheel_radius", "wheelbase",
             "track_width", "max_pitch_deg", "max_roll_deg", "wheel_positions", "body_length",
             "launch_control_enabled", "launch_charge_seconds", "launch_speed_ratio", "tire_type",
-            "downforce", "tuning_bounds", "wheel_width");
+            "downforce", "tuning_bounds", "wheel_width", "drivetrain", "front_torque_ratio", "lsd_accel", "lsd_coast");
 
     private GroundSectionReader() {
     }
@@ -126,7 +127,7 @@ final class GroundSectionReader {
                                     optString(ground, "tire_type", "DEFAULT")),
                     finiteFloat(ground, "downforce", defaults.downforce(), true, "GROUND_INVALID"),
                     readTuningBounds(ground.get("tuning_bounds"), defaults.tuningBounds(), unknownKeys),
-                    finiteFloat(ground, "wheel_width", defaults.wheelWidth(), true, "GROUND_INVALID"));
+                    finiteFloat(ground, "wheel_width", defaults.wheelWidth(), true, "GROUND_INVALID"),readDrive(ground));
         } catch (IllegalArgumentException exception) {
             String message = exception.getMessage();
             if (message != null && message.startsWith("GROUND_INVALID:")) {
@@ -134,6 +135,24 @@ final class GroundSectionReader {
             }
             throw new IllegalArgumentException("GROUND_INVALID: " + message, exception);
         }
+    }
+
+    private static DriveLayout readDrive(JsonObject obj) {
+        if (!obj.has("drivetrain") && !obj.has("front_torque_ratio") && !obj.has("lsd_accel") && !obj.has("lsd_coast")) return null;
+        String type=optString(obj,"drivetrain","").toUpperCase(java.util.Locale.ROOT);
+        if (!type.equals("AWD") && obj.has("front_torque_ratio")) throw new IllegalArgumentException("front_torque_ratio requires AWD");
+        float front=switch(type) {
+            case "FWD" -> 1f;
+            case "RWD" -> 0f;
+            case "AWD" -> {
+                float f=finiteFloat(obj,"front_torque_ratio",.5f,true,"GROUND_INVALID");
+                if (f<.05f || f>.95f) throw new IllegalArgumentException("AWD ratio outside [0.05,0.95]");
+                yield f;
+            }
+            default -> throw new IllegalArgumentException("expected drivetrain FWD, RWD or AWD");
+        };
+        return new DriveLayout(front,finiteFloat(obj,"lsd_accel",0,true,"GROUND_INVALID"),
+                finiteFloat(obj,"lsd_coast",0,true,"GROUND_INVALID"));
     }
 
     private static List<GroundPhysicsConfig.WheelPosition> readWheelPositions(JsonElement element) {

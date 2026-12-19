@@ -5,6 +5,7 @@ import dev.flymetothemcoo.api.GroundControlContext;
 import dev.flymetothemcoo.api.GroundControlProvider;
 import dev.flymetothemcoo.api.GroundInputSink;
 import dev.flymetothemcoo.api.GroundTuning;
+import dev.flymetothemcoo.api.Differential;
 import dev.flymetothemcoo.api.ProviderMetadata;
 import dev.flymetothemcoo.api.internal.GroundProviderEntry;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -35,6 +36,8 @@ public final class GroundControlProviderBridge {
     private static boolean drift;
     private static float pressure;
     private static GroundTuning tuning = GroundTuning.STOCK;
+    private static Differential offsets=Differential.STOCK;
+    public static Differential offsets() { return offsets; }
     public static float brakePressure() { return pressure; }
     public static boolean driftRequested() { return drift; }
     public static GroundTuning tuning() { return tuning; }
@@ -98,6 +101,7 @@ public final class GroundControlProviderBridge {
         pressure = 0;
         drift = false;
         tuning = GroundTuning.STOCK;
+        offsets=Differential.STOCK;
         if (context == null) {
             reset();
             return GroundControlSample.none();
@@ -144,6 +148,7 @@ public final class GroundControlProviderBridge {
                 // (brake before or after requestDrift) must not change the committed result.
                 pressure = sink.drift ? sink.pressure : 0;
                 tuning = sink.tuning;
+                offsets=sink.drift ? sink.offsets : Differential.STOCK;
                 return new GroundControlSample(true, sink.throttle, sink.steer, sink.brake,
                         sink.handbrake, sink.horn, sink.revving, priorityKeyMappings(entry));
             }
@@ -162,6 +167,7 @@ public final class GroundControlProviderBridge {
         pressure = 0;
         drift = false;
         tuning = GroundTuning.STOCK;
+        offsets=Differential.STOCK;
         instance = null;
         releaseWinnerAndCamera();
     }
@@ -260,6 +266,12 @@ public final class GroundControlProviderBridge {
         private float pressure;
         private boolean canTune;
         private GroundTuning tuning = GroundTuning.STOCK;
+        private Differential offsets=Differential.STOCK;
+        @Override public boolean setDifferential(Differential d) {
+            if (!canTune || owner!=Thread.currentThread() || d==null || !d.valid()) return false;
+            offsets=d;
+            return true;
+        }
 
         @Override public boolean setTuning(GroundTuning value) {
             if (!canTune || owner != Thread.currentThread()) return false;

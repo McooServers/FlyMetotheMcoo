@@ -11,6 +11,8 @@ package dev.flymetothemcoo.api;
  * @since 1.3
  */
 public interface GroundInputSink {
+    /** Stage normalized offsets for AWD split, power lock and coast lock. @since 1.10 */
+    default boolean setDifferential(Differential offsets) { return false; }
     /**
      * Stages independent foot brake pressure alongside positive drift throttle. False on older
      * hosts or when the connection did not negotiate the optional pedal frame.

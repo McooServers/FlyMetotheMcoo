@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262;
 
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.api.RotorStatus;
+import dev.flymetothemcoo.api.Differential;
 import dev.flymetothemcoo.api.ShipProgram;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
@@ -54,6 +55,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(DriftPayload.TYPE, DriftPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PedalPayload.TYPE, PedalPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(GroundTuningPayload.TYPE, GroundTuningPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(DifferentialPayload.TYPE, DifferentialPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(DriveConfigPayload.TYPE, DriveConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
@@ -200,6 +203,26 @@ public final class VehicleNetworking {
         public static final Type<DriftPayload> TYPE = new Type<>(VehicleProtocol.v4("control_drift"));
         public static final StreamCodec<RegistryFriendlyByteBuf, DriftPayload> CODEC = VehicleControlCodec.DRIFT;
         @Override public Type<DriftPayload> type() { return TYPE; }
+    }
+    private static void writeDiff(RegistryFriendlyByteBuf buf, UUID id, Differential d) {
+        buf.writeUUID(id);
+        buf.writeFloat(d.front()); buf.writeFloat(d.accel()); buf.writeFloat(d.coast());
+    }
+    private static Differential readDiff(RegistryFriendlyByteBuf buf) {
+        return new Differential(buf.readFloat(),buf.readFloat(),buf.readFloat());
+    }
+    public record DifferentialPayload(UUID instanceId,Differential offsets) implements CustomPacketPayload {
+        public static final Type<DifferentialPayload> TYPE=new Type<>(VehicleProtocol.v4("control_differential"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,DifferentialPayload> CODEC=StreamCodec.of(
+                (b,p)->writeDiff(b,p.instanceId,p.offsets), b->new DifferentialPayload(b.readUUID(),readDiff(b)));
+        @Override public Type<DifferentialPayload> type() { return TYPE; }
+    }
+    public record DriveConfigPayload(int entityId,UUID instanceId,Differential drive) implements CustomPacketPayload {
+        public static final Type<DriveConfigPayload> TYPE=new Type<>(VehicleProtocol.v4("ground_drive"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,DriveConfigPayload> CODEC=StreamCodec.of(
+                (b,p)->{ b.writeVarInt(p.entityId); writeDiff(b,p.instanceId,p.drive); },
+                b->new DriveConfigPayload(b.readVarInt(),b.readUUID(),readDiff(b)));
+        @Override public Type<DriveConfigPayload> type() { return TYPE; }
     }
     public record GroundTuningPayload(UUID instanceId, float gearRatio, float driftBalance,
                                       float brakeBias, float suspension, float steeringRatio)

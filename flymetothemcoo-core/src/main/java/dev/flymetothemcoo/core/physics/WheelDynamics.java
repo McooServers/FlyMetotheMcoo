@@ -5,11 +5,15 @@ public final class WheelDynamics {
     private static final double G = 9.81;
     private final Patch[] patches = {new Patch(), new Patch(), new Patch(), new Patch()};
     private boolean valid;
+    DriveForces forces;
 
     /** Reused physics state. Copy to an immutable sample before handing it to another thread. */
     public static final class Patch {
         private double x, y, z, rim, weight;
+        private double rollingSpeed, contactForce, lateralPower;
         private boolean grounded, locked;
+        private boolean driven;
+        public boolean driven() { return driven; }
         private float steer, load, compression, mu, ratio, angle, usage, power;
 
         public double x() { return x; }
@@ -58,12 +62,21 @@ public final class WheelDynamics {
                 locked = Math.abs(longitudinal) > .1;
             }
             if (Math.abs(rim - longitudinal) < 1e-5) rim = longitudinal;
+            rollingSpeed=longitudinal;
+            contactForce=fx;
+            lateralPower=-fy*lateral;
+            angle = (float) Math.toDegrees(slip);
+            usage = capacity > 0 ? (float) Math.min(1, Math.hypot(fx, fy) / capacity) : 0;
+            updateSlip();
+        }
+
+        private void updateSlip() {
+            if (!grounded) return;
+            double longitudinal=rollingSpeed;
             double direction = Math.abs(longitudinal) > .05 ? Math.signum(longitudinal) : Math.signum(rim);
             ratio = (float) Math.clamp((rim - longitudinal) * direction
                     / Math.max(.5, Math.max(Math.abs(rim), Math.abs(longitudinal))), -1, 1);
-            angle = (float) Math.toDegrees(slip);
-            usage = capacity > 0 ? (float) Math.min(1, Math.hypot(fx, fy) / capacity) : 0;
-            power = (float) Math.max(0, fx * (rim - longitudinal) - fy * lateral);
+            power = (float) Math.max(0, contactForce * (rim - longitudinal) + lateralPower);
         }
     }
 
@@ -112,9 +125,20 @@ public final class WheelDynamics {
             double f = speed + omega * w.x(), l = side - omega * w.z();
             double longitudinal = f * Math.cos(a) + l * Math.sin(a);
             double lateral = l * Math.cos(a) - f * Math.sin(a);
-            p.solve(longitudinal, lateral, i<2 ? 0 : drive * c.massKg() * .5,
-                    brake * c.massKg() * (i<2 ? .3 : .2), c.massKg(), burnout && i>=2,
+            p.driven=forces==null ? i>=2 : i<2 ? forces.layout.front()>0 : forces.layout.front()<1;
+            double wheelDrive=forces==null ? (i<2 ? 0 : drive*.5) : forces.request[i];
+            p.solve(longitudinal, lateral, wheelDrive*c.massKg(),
+                    brake * c.massKg() * (i<2 ? .3 : .2), c.massKg(), burnout && p.driven,
                     hand && !burnout && i>=2, !valid);
+        }
+        if (forces!=null && !hand) for (int i=0;i<4;i+=2) {
+            Patch a=patches[i], b=patches[i+1];
+            if (!a.driven || a.locked || b.locked) continue;
+            double correction=(a.rim-b.rim)*.5*forces.lock;
+            a.rim-=correction;
+            b.rim+=correction;
+            a.updateSlip();
+            b.updateSlip();
         }
         valid = true;
     }

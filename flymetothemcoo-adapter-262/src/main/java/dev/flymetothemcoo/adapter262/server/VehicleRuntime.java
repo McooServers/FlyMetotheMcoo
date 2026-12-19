@@ -581,7 +581,7 @@ public final class VehicleRuntime {
         var wheels = new java.util.ArrayList<WheelTelemetry>(4);
         for (int i=0; i<4; i++) {
             var p = car.wheelDynamics().patch(i);
-            wheels.add(new WheelTelemetry(i, p.grounded(), i>=2, p.locked(), p.x(), p.y(), p.z(),
+            wheels.add(new WheelTelemetry(i, p.grounded(), p.driven(), p.locked(), p.x(), p.y(), p.z(),
                     0,1,0,p.steer(),p.rimSpeed()/config.wheelRadius(),config.wheelRadius(),config.wheelWidth(),
                     p.ratio(),p.angle(),p.usage(),p.load(),p.compression(),p.mu(),p.power()));
         }

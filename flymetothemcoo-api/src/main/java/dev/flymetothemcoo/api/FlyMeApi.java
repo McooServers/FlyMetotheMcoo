@@ -88,7 +88,13 @@ public final class FlyMeApi {
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
     /** Current API contract version. */
-    public static final String API_VERSION = "1.9";
+    public static final String API_VERSION = "1.10";
+
+    /** Stock front torque fraction and differential lock fractions for the current vehicle. @since 1.10 */
+    public static Optional<Differential> currentDifferential() {
+        var backend=clientQueryBackend;
+        return backend==null ? Optional.empty() : nonNull(backend.currentDifferential());
+    }
 
     /**
      * Query on the client thread for a local or remote ground proxy.

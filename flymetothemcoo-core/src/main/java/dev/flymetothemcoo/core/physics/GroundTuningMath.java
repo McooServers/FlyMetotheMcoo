@@ -64,7 +64,7 @@ public final class GroundTuningMath {
                 base.steeringDeadzone(), base.climbSpeed(), base.wheelRadius(), base.wheelbase(),
                 base.trackWidth(), base.maxPitchDeg(), base.maxRollDeg(), base.wheelPositions(),
                 base.bodyLength(), base.launchControlEnabled(), base.launchChargeSeconds(),
-                base.launchSpeedRatio(), base.tireType(), downforce, bounds, base.wheelWidth());
+                base.launchSpeedRatio(), base.tireType(), downforce, bounds, base.wheelWidth(),base.drivetrain());
     }
 
     private static boolean isNeutral(float value) {

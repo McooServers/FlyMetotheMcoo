@@ -121,12 +121,13 @@ public final class VehicleInputSender {
             ClientPlayNetworking.send(new VehicleNetworking.WheelSteeringPayload(wheels));
             ROUTING.markWheelSteeringSent(wheels);
         }
+        ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
         if (ROUTING.vehicleChanged(vehicle.getId())) {
+            if (state!=null) state.sentDrive=null;
             McooFlightSimCompat.reset();
             GroundControlProviderBridge.reset();
         }
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
-        ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
         if (isGroundVehicle(state)) {
             // Ground packs use W/Space for throttle, S for brake/reverse and Shift for the
             // handbrake. MouseFlight never owns the mouse on a ground vehicle, so the player keeps
@@ -235,6 +236,13 @@ public final class VehicleInputSender {
             GroundControlProviderBridge.reset();
         }
         if (canTune) {
+            if (state.drive!=null && ClientPlayNetworking.canSend(VehicleNetworking.DifferentialPayload.TYPE)) {
+                var diff=sample.claimed() ? GroundControlProviderBridge.offsets() : dev.flymetothemcoo.api.Differential.STOCK;
+                if (!diff.equals(state.sentDrive)) {
+                    ClientPlayNetworking.send(new VehicleNetworking.DifferentialPayload(state.controlId,diff));
+                    state.sentDrive=diff;
+                }
+            }
             var desired = sample.claimed()
                     ? GroundControlProviderBridge.tuning()
                     : dev.flymetothemcoo.api.GroundTuning.STOCK;

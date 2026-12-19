@@ -21,6 +21,7 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
+    default Optional<dev.flymetothemcoo.api.Differential> currentDifferential() { return Optional.empty(); }
     default Optional<dev.flymetothemcoo.api.GroundWheelTelemetry> groundWheelTelemetry(int entityId, float partialTick) {
         return Optional.empty();
     }

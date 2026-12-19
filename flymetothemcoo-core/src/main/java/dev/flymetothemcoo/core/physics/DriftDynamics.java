@@ -5,6 +5,7 @@ final class DriftDynamics {
     double blend;
     double forward, side, rate;
     boolean spinning;
+    DriveForces forces;
     private double release, reversal, previousSteer;
     private final AxleGrip axles = new AxleGrip();
 
@@ -56,6 +57,15 @@ final class DriftDynamics {
                 footDecel, handbrake ? handDecel : 0);
         double frontResponse = axles.frontResponse(demand);
         double rearSlip = axles.rearSlip(demand * frontResponse);
+        if (forces!=null) {
+            double frontUse=demand/Math.max(.1,forces.lateral[0]);
+            frontResponse=.2+.8/Math.sqrt(1+frontUse*frontUse);
+            double rearDemand=demand*frontResponse;
+            rearSlip=Math.clamp((rearDemand-forces.lateral[1])/Math.max(.1,9.81*roadGrip*rearSurface),0,1);
+            drive*=1-forces.layout.front();
+            requestedYaw*=1-.15*forces.lock*moving;
+            requestedYaw+=forces.yawMoment*.16/Math.max(.5,c.wheelbase());
+        }
         // The lateral demand is v² / radius. Scale the transition by available axle load.
         double utilization = demand / (9.81 * Math.max(.05, roadGrip * rearSurface));
         double weight = utilization * utilization;

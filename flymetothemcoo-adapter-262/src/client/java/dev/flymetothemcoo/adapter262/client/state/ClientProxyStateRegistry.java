@@ -103,6 +103,11 @@ public final class ClientProxyStateRegistry {
                 }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyGroundConfigPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onGroundConfig(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(dev.flymetothemcoo.adapter262.VehicleNetworking.DriveConfigPayload.TYPE,
+                (p, context) -> context.client().execute(() -> {
+                    var state=STATES.get(p.entityId());
+                    if (state!=null && p.instanceId().equals(state.controlId) && p.drive().valid()) state.drive=p.drive();
+                }));
         ClientPlayNetworking.registerGlobalReceiver(
                 dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTuningBoundsPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> {
@@ -266,6 +271,11 @@ public final class ClientProxyStateRegistry {
         return ClientProxyApiMapper.groundStatus(instanceId);
     }
 
+    public static Optional<dev.flymetothemcoo.api.Differential> currentDifferential(int id) {
+        var state=STATES.get(id);
+        return state==null ? Optional.empty() : Optional.ofNullable(state.drive);
+    }
+
     public static Optional<GroundWheelTelemetry> groundWheelTelemetry(int id, float partial) {
         var state = STATES.get(id);
         return state == null || state.wheels == null ? Optional.empty() : state.wheels.sample(clientTick,partial);
@@ -338,6 +348,8 @@ public final class ClientProxyStateRegistry {
         }
         ClientProxyPacketApplier.applyConfig(state, payload);
         state.wheels = null;
+        state.drive=null;
+        state.sentDrive=null;
         MODEL_REGISTRY.bind(payload.entityId(), payload.definitionId(), payload.modelFile());
         if (client != null && client.level != null) {
             Entity entity = client.level.getEntity(payload.entityId());
@@ -533,6 +545,7 @@ public final class ClientProxyStateRegistry {
         /** Read-only ground envelope synchronized by {@code proxy_ground_config} (GROUND only). */
         public ProxyGroundConfigPayload groundConfig;
         private WheelTimeline wheels;
+        public dev.flymetothemcoo.api.Differential drive, sentDrive;
         /** Optional ground downforce and per-vehicle tuning bounds (API 1.8). */
         public dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTuningBoundsPayload groundTuningBounds;
         /** Orientation/animation overrides; defaults keep legacy packs untouched. */
