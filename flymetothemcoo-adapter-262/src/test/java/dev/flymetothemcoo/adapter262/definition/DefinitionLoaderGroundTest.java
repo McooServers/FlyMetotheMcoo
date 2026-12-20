@@ -9,8 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.physics.DriveLayout;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundProfile;
+import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -158,6 +160,147 @@ class DefinitionLoaderGroundTest {
                 }}
                 """));
         assertTrue(triplet.getMessage().startsWith("GROUND_INVALID:"), triplet.getMessage());
+    }
+
+    @Test
+    void optionalTuningBoundsParseAndRejectInvalid() {
+        for (var profile : GroundProfile.values()) {
+            String base = "{\"id\":\"test:car\",\"type\":\"GROUND\",\"ground\":{\"profile\":\""
+                    + profile + "\"";
+            var defaults = GroundPhysicsConfig.defaultsFor(profile).tuningBounds();
+            assertEquals(defaults, parse(base + "}}").groundPhysics().tuningBounds());
+            assertEquals(defaults,
+                    parse(base + ",\"tuning_bounds\":{}}}").groundPhysics().tuningBounds(),
+                    "an empty block must fall back to the profile defaults");
+        }
+
+        GroundPhysicsConfig custom = parse("""
+                {"id":"test:tuning","type":"GROUND","ground":{"profile":"STREET",
+                 "tuning_bounds":{
+                   "gear_ratio":[-0.20,0.40],
+                   "drift_balance":[-0.30,0.30],
+                   "brake_bias":[-0.10,0.10],
+                   "suspension":[-0.50,-0.05],
+                   "steering_ratio":[0.00,0.60]
+                 }}}
+                """).groundPhysics();
+        GroundTuningBounds bounds = custom.tuningBounds();
+        assertEquals(-0.20f, bounds.gearMin(), 1.0e-6f);
+        assertEquals(0.40f, bounds.gearMax(), 1.0e-6f);
+        assertEquals(-0.30f, bounds.driftMin(), 1.0e-6f);
+        assertEquals(0.30f, bounds.driftMax(), 1.0e-6f);
+        assertEquals(-0.10f, bounds.brakeMin(), 1.0e-6f);
+        assertEquals(0.10f, bounds.brakeMax(), 1.0e-6f);
+        assertEquals(-0.50f, bounds.suspensionMin(), 1.0e-6f);
+        assertEquals(-0.05f, bounds.suspensionMax(), 1.0e-6f);
+        assertEquals(0.00f, bounds.steeringMin(), 1.0e-6f);
+        assertEquals(0.60f, bounds.steeringMax(), 1.0e-6f);
+
+        // A partial block overrides only the listed axes and keeps every other default.
+        GroundTuningBounds partial = parse("""
+                {"id":"test:partial_tuning","type":"GROUND","ground":{"profile":"RACE",
+                 "tuning_bounds":{"gear_ratio":[-0.10,0.20]}}}
+                """).groundPhysics().tuningBounds();
+        GroundTuningBounds raceDefaults = GroundTuningBounds.defaultsFor(GroundProfile.RACE);
+        assertEquals(-0.10f, partial.gearMin(), 1.0e-6f);
+        assertEquals(0.20f, partial.gearMax(), 1.0e-6f);
+        assertEquals(raceDefaults.driftMin(), partial.driftMin(), 0f);
+        assertEquals(raceDefaults.driftMax(), partial.driftMax(), 0f);
+        assertEquals(raceDefaults.suspensionMin(), partial.suspensionMin(), 0f);
+        assertEquals(raceDefaults.steeringMax(), partial.steeringMax(), 0f);
+
+        String prefix = "{\"id\":\"test:bad_tuning\",\"type\":\"GROUND\",\"ground\":{";
+        for (String bad : new String[] {
+                "\"tuning_bounds\":{\"gear_ratio\":[0.5,0.1]}",
+                "\"tuning_bounds\":{\"gear_ratio\":[0,1.2]}",
+                "\"tuning_bounds\":{\"drift_balance\":[-1.2,0]}",
+                "\"tuning_bounds\":{\"brake_bias\":[0,1e999]}",
+                "\"tuning_bounds\":{\"suspension\":[0]}",
+                "\"tuning_bounds\":{\"steering_ratio\":0.5}",
+                "\"tuning_bounds\":[]"
+        }) {
+            IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                    () -> parse(prefix + bad + "}}"), bad);
+            assertTrue(exception.getMessage().startsWith("GROUND_INVALID:"),
+                    exception.getMessage());
+        }
+
+        for (String profile : new String[] {"STREET", "RACE", "OFFROAD"}) {
+            assertEquals(profile, parse("{\"id\":\"test:p\",\"type\":\"GROUND\",\"ground\":{"
+                    + "\"profile\":\"" + profile + "\",\"tuning_bounds\":{}}}").groundPhysics()
+                    .profile().name());
+        }
+    }
+
+    @Test
+    void optionalDrivetrainParsesAllLayoutsAndRejectsInvalid() {
+        String prefix = "{\"id\":\"test:drivetrain\",\"type\":\"GROUND\",\"ground\":{";
+        assertNull(parse(prefix + "}}").groundPhysics().drivetrain(),
+                "a pack without a drivetrain block must stay opt-out");
+
+        DriveLayout fwd = parse(prefix + "\"drivetrain\":{\"layout\":\"FWD\"}}}")
+                .groundPhysics().drivetrain();
+        assertEquals(DriveLayout.Type.FWD, fwd.type());
+        assertEquals(1f, fwd.frontTorqueRatio(), 0f);
+        assertEquals(0f, fwd.lsdAccel(), 0f);
+        assertEquals(0f, fwd.lsdCoast(), 0f);
+
+        DriveLayout rwd = parse(prefix + "\"drivetrain\":{\"layout\":\"RWD\"}}}")
+                .groundPhysics().drivetrain();
+        assertEquals(DriveLayout.Type.RWD, rwd.type());
+        assertEquals(0f, rwd.frontTorqueRatio(), 0f);
+
+        DriveLayout awd = parse(prefix + "\"drivetrain\":{\"layout\":\"AWD\","
+                + "\"front_torque_ratio\":0.35,\"lsd_accel\":0.4,\"lsd_coast\":0.7}}}")
+                .groundPhysics().drivetrain();
+        assertEquals(DriveLayout.Type.AWD, awd.type());
+        assertEquals(0.35f, awd.frontTorqueRatio(), 1.0e-6f);
+        assertEquals(0.4f, awd.lsdAccel(), 1.0e-6f);
+        assertEquals(0.7f, awd.lsdCoast(), 1.0e-6f);
+
+        DriveLayout awdDefault = parse(prefix + "\"drivetrain\":{\"layout\":\"AWD\"}}}")
+                .groundPhysics().drivetrain();
+        assertEquals(0.5f, awdDefault.frontTorqueRatio(), 0f);
+
+        // Case-insensitive layout names are accepted like GroundProfile.parse.
+        assertEquals(DriveLayout.Type.FWD, parse(prefix
+                + "\"drivetrain\":{\"layout\":\"fwd\"}}}").groundPhysics().drivetrain().type());
+
+        for (String bad : new String[] {
+                "\"drivetrain\":{\"layout\":\"SUV\"}",
+                "\"drivetrain\":{\"layout\":\"AWD\",\"front_torque_ratio\":0.99}",
+                "\"drivetrain\":{\"layout\":\"AWD\",\"front_torque_ratio\":0.01}",
+                "\"drivetrain\":{\"layout\":\"AWD\",\"front_torque_ratio\":1e999}",
+                "\"drivetrain\":{\"layout\":\"FWD\",\"front_torque_ratio\":0.5}",
+                "\"drivetrain\":{\"layout\":\"RWD\",\"front_torque_ratio\":0.5}",
+                "\"drivetrain\":{\"layout\":\"FWD\",\"lsd_accel\":1.1}",
+                "\"drivetrain\":{\"layout\":\"FWD\",\"lsd_coast\":-0.01}",
+                "\"drivetrain\":{\"layout\":\"FWD\",\"lsd_accel\":1e999}",
+                "\"drivetrain\":\"FWD\"",
+                "\"drivetrain\":{}"
+        }) {
+            IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                    () -> parse(prefix + bad + "}}"), bad);
+            assertTrue(exception.getMessage().startsWith("GROUND_INVALID:"),
+                    exception.getMessage());
+        }
+    }
+
+    @Test
+    void legacyPackWithoutOptionalFoundationBlocksIsFullyCompatible() {
+        for (var profile : GroundProfile.values()) {
+            String json = "{\"id\":\"test:legacy_" + profile.name()
+                    + "\",\"type\":\"GROUND\",\"ground\":{\"profile\":\"" + profile.name() + "\"}}";
+            GroundPhysicsConfig parsed = parse(json).groundPhysics();
+            GroundPhysicsConfig defaults = GroundPhysicsConfig.defaultsFor(profile);
+            assertEquals(defaults, parsed,
+                    "adding optional blocks must not change any legacy field");
+            assertEquals(defaults.tuningBounds(), parsed.tuningBounds());
+            assertNull(parsed.drivetrain());
+        }
+        assertNull(parse("""
+                {"id":"test:legacy_air2","type":"AIR"}
+                """).groundPhysics());
     }
 
     @Test

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.24（2026-12-19）**（P1 风险整改批次 A1：SavedData 治理、规格事实源与升级护栏）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.25（2026-12-20）**（Phase 7B 物理底座预置：可选 `ground.tuning_bounds` / `ground.drivetrain` 字段）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1150,6 +1150,10 @@ API 1.5 允许获胜地面提供方请求 `v4/control_drift`，布局同 `contro
 | `launch_speed_ratio` | 满蓄力释放时获得的极速比例 | 0.38 / 0.48 / 0.30 | `[0.0, 0.7]` |
 | `wheel_positions` | 4 个 `[x,y,z]`，顺序 FL/FR/RL/RR，车头 `+Z` | 前轮 `z=+wheelbase/2`、后轮 `-wheelbase/2`；左 `x=-trackWidth/2`、右 `+trackWidth/2` | 恰 4 个三元组，坐标 `[-32, 32]` |
 
+可选 `ground.tuning_bounds`（对象）为每辆载具声明调教轴的可调子区间：`gear_ratio`、`drift_balance`、`brake_bias`、`suspension`、`steering_ratio` 各为一个 `[min, max]` 数组，取值必须在 `[-1, 1]` 且 `min <= max`；缺省轴继承 `profile` 的默认子区间，`[0, 0]` 表示该轴锁定。当前版本仅解析并预置底座，未改变任何现有载具的物理表现。
+
+可选 `ground.drivetrain`（对象）启用 opt-in 驱动形式与限滑差速器：`layout` 必填（`FWD`/`RWD`/`AWD`）；`FWD`/`RWD` 的 `front_torque_ratio` 固定为 1/0 且不得显式声明；仅 `AWD` 可设 `front_torque_ratio`（`[0.05, 0.95]`，缺省 `0.5`）；`lsd_accel`/`lsd_coast` 为 `[0, 1]`（缺省 0，开放式差速器）。未声明该块的旧包保持原有行为；当前版本仅解析并预置 `DriveLayout`/`DriveForces` 底座，物理表现不变。
+
 ```json
 "ground": {
   "profile": "OFFROAD",
@@ -1818,4 +1822,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.24（2026-12-19）*
+*v1.25（2026-12-20）*

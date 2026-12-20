@@ -50,7 +50,10 @@ public record GroundPhysicsConfig(
         float bodyLength,
         boolean launchControlEnabled,
         float launchChargeSeconds,
-        float launchSpeedRatio, TireType tireType) {
+        float launchSpeedRatio,
+        TireType tireType,
+        GroundTuningBounds tuningBounds,
+        DriveLayout drivetrain) {
 
     public GroundPhysicsConfig(GroundProfile profile, float stepHeight, float maxForwardSpeed,
             float maxReverseSpeed, float acceleration, float braking, float engineBraking,
@@ -69,6 +72,26 @@ public record GroundPhysicsConfig(
                 dragCoefficient, steeringDeadzone, climbSpeed, wheelRadius, wheelbase, trackWidth,
                 maxPitchDeg, maxRollDeg, wheelPositions, bodyLength, launchControlEnabled,
                 launchChargeSeconds, launchSpeedRatio, TireType.DEFAULT);
+    }
+
+    public GroundPhysicsConfig(GroundProfile profile, float stepHeight, float maxForwardSpeed,
+            float maxReverseSpeed, float acceleration, float braking, float engineBraking,
+            float handbrakeDecel, float turnRateMax, float turnRateHighSpeedFactor,
+            float steeringSmoothing, float grip, float driftGrip, float driftYawGain,
+            float surfaceFrictionSensitivity, float suspensionTravel, float suspensionStiffness,
+            float suspensionDamping, float bodyPitchFactor, float bodyRollFactor, float massKg,
+            float rollingResistance, float dragCoefficient, float steeringDeadzone, float climbSpeed,
+            float wheelRadius, float wheelbase, float trackWidth, float maxPitchDeg, float maxRollDeg,
+            List<WheelPosition> wheelPositions, float bodyLength, boolean launchControlEnabled,
+            float launchChargeSeconds, float launchSpeedRatio, TireType tireType) {
+        this(profile, stepHeight, maxForwardSpeed, maxReverseSpeed, acceleration, braking, engineBraking,
+                handbrakeDecel, turnRateMax, turnRateHighSpeedFactor, steeringSmoothing, grip, driftGrip,
+                driftYawGain, surfaceFrictionSensitivity, suspensionTravel, suspensionStiffness,
+                suspensionDamping, bodyPitchFactor, bodyRollFactor, massKg, rollingResistance,
+                dragCoefficient, steeringDeadzone, climbSpeed, wheelRadius, wheelbase, trackWidth,
+                maxPitchDeg, maxRollDeg, wheelPositions, bodyLength, launchControlEnabled,
+                launchChargeSeconds, launchSpeedRatio, tireType,
+                GroundTuningBounds.defaultsFor(profile), null);
     }
 
     public static final float DEFAULT_STEERING_DEADZONE = 0.03f;
@@ -97,6 +120,9 @@ public record GroundPhysicsConfig(
     public GroundPhysicsConfig {
         if (profile == null) {
             throw new IllegalArgumentException("GROUND_INVALID: profile must not be null");
+        }
+        if (tuningBounds == null) {
+            tuningBounds = GroundTuningBounds.defaultsFor(profile);
         }
         requireRange("stepHeight", stepHeight, 0f, 1.5f);
         requireRange("maxForwardSpeed", maxForwardSpeed, 1f, 80f);

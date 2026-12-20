@@ -47,11 +47,11 @@ public final class GroundSuspensionDynamics {
     private static final double IMPULSE_LIMIT = 1.2;
 
     private final float travel;
-    private final float stiffness;
-    private final float wheelOmega;
-    private final float wheelZeta;
-    private final float attitudeOmega;
-    private final float attitudeZeta;
+    private float stiffness;
+    private float wheelOmega;
+    private float wheelZeta;
+    private float attitudeOmega;
+    private float attitudeZeta;
     private final double[] offsets = new double[WHEEL_COUNT];
     private final double[] velocities = new double[WHEEL_COUNT];
     private double pitchDeg;
@@ -65,6 +65,22 @@ public final class GroundSuspensionDynamics {
             throw new IllegalArgumentException("GROUND_INVALID: config must not be null");
         }
         this.travel = Math.max(0.001f, config.suspensionTravel());
+        reconfigure(config);
+    }
+
+    /**
+     * Updates spring stiffness and damping frequencies in place without resetting the current
+     * spring travel, velocities or filtered attitude.
+     *
+     * <p>Phase 7B applies a new tuned {@link GroundPhysicsConfig} while the vehicle is driving, so
+     * re-seeding the suspension would visibly snap the chassis; this method keeps the running
+     * state and only retunes the frequency/damping coefficients. A {@code null} config is ignored
+     * (the constructor already rejects it).</p>
+     */
+    public void reconfigure(GroundPhysicsConfig config) {
+        if (config == null) {
+            return;
+        }
         this.stiffness = (float) clamp(config.suspensionStiffness(), 0f, 1f);
         float damping = (float) clamp(config.suspensionDamping(), 0f, 1f);
         // Stiffness raises the natural frequency; damping sets the damping ratio. The wheel
