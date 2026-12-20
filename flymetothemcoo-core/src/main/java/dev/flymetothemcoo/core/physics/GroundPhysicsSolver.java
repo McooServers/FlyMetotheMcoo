@@ -58,10 +58,25 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private static final int TURN_SIGNAL_HOLD_TICKS = 8;
     /** Strictly below 20% durability the ground vehicle automatically blinks both hazards. */
     private static final float HAZARD_HEALTH_RATIO = 0.20f;
+    /**
+     * Opt-in drivetrain blend: only the extra delivered traction beyond the base longitudinal
+     * model is stacked, so a declared drivetrain feels sharper without doubling acceleration.
+     */
+    private static final float DRIVETRAIN_ACCEL_GAIN = 0.50f;
+    /**
+     * Converts a differential yaw moment (m/s² × block) into a bounded yaw-rate contribution.
+     * The result is also scaled by the current forward speed so a stationary vehicle can never
+     * spin in place no matter how the LSD is tuned.
+     */
+    private static final float DRIVETRAIN_YAW_GAIN = 14.0f;
+    private static final float DRIVETRAIN_MAX_YAW_RATE_DEG = 40.0f;
 
     private GroundPhysicsConfig config;
     private final WheelMotion wheels = new WheelMotion();
     private final DriftDynamics drift = new DriftDynamics();
+    /** Reused every tick; no allocation on the opt-in drivetrain hot path. */
+    private final DriveForces driveForces = new DriveForces();
+    private double drivetrainYawRateDeg;
     private final double frontX, frontZ, rearX, rearZ;
     private final VehicleProperties properties;
     private final GroundSuspensionDynamics suspension;
@@ -178,6 +193,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     public void step(VehiclePhysicsInput input) {
         lastTickFuelConsumed = 0f;
         lastTickDistanceMoved = 0.0;
+        drivetrainYawRateDeg = 0.0;
 
         VehicleInput control = input.control() == null ? VehicleInput.idle(0) : input.control();
         float throttle = clamp(control.throttle(), -1f, 1f);
@@ -354,6 +370,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             forwardSpeed = moveTowardZero(forwardSpeed, deceleration);
         }
 
+        // Phase 7B opt-in: only packs that declare a drivetrain run the four-wheel traction /
+        // limited-slip resolver. Old packs keep the exact historical path above with zero cost.
+        if (config.drivetrain() != null) {
+            forwardSpeed = applyDrivetrainForces(sample, hasControl, powered, throttle,
+                    forwardSpeed, footDecel, handbrakePedal);
+        }
+
         if (inWater) {
             forwardSpeed *= 0.96;
             lateralSpeed *= 0.90;
@@ -389,6 +412,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double directionSign = forwardSpeed < -REVERSE_STOP_EPSILON_MPS ? -1.0 : 1.0;
         double yawRateDeg = -smoothedSteer * config.turnRateMax() * lowSpeedFactor
                 * highSpeedFactor * (drifting ? config.driftYawGain() : 1.0) * directionSign;
+        yawRateDeg += drivetrainYawRateDeg;
         boolean wheelMode = sport || input.wheelSteering() && hasControl && onGround && !inWater && !input.inLava();
         boolean rolling = wheelMode && !drifting && !dynamic;
         wheelSteerDeg = smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
@@ -396,7 +420,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, forwardDrive ? throttle : 0,
                     handbrakePedal, frontSurface, rearSurface, highSpeedFactor,
                     Math.max(footDecel, -throttle * config.braking() * tractionScale), handDecel);
-            yawRateDeg = drift.rate;
+            yawRateDeg = drift.rate + drivetrainYawRateDeg;
             wheels.advance(yaw, drift.forward / TICKS_PER_SECOND, rearX, rearZ, yawRateDeg);
             yaw = wrapDegrees((float)(yaw + yawRateDeg / 20));
             double end = Math.toRadians(yaw);
@@ -418,6 +442,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                         rearX, rearZ, maxRate);
             }
             yaw = wheels.yaw;
+            // The wheel solver owns the Ackermann pose; append the small differential yaw only
+            // after its own integration so the LSD can bias the nose without breaking geometry.
+            yaw = wrapDegrees((float) (yaw + drivetrainYawRateDeg * SECONDS_PER_TICK));
             lateralSpeed = 0;
         } else {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
@@ -503,6 +530,57 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double multiplier = 1.0 - slipFactor * config.surfaceFrictionSensitivity()
                 * (1.0 - config.grip() * 0.65);
         return clamp(multiplier, 0.15, 1.0);
+    }
+
+    /**
+     * Phase 7B opt-in traction pass. The four-contact resolver supplies two corrections on top of
+     * the historical single-axle longitudinal model:
+     *
+     * <ul>
+     *   <li>a bounded share of its friction-limited delivered force, which makes FWD/RWD/AWD and
+     *       the LSD lock settings visibly change acceleration;</li>
+     *   <li>a speed-scaled yaw-rate contribution from the differential yaw moment, hard-capped so
+     *       a locked rear axle can never spin the vehicle in place or diverge.</li>
+     * </ul>
+     *
+     * @return the updated signed forward speed in m/s
+     */
+    private double applyDrivetrainForces(GroundTerrainSample sample, boolean hasControl,
+                                         boolean powered, float throttle, double forwardSpeed,
+                                         double footDecel, boolean handbrakePedal) {
+        if (!onGround) {
+            return forwardSpeed;
+        }
+        float demand;
+        if (hasControl && powered && !handbrakePedal && footDecel <= 0.01) {
+            if (throttle > 0.05f) {
+                demand = config.acceleration() * throttle;
+            } else if (throttle < -0.05f) {
+                demand = config.acceleration() * throttle * 0.65f;
+            } else {
+                demand = 0f;
+            }
+        } else {
+            demand = 0f;
+        }
+        driveForces.resolve(config.drivetrain(), config, sample, (float) y, (float) forwardSpeed,
+                0f, demand, (float) Math.max(0.0, footDecel), handbrakePedal, 0f);
+        if (!driveForces.valid()) {
+            return forwardSpeed;
+        }
+        double gain = clamp(driveForces.acceleration() * DRIVETRAIN_ACCEL_GAIN,
+                -config.braking(), config.acceleration() * 1.5);
+        double updated = forwardSpeed + gain * SECONDS_PER_TICK;
+        if (demand == 0f && Math.abs(updated) > 0.2) {
+            // A locked coast differential ties both wheels, so its extra drag is measurable while
+            // remaining far below the normal rolling-resistance budget.
+            updated = moveTowardZero(updated,
+                    driveForces.lock() * config.engineBraking() * SECONDS_PER_TICK);
+        }
+        double speedFactor = Math.min(1.0, Math.abs(updated) / DRIFT_MIN_SPEED_MPS);
+        drivetrainYawRateDeg = clamp(driveForces.yawMoment() * DRIVETRAIN_YAW_GAIN,
+                -DRIVETRAIN_MAX_YAW_RATE_DEG, DRIVETRAIN_MAX_YAW_RATE_DEG) * speedFactor;
+        return updated;
     }
 
     private void updateWheelAndBodyDynamics(double forwardSpeed, double lateralSpeed,

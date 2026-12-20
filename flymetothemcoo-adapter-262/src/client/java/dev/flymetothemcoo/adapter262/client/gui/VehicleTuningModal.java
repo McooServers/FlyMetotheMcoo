@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.client.gui;
 import dev.flymetothemcoo.adapter262.client.config.ClientTuningFileStore;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.tuning.GroundTuningViewMapper;
+import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
@@ -156,8 +157,14 @@ final class VehicleTuningModal {
         String targetDefId = nextInstance == null ? previousDef : nextInstance.defId();
         DefView nextDef = targetDefId.isBlank() ? null
                 : GarageViewLogic.findDef(state.defs(), targetDefId);
-        boolean structureChanged = def == null ? nextDef != null
-                : nextDef == null || !nextDef.tuningBounds().equals(def.tuningBounds());
+        boolean structureChanged;
+        if (def == null) {
+            structureChanged = nextDef != null;
+        } else {
+            structureChanged = nextDef == null
+                    || !nextDef.tuningBounds().equals(def.tuningBounds())
+                    || !Objects.equals(nextDef.flightProfile(), def.flightProfile());
+        }
         this.def = nextDef;
         this.instance = nextInstance;
         if (nextInstance != null && !Objects.equals(serverTuning, nextInstance.tuning())) {
@@ -185,40 +192,133 @@ final class VehicleTuningModal {
             return;
         }
         float y = 2f;
-        y = addGroupHeader("flymetothemcoo.gui.tuning.group.power", "动力与操控", y);
-        String[] labels = {
-                GarageTexts.tr("flymetothemcoo.gui.tuning.axis.gear_ratio", "终传比倾向"),
-                GarageTexts.tr("flymetothemcoo.gui.tuning.axis.drift_balance", "漂移与抓地"),
-                GarageTexts.tr("flymetothemcoo.gui.tuning.axis.brake_bias", "刹车偏置"),
-                GarageTexts.tr("flymetothemcoo.gui.tuning.axis.suspension", "悬挂软硬"),
-                GarageTexts.tr("flymetothemcoo.gui.tuning.axis.steering_ratio", "转向响应")
-        };
-        float[] mins = {def.tuningBounds().gearMin(), def.tuningBounds().driftMin(),
-                def.tuningBounds().brakeMin(), def.tuningBounds().suspensionMin(),
-                def.tuningBounds().steeringMin()};
-        float[] maxes = {def.tuningBounds().gearMax(), def.tuningBounds().driftMax(),
-                def.tuningBounds().brakeMax(), def.tuningBounds().suspensionMax(),
-                def.tuningBounds().steeringMax()};
-        for (int axis = 0; axis < 5; axis++) {
-            y = addAxisRow(axis, labels[axis], mins[axis], maxes[axis], false, y);
-        }
-        if (def.tuningBounds().hasDrivetrain()) {
-            y += 6f;
-            y = addGroupHeader("flymetothemcoo.gui.tuning.group.drivetrain", "驱动与差速器", y);
-            boolean awd = "AWD".equals(def.tuningBounds().drivetrainType());
-            y = addAxisRow(AXIS_DIFF_SPLIT,
-                    GarageTexts.tr("flymetothemcoo.gui.tuning.axis.diff_split", "前轴扭矩分配"),
-                    -1f, 1f, !awd, y);
-            y = addAxisRow(AXIS_DIFF_ACCEL,
-                    GarageTexts.tr("flymetothemcoo.gui.tuning.axis.diff_accel", "加速差速锁止"),
-                    -1f, 1f, false, y);
-            y = addAxisRow(AXIS_DIFF_COAST,
-                    GarageTexts.tr("flymetothemcoo.gui.tuning.axis.diff_coast", "滑行差速锁止"),
-                    -1f, 1f, false, y);
+        float[] mins;
+        float[] maxes;
+        if (isAir()) {
+            y = addGroupHeader(airGroupKey(), airGroupFallback(), y);
+            String[] keys = airLabelKeys();
+            String[] fallbacks = airLabelFallbacks();
+            mins = new float[] {def.tuningBounds().gearMin(), def.tuningBounds().driftMin(),
+                    def.tuningBounds().brakeMin(), def.tuningBounds().suspensionMin(),
+                    def.tuningBounds().steeringMin()};
+            maxes = new float[] {def.tuningBounds().gearMax(), def.tuningBounds().driftMax(),
+                    def.tuningBounds().brakeMax(), def.tuningBounds().suspensionMax(),
+                    def.tuningBounds().steeringMax()};
+            for (int axis = 0; axis < 5; axis++) {
+                y = addAxisRow(axis, GarageTexts.tr(keys[axis], fallbacks[axis]),
+                        mins[axis], maxes[axis], false, y);
+            }
+        } else {
+            y = addGroupHeader("flymetothemcoo.gui.tuning.group.power", "动力与操控", y);
+            String[] labels = {
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.axis.gear_ratio", "终传比倾向"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.axis.drift_balance", "漂移与抓地"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.axis.brake_bias", "刹车偏置"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.axis.suspension", "悬挂软硬"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.axis.steering_ratio", "转向响应")
+            };
+            mins = new float[] {def.tuningBounds().gearMin(), def.tuningBounds().driftMin(),
+                    def.tuningBounds().brakeMin(), def.tuningBounds().suspensionMin(),
+                    def.tuningBounds().steeringMin()};
+            maxes = new float[] {def.tuningBounds().gearMax(), def.tuningBounds().driftMax(),
+                    def.tuningBounds().brakeMax(), def.tuningBounds().suspensionMax(),
+                    def.tuningBounds().steeringMax()};
+            for (int axis = 0; axis < 5; axis++) {
+                y = addAxisRow(axis, labels[axis], mins[axis], maxes[axis], false, y);
+            }
+            if (def.tuningBounds().hasDrivetrain()) {
+                y += 6f;
+                y = addGroupHeader("flymetothemcoo.gui.tuning.group.drivetrain", "驱动与差速器", y);
+                boolean awd = "AWD".equals(def.tuningBounds().drivetrainType());
+                y = addAxisRow(AXIS_DIFF_SPLIT,
+                        GarageTexts.tr("flymetothemcoo.gui.tuning.axis.diff_split", "前轴扭矩分配"),
+                        -1f, 1f, !awd, y);
+                y = addAxisRow(AXIS_DIFF_ACCEL,
+                        GarageTexts.tr("flymetothemcoo.gui.tuning.axis.diff_accel", "加速差速锁止"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(AXIS_DIFF_COAST,
+                        GarageTexts.tr("flymetothemcoo.gui.tuning.axis.diff_coast", "滑行差速锁止"),
+                        -1f, 1f, false, y);
+            }
         }
         contentHeight = Math.max(SCROLL_HEIGHT - 8f, y + 4f);
         applyScrollHeight();
         updateButtons();
+    }
+
+    private boolean isAir() {
+        return def != null && "AIR".equals(def.type());
+    }
+
+    private String airProfile() {
+        return def == null || def.flightProfile() == null
+                ? "" : def.flightProfile().toUpperCase(Locale.ROOT);
+    }
+
+    private String airGroupKey() {
+        return switch (airProfile()) {
+            case VehicleDefinition.FLIGHT_PROFILE_SPACESHIP ->
+                    "flymetothemcoo.gui.tuning.group.spaceship";
+            case VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,
+                 VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT,
+                 VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER ->
+                    "flymetothemcoo.gui.tuning.group.rotor";
+            default -> "flymetothemcoo.gui.tuning.group.airframe";
+        };
+    }
+
+    private String airGroupFallback() {
+        return switch (airProfile()) {
+            case VehicleDefinition.FLIGHT_PROFILE_SPACESHIP -> "飞船推进";
+            case VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,
+                 VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT,
+                 VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER -> "旋翼与操纵";
+            default -> "机体与气动";
+        };
+    }
+
+    private String[] airLabelKeys() {
+        return switch (airProfile()) {
+            case VehicleDefinition.FLIGHT_PROFILE_SPACESHIP -> new String[] {
+                    "flymetothemcoo.gui.tuning.spaceship.axis.speed",
+                    "flymetothemcoo.gui.tuning.spaceship.axis.agility",
+                    "flymetothemcoo.gui.tuning.spaceship.axis.brake_reverse",
+                    "flymetothemcoo.gui.tuning.spaceship.axis.strafe_vertical",
+                    "flymetothemcoo.gui.tuning.spaceship.axis.power"
+            };
+            case VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,
+                 VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT,
+                 VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER -> new String[] {
+                    "flymetothemcoo.gui.tuning.rotor.axis.climb",
+                    "flymetothemcoo.gui.tuning.rotor.axis.tilt",
+                    "flymetothemcoo.gui.tuning.rotor.axis.strafe_brake",
+                    "flymetothemcoo.gui.tuning.rotor.axis.yaw_damping",
+                    "flymetothemcoo.gui.tuning.rotor.axis.power"
+            };
+            default -> new String[] {
+                    "flymetothemcoo.gui.tuning.air.axis.cruise",
+                    "flymetothemcoo.gui.tuning.air.axis.agility",
+                    "flymetothemcoo.gui.tuning.air.axis.pitch_brake",
+                    "flymetothemcoo.gui.tuning.air.axis.damping",
+                    "flymetothemcoo.gui.tuning.air.axis.power"
+            };
+        };
+    }
+
+    private String[] airLabelFallbacks() {
+        return switch (airProfile()) {
+            case VehicleDefinition.FLIGHT_PROFILE_SPACESHIP -> new String[] {
+                    "极速/加速倾向", "三轴敏捷", "制动与倒推", "横移与升降", "动力响应与油耗"
+            };
+            case VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,
+                 VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT,
+                 VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER -> new String[] {
+                    "爬升/巡航倾向", "倾转敏捷度", "横移与制动", "偏航与阻尼", "动力响应与油耗"
+            };
+            default -> new String[] {
+                    "巡航/起降倾向", "滚转/航向敏捷", "俯仰与刹车", "飞控阻尼", "动力响应与油耗"
+            };
+        };
     }
 
     private float addGroupHeader(String key, String fallback, float y) {
@@ -352,8 +452,10 @@ final class VehicleTuningModal {
         }
         var clamped = GroundTuningViewMapper.apiBounds(def == null ? null : def.tuningBounds())
                 .clamp(GroundTuningViewMapper.apiTuning(document.tuning()));
-        VehicleTuning preview = GroundTuningViewMapper.coreTuning(clamped,
-                GroundTuningViewMapper.differentialOffset(document.tuning()), document.name());
+        var differential = isAir() ? GroundTuningViewMapper.differentialOffset(VehicleTuning.STOCK)
+                : GroundTuningViewMapper.differentialOffset(document.tuning());
+        VehicleTuning preview = GroundTuningViewMapper.coreTuning(clamped, differential,
+                document.name());
         setDraft(preview);
         presetName = document.name();
         syncAllSliders();

@@ -12,6 +12,8 @@ import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.AirTuningMath;
+import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,6 +28,7 @@ import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.opt
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.optFloat;
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.optInt;
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.optString;
+import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.requireArray;
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.requireObject;
 
 /**
@@ -41,7 +44,7 @@ final class PhysicsSectionReader {
      * it must not emit a migration warning.
      */
     private static final Set<String> MODERN_PHYSICS_KEYS = Set.of("engine_reaction_speed",
-            "ground_taxi_speed", TAKEOFF_ROLL_DISTANCE, LANDING_BRAKE_DISTANCE);
+            "ground_taxi_speed", "tuning_bounds", TAKEOFF_ROLL_DISTANCE, LANDING_BRAKE_DISTANCE);
 
     private PhysicsSectionReader() {
     }
@@ -103,6 +106,11 @@ final class PhysicsSectionReader {
             if ("engine_reaction_speed".equals(entry.getKey()) || (props != root.get("properties")
                     && (TAKEOFF_ROLL_DISTANCE.equals(entry.getKey())
                     || LANDING_BRAKE_DISTANCE.equals(entry.getKey())))) {
+                continue;
+            }
+            if ("tuning_bounds".equals(entry.getKey())) {
+                // The optional tuning-bound object is parsed by readAirTuningBounds; it is not a
+                // legacy IA physics-property value.
                 continue;
             }
             if ("ground_taxi_speed".equals(entry.getKey())) {
@@ -270,6 +278,60 @@ final class PhysicsSectionReader {
                     "PHYSICS_INVALID: engine_reaction_speed must be within [0, 1000]");
         }
         return value;
+    }
+
+    /**
+     * Reads the optional {@code physics.tuning_bounds} object used by AIR vehicles. The syntax is
+     * identical to {@code ground.tuning_bounds}: each axis accepts a closed {@code [min, max]}
+     * pair inside {@code [-1, 1]} and {@code [0, 0]} locks that axis. Omitted axes inherit the
+     * flight profile's safe default template, so an old pack without the block is unchanged.
+     */
+    static GroundTuningBounds readAirTuningBounds(JsonObject root, String flightProfile,
+                                                  DefinitionJsonSupport.UnknownKeys unknownKeys) {
+        GroundTuningBounds defaults = AirTuningMath.defaultBoundsFor(flightProfile);
+        if (!(root.get("physics") instanceof JsonObject physics) || !physics.has("tuning_bounds")) {
+            return defaults;
+        }
+        JsonElement element = physics.get("tuning_bounds");
+        if (element == null || element.isJsonNull()) {
+            return defaults;
+        }
+        JsonObject obj = requireObject(element, "physics.tuning_bounds");
+        for (String key : obj.keySet()) {
+            if (!KNOWN_TUNING_BOUNDS_KEYS.contains(key)) {
+                unknownKeys.add("physics.tuning_bounds." + key);
+            }
+        }
+        float[] gear = readAxisBound(obj, "gear_ratio", defaults.gearMin(), defaults.gearMax());
+        float[] drift = readAxisBound(obj, "drift_balance", defaults.driftMin(), defaults.driftMax());
+        float[] brake = readAxisBound(obj, "brake_bias", defaults.brakeMin(), defaults.brakeMax());
+        float[] suspension = readAxisBound(obj, "suspension", defaults.suspensionMin(),
+                defaults.suspensionMax());
+        float[] steering = readAxisBound(obj, "steering_ratio", defaults.steeringMin(),
+                defaults.steeringMax());
+        return new GroundTuningBounds(
+                gear[0], gear[1], drift[0], drift[1], brake[0], brake[1],
+                suspension[0], suspension[1], steering[0], steering[1]);
+    }
+
+    private static final Set<String> KNOWN_TUNING_BOUNDS_KEYS = Set.of(
+            "gear_ratio", "drift_balance", "brake_bias", "suspension", "steering_ratio");
+
+    private static float[] readAxisBound(JsonObject obj, String key, float defaultMin,
+                                         float defaultMax) {
+        JsonElement element = obj.get(key);
+        if (element == null || element.isJsonNull()) {
+            return new float[] {defaultMin, defaultMax};
+        }
+        JsonArray array = requireArray(element, "physics.tuning_bounds." + key);
+        if (array.size() != 2) {
+            throw new IllegalArgumentException("PHYSICS_INVALID: physics.tuning_bounds." + key
+                    + " must be a [min, max] array");
+        }
+        return new float[] {
+                number(array.get(0), "physics.tuning_bounds." + key + "[0]").floatValue(),
+                number(array.get(1), "physics.tuning_bounds." + key + "[1]").floatValue()
+        };
     }
 
     /**

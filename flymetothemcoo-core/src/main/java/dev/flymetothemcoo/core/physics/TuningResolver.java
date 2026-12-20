@@ -4,17 +4,18 @@ import dev.flymetothemcoo.core.VehicleDefinition;
 
 /**
  * Pure, stateless projection from a per-instance {@link VehicleTuning} onto the pack's base
- * {@link GroundPhysicsConfig} (Phase 7B / FR-16).
+ * physics (Phase 7B / 7C / FR-16).
  *
- * <p>The produced {@code EffectivePhysics} is cached by the server runtime once per instance, so
- * the physics tick never recomputes tuning math. A stock tuning returns the exact {@code base}
- * instance with zero allocation, which is what guarantees the historical handling is bit-for-bit
- * unchanged for every existing vehicle.</p>
+ * <p>The produced effective config is cached by the server runtime once per instance, so the
+ * physics tick never recomputes tuning math. A stock tuning returns the exact {@code base}
+ * instance / property map with zero allocation, which is what guarantees the historical handling
+ * is bit-for-bit unchanged for every existing vehicle.</p>
  *
- * <p>Only the tunable numeric fields of {@link GroundPhysicsConfig} can ever change. The strict
- * no-touch blacklist ({@code stepHeight}, {@code wheelPositions}, hitbox values, {@code maxHealth},
- * fuel capacity, dimensions, ...) is enforced structurally: the projection copies
- * {@link GroundTuningMath}'s output and only replaces the optional {@link DriveLayout}.</p>
+ * <p>Only the tunable numeric fields of {@link GroundPhysicsConfig} or the airborne IA stat map
+ * can ever change. The strict no-touch blacklist ({@code stepHeight}, {@code wheelPositions},
+ * hitbox values, {@code maxHealth}, fuel capacity, dimensions, ...) is enforced structurally: the
+ * ground projection copies {@link GroundTuningMath}'s output and only replaces the optional
+ * {@link DriveLayout}; the air projection can only emit {@link EffectiveAirPhysics}.</p>
  */
 public final class TuningResolver {
     private TuningResolver() {
@@ -65,6 +66,20 @@ public final class TuningResolver {
             return resolved;
         }
         return withDrivetrain(resolved, tunedDrivetrain);
+    }
+
+    /**
+     * Resolves the effective air physics for {@code definition} and {@code tuning} (Phase 7C).
+     *
+     * @return {@code null} when {@code definition} is null; a stock snapshot sharing the
+     *         definition's exact property map when the tuning is null/stock
+     */
+    public static EffectiveAirPhysics resolveAir(VehicleDefinition definition,
+                                                 VehicleTuning tuning) {
+        if (definition == null || definition.isGround()) {
+            return null;
+        }
+        return AirTuningMath.apply(definition, tuning);
     }
 
     /** Copies {@code config} and swaps only the drivetrain, keeping the authored tuning bounds. */

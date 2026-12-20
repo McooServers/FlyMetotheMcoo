@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.27（2026-12-20）**（Phase 7B Slice 2：`v4/apply_ground_tuning` 通道、`GuiStatePayload` 调教能力/实例调教同步、L2 单列滚动调教 UI 与 API 1.8 外部附属协同；Slice 1 已提供 `VehicleInstance` 每实例地面调教持久化、`TuningResolver` 有效物理缓存与 `.txt`/`.jsonc`/`FMTM1:` 分享码编解码）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.28（2026-12-20）**（Phase 7C 航空载具性能调教：`physics.tuning_bounds` 可选解析、`AirTuningMath`/`EffectiveAirPhysics` 五轴气动权衡、`AirPhysicsSolver.reconfigure` 原地热切与 `ProxyFlightParamsPayload` 有效参数下发；`v4/apply_ground_tuning` 同通道服务 GROUND/AIR；Phase 7B Slice 2 的 L2 单列滚动调教 UI 与 API 1.8 外部附属协同保持）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1150,9 +1150,11 @@ API 1.5 允许获胜地面提供方请求 `v4/control_drift`，布局同 `contro
 | `launch_speed_ratio` | 满蓄力释放时获得的极速比例 | 0.38 / 0.48 / 0.30 | `[0.0, 0.7]` |
 | `wheel_positions` | 4 个 `[x,y,z]`，顺序 FL/FR/RL/RR，车头 `+Z` | 前轮 `z=+wheelbase/2`、后轮 `-wheelbase/2`；左 `x=-trackWidth/2`、右 `+trackWidth/2` | 恰 4 个三元组，坐标 `[-32, 32]` |
 
-可选 `ground.tuning_bounds`（对象）为每辆载具声明调教轴的可调子区间：`gear_ratio`、`drift_balance`、`brake_bias`、`suspension`、`steering_ratio` 各为一个 `[min, max]` 数组，取值必须在 `[-1, 1]` 且 `min <= max`；缺省轴继承 `profile` 的默认子区间，`[0, 0]` 表示该轴锁定。当前版本仅解析并预置底座，未改变任何现有载具的物理表现。
+可选 `ground.tuning_bounds`（对象）为每辆地面载具声明调教轴的可调子区间：`gear_ratio`、`drift_balance`、`brake_bias`、`suspension`、`steering_ratio` 各为一个 `[min, max]` 数组，取值必须在 `[-1, 1]` 且 `min <= max`；缺省轴继承 `profile` 的默认子区间，`[0, 0]` 表示该轴锁定。地面载具的调教已接入 `GroundPhysicsSolver`，并会在服务端权威校验后即时生效。
 
-可选 `ground.drivetrain`（对象）启用 opt-in 驱动形式与限滑差速器：`layout` 必填（`FWD`/`RWD`/`AWD`）；`FWD`/`RWD` 的 `front_torque_ratio` 固定为 1/0 且不得显式声明；仅 `AWD` 可设 `front_torque_ratio`（`[0.05, 0.95]`，缺省 `0.5`）；`lsd_accel`/`lsd_coast` 为 `[0, 1]`（缺省 0，开放式差速器）。未声明该块的旧包保持原有行为；当前版本仅解析并预置 `DriveLayout`/`DriveForces` 底座，物理表现不变。
+可选 `physics.tuning_bounds`（对象）为 `AIR` 载具声明同一套 5 轴子区间，语法与 `ground.tuning_bounds` 完全一致；未声明时按 `flight_profile` 使用内置保守模板（`AIRPLANE`/`AIRSHIP`/`HELICOPTER`/`ROTORCRAFT`/`QUADCOPTER`/`SPACESHIP` 各自区间），`[0, 0]` 锁定该轴。航空调教的后 3 个差速器轴始终归零。
+
+可选 `ground.drivetrain`（对象）启用 opt-in 驱动形式与限滑差速器：`layout` 必填（`FWD`/`RWD`/`AWD`）；`FWD`/`RWD` 的 `front_torque_ratio` 固定为 1/0 且不得显式声明；仅 `AWD` 可设 `front_torque_ratio`（`[0.05, 0.95]`，缺省 `0.5`）；`lsd_accel`/`lsd_coast` 为 `[0, 1]`（缺省 0，开放式差速器）。未声明该块的旧包保持原有行为；声明后 `GroundPhysicsSolver` 按四轮附着与限滑差速结算有效驱动力与偏航力矩，差速器调教经 `reconfigure` 在下一 tick 生效。
 
 ```json
 "ground": {
@@ -1298,8 +1300,8 @@ reload 请求
 | S2C | `v4/proxy_flight_limits` | `ProxyFlightLimitsPayload` | 随配置 | 实体、实例、飞行包线 | 按通道能力发送，详见 §9.2 |
 | C2S | `v4/dismount` | `DismountPayload` | 事件驱动；按键触发 | `seq`（VarInt） | 服务端校验骑乘中的代理与 owner 后安全下机；无该通道的旧端走原版 Shift |
 | C2S | `v4/gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
-| C2S | `v4/apply_ground_tuning` | `ApplyGroundTuningPayload` | 事件驱动；专用令牌桶 6 burst / 2 Hz 补充 | `instanceId`、8 × 调教轴 float、`presetName`、`requestId` | 仅 GROUND；全部轴必须有限且在 `[-1,1]`；`presetName` ≤ 48、`requestId` 为正 VarInt；复用共享 30 s 去重窗口，独立于 20 Hz 驾驶输入桶；服务端复查 owner/停稳/接地/包 bounds/drivetrain 后持久化并回发 `gui_state` |
-| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`（含 `tuningBounds`：5 轴 min/max + drivetrain 原厂值）、`instances[]`（含持久化 `VehicleTuning`）、`favoriteDefIds` | 只发玩家本人可见数据；字符串按 §6.2 上限校验；调教字段对 AIR/旧定义回退为 `LOCKED`/`STOCK` |
+| C2S | `v4/apply_ground_tuning` | `ApplyGroundTuningPayload` | 事件驱动；专用令牌桶 6 burst / 2 Hz 补充 | `instanceId`、8 × 调教轴 float、`presetName`、`requestId` | GROUND 与 AIR 共用（通道名保留向后兼容）；全部轴必须有限且在 `[-1,1]`；AIR 的 3 个差速器轴自动归零；`presetName` ≤ 48、`requestId` 为正 VarInt；复用共享 30 s 去重窗口，独立于 20 Hz 驾驶输入桶；服务端复查 owner/停稳/接地/包 bounds/drivetrain 后持久化并回发 `gui_state` |
+| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`（含 `tuningBounds`：5 轴 min/max + drivetrain 原厂值 + `flightProfile`）、`instances[]`（含持久化 `VehicleTuning`）、`favoriteDefIds` | 只发玩家本人可见数据；字符串按 §6.2 上限校验；AIR 定义填充 5 轴航空 bounds（`hasDrivetrain=false`），旧定义回退为 `LOCKED`/`STOCK` |
 
 **位空间约定**：`ClientHelloPayload.capabilities` 使用 `CAPABILITY_*`（bit0 `HAS_HIORE`、bit1 `HAS_FLIGHT_SIM`、bit2 `HAS_GUI`、bit3 `HAS_HUD`、bit4 `CONTROL_AXES`、bit5 `BODY_AXES`、bit6 `ROTOR_AXES`、bit7 `SPACESHIP_AXES`）；`ServerHelloAckPayload.features` 使用 `FEATURE_*`（bit0 `ASSET_SYNC`、bit1 `GUI_OPS`、bit2 `AFTERBURNER`、bit3 `FLIGHT_SIM_HOOK`、bit4 `GROUND_PHYSICS`、bit5 `ACTUATORS`、bit6 `CONTROL_AXES`、bit7 `BODY_AXES`、bit8 `ROTOR_AXES`、bit9 `SPACESHIP_AXES`）。`ProxyGroundTelemetryPayload.flags` 低 13 位已分配（bit0–4：braking/reversing/handbraking/drifting/onGround；bit5–12：量化 `launchCharge`），**高 16 位空闲**，不得占用；所有未定义位接收端必须忽略。
 
@@ -1546,8 +1548,8 @@ root {
 
 - 加载时逐轴 `finite`、`[-1, 1]` 宽容修复：单个非法/越界字段归零或钳制，不丢弃整个实例。
 - 服务端在实例创建、加载、召唤、应用调教与 `/fmtm reload` 时以 `TuningResolver(definition, tuning)` 重算 `EffectivePhysics` 并缓存；物理 tick 零重算。
-- `tuning` 只影响 `ground.tuning_bounds` 允许的 5 个零和轴与可选差速器轴；`stepHeight`、`wheelPositions`、碰撞箱、`maxHealth`、油箱容量、限高与维度等字段严格不可调。
-- `/fmtm reload` 收紧范围或移除 `drivetrain` 后，既有实例调教自动 `clampTo` 并持久化；在线实体立即刷新有效物理并补发 `ProxyGroundConfigPayload`。
+- `tuning` 对 GROUND 只影响 `ground.tuning_bounds` 允许的 5 个零和轴与可选差速器轴；对 AIR 只影响 `physics.tuning_bounds` 允许的 5 个零和轴（差速器轴归零）；`stepHeight`、`wheelPositions`、碰撞箱、`maxHealth`、油箱容量、限高与维度等字段严格不可调。
+- `/fmtm reload` 收紧范围或移除 `drivetrain` 后，既有 GROUND 实例调教自动 `clampTo` 并持久化；AIR 实例按 `physics.tuning_bounds` 同样 clamp；在线实体立即刷新有效物理并补发 `ProxyGroundConfigPayload` / `ProxyFlightParamsPayload`。
 
 ### 7.3 `PlayerProfile`
 
@@ -1752,7 +1754,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.23`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.28`（2026-12-20） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -1845,4 +1847,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.27（2026-12-20）*
+*v1.28（2026-12-20）*

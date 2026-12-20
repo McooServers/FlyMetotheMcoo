@@ -234,19 +234,27 @@ public final class VehicleInstance {
     }
 
     /**
-     * Re-applies definition capability invariants after a pack load or hot reload: non-ground
-     * vehicles (or ground definitions without a physics block) lose every tuning axis, while ground
-     * vehicles clamp to the current {@code tuning_bounds} and drivetrain capabilities.
+     * Re-applies definition capability invariants after a pack load or hot reload: non-tunable
+     * definitions lose every tuning axis, GROUND vehicles clamp to the current
+     * {@code ground.tuning_bounds} and drivetrain capabilities, and AIR vehicles clamp the five
+     * base axes to {@code physics.tuning_bounds} while zeroing all three differential axes.
      *
      * @return true when the stored tuning changed and the caller should persist the instance
      */
     public boolean sanitizeTuning(VehicleDefinition definition) {
+        if (definition == null) {
+            return setTuning(VehicleTuning.STOCK);
+        }
         VehicleTuning sanitized;
-        if (definition == null || !definition.isGround() || definition.groundPhysics() == null) {
-            sanitized = VehicleTuning.STOCK;
+        if (definition.isGround()) {
+            if (definition.groundPhysics() == null) {
+                sanitized = VehicleTuning.STOCK;
+            } else {
+                sanitized = tuning.clampTo(definition.groundPhysics().tuningBounds(),
+                        definition.groundPhysics().drivetrain());
+            }
         } else {
-            sanitized = tuning.clampTo(definition.groundPhysics().tuningBounds(),
-                    definition.groundPhysics().drivetrain());
+            sanitized = tuning.clampTo(definition.airTuningBounds(), null);
         }
         return setTuning(sanitized);
     }

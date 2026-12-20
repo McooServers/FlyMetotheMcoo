@@ -21,6 +21,7 @@ import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.control.NativeShipProcedureCore;
 import dev.flymetothemcoo.core.control.VehicleControlBuffer;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.EffectiveAirPhysics;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundTerrainSample;
@@ -59,7 +60,7 @@ public final class VehicleRuntime {
 
     private final Entity proxy;
     private final VehicleInstance instance;
-    private final VehicleDefinition definition;
+    private VehicleDefinition definition;
     private final UUID owner;
     private final VehiclePhysicsSolver solver;
     private final VehicleControlBuffer controls;
@@ -68,6 +69,8 @@ public final class VehicleRuntime {
     private final VehicleRuntimeActuators actuators;
     /** Effective (tuned) ground config, cached once per instance; null for AIR vehicles. */
     private GroundPhysicsConfig effectiveGroundPhysics;
+    /** Effective (tuned) air physics, cached once per instance; null for GROUND vehicles. */
+    private EffectiveAirPhysics effectiveAirPhysics;
     /** Adapter-owned public snapshot; the pure core buffer must never depend on the API module. */
     dev.flymetothemcoo.api.ShipProgram shipProgram = dev.flymetothemcoo.api.ShipProgram.IDLE;
     private int telemetryTicker;
@@ -85,12 +88,17 @@ public final class VehicleRuntime {
         this.definition = definition;
         this.owner = instance.owner();
         this.effectiveGroundPhysics = TuningResolver.resolveGround(definition, instance.tuning());
+        this.effectiveAirPhysics = TuningResolver.resolveAir(definition, instance.tuning());
         this.controls = new VehicleControlBuffer(instance, definition);
         instance.applyToggleCapabilities(definition);
         if (instance.applyActuatorConfiguration(definition.actuators())) {
             dirty = true;
         }
         this.solver = VehiclePhysicsSolverRegistry.defaults().create(definition, instance);
+        if (solver instanceof AirPhysicsSolver airSolver && effectiveAirPhysics != null) {
+            airSolver.reconfigure(effectiveAirPhysics.properties(), effectiveAirPhysics.fuelConsumption(),
+                    effectiveAirPhysics.engineReactionSpeed());
+        }
         this.collision = new VehicleCollisionResolver(this);
         this.ground = new VehicleGroundRuntime(this);
         this.actuators = new VehicleRuntimeActuators(this);
@@ -209,6 +217,24 @@ public final class VehicleRuntime {
     }
 
     /**
+     * Effective (tuned) air physics after the instance tuning has been applied.
+     *
+     * @return the cached effective snapshot, or {@code null} for ground vehicles
+     */
+    public EffectiveAirPhysics effectiveAirPhysics() {
+        return effectiveAirPhysics;
+    }
+
+    /**
+     * Effective IA stat map for every air parameter frame. GROUND vehicles return the authored
+     * property map so no existing payload path changes.
+     */
+    public dev.flymetothemcoo.core.ia.VehicleProperties effectiveAirProperties() {
+        return effectiveAirPhysics == null ? definition.iaProperties()
+                : effectiveAirPhysics.properties();
+    }
+
+    /**
      * Recomputes the cached effective ground physics after a tuning change or a definition reload.
      *
      * <p>The running solver swaps to the new coefficients in place and retunes its suspension
@@ -216,10 +242,19 @@ public final class VehicleRuntime {
      * not visibly snap. The caller is responsible for re-broadcasting the ground config payload.</p>
      */
     public void refreshEffectivePhysics(VehicleDefinition definition, VehicleTuning tuning) {
+        if (definition != null) {
+            this.definition = definition;
+        }
         GroundPhysicsConfig effective = TuningResolver.resolveGround(definition, tuning);
         this.effectiveGroundPhysics = effective;
         if (effective != null && solver instanceof GroundPhysicsSolver groundSolver) {
             groundSolver.reconfigure(effective);
+        }
+        EffectiveAirPhysics effectiveAir = TuningResolver.resolveAir(definition, tuning);
+        this.effectiveAirPhysics = effectiveAir;
+        if (effectiveAir != null && solver instanceof AirPhysicsSolver airSolver) {
+            airSolver.reconfigure(effectiveAir.properties(), effectiveAir.fuelConsumption(),
+                    effectiveAir.engineReactionSpeed());
         }
     }
 

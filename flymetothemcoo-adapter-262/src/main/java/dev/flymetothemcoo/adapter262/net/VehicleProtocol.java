@@ -95,6 +95,8 @@ public final class VehicleProtocol {
     /** Server-provided safe result messages; never stack traces. */
     public static final int MAX_MESSAGE_CHARS = 512;
     public static final int MAX_TYPE_CHARS = 16;
+    /** Flight profiles are fixed enum-like tokens (AIRPLANE, HELICOPTER, ...). */
+    public static final int MAX_FLIGHT_PROFILE_CHARS = 32;
     public static final int MAX_STATE_CHARS = 32;
 
     private VehicleProtocol() {
@@ -264,6 +266,7 @@ public final class VehicleProtocol {
                         buffer.writeUtf(def.name(), MAX_DISPLAY_NAME_CHARS);
                         buffer.writeUtf(def.nameKey(), MAX_LANG_KEY_CHARS);
                         buffer.writeUtf(def.type(), MAX_TYPE_CHARS);
+                        buffer.writeUtf(def.flightProfile(), MAX_FLIGHT_PROFILE_CHARS);
                         buffer.writeVarInt(def.researchLevels());
                         buffer.writeBoolean(def.unlocked());
                         buffer.writeBoolean(def.submitted());
@@ -321,6 +324,8 @@ public final class VehicleProtocol {
                         String name = ProtocolStrings.readBounded(buffer, MAX_DISPLAY_NAME_CHARS);
                         String nameKey = ProtocolStrings.readBounded(buffer, MAX_LANG_KEY_CHARS);
                         String type = ProtocolStrings.readBounded(buffer, MAX_TYPE_CHARS);
+                        String flightProfile = ProtocolStrings.readBounded(buffer,
+                                MAX_FLIGHT_PROFILE_CHARS);
                         int researchLevels = buffer.readVarInt();
                         boolean unlocked = buffer.readBoolean();
                         boolean submitted = buffer.readBoolean();
@@ -347,7 +352,7 @@ public final class VehicleProtocol {
                         defs.add(new DefView(id, name, nameKey, type, researchLevels, unlocked, submitted,
                                 craftMaterials, repairMaterials, fuels, craftable, description,
                                 maxSpeed, maxAltitude, maxHealth, maxOwned, hasAfterburner,
-                                fuelCapacity, tuningBounds));
+                                fuelCapacity, tuningBounds, flightProfile));
                     }
                     int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);

@@ -168,10 +168,11 @@ public final class VehicleViews {
                           List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
                           String description, float maxSpeed, int maxAltitude, float maxHealth,
                           int maxOwned, boolean hasAfterburner, float fuelCapacity,
-                          TuningBoundsView tuningBounds) {
+                          TuningBoundsView tuningBounds, String flightProfile) {
         public DefView {
             name = name == null ? "" : name;
             nameKey = nameKey == null ? "" : nameKey;
+            flightProfile = flightProfile == null ? "" : flightProfile;
             craftMaterials = craftMaterials == null ? List.of() : List.copyOf(craftMaterials);
             repairMaterials = repairMaterials == null ? List.of() : List.copyOf(repairMaterials);
             fuels = fuels == null ? List.of() : List.copyOf(fuels);
@@ -182,6 +183,18 @@ public final class VehicleViews {
             maxOwned = maxOwned <= 0 ? 1 : maxOwned;
             fuelCapacity = Float.isFinite(fuelCapacity) && fuelCapacity > 0f ? fuelCapacity : 100f;
             tuningBounds = tuningBounds == null ? TuningBoundsView.LOCKED : tuningBounds;
+        }
+
+        /** Compatibility constructor for callers that do not carry a flight profile. */
+        public DefView(String id, String name, String nameKey, String type, int researchLevels,
+                       boolean unlocked, boolean submitted, List<MatView> craftMaterials,
+                       List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
+                       String description, float maxSpeed, int maxAltitude, float maxHealth,
+                       int maxOwned, boolean hasAfterburner, float fuelCapacity,
+                       TuningBoundsView tuningBounds) {
+            this(id, name, nameKey, type, researchLevels, unlocked, submitted, craftMaterials,
+                    repairMaterials, fuels, craftable, description, maxSpeed, maxAltitude,
+                    maxHealth, maxOwned, hasAfterburner, fuelCapacity, tuningBounds, "");
         }
 
         /** Compatibility constructor for callers that do not carry a tuning capability view. */

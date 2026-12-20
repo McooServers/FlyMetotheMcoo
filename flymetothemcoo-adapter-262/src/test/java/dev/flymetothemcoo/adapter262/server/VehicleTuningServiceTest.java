@@ -71,8 +71,6 @@ class VehicleTuningServiceTest {
                 instance.instanceId().toString(), tuning(), false, true, 0.0).code());
         assertEquals(ResultCode.UNKNOWN_DEFINITION, apply(store, null, owner,
                 instance.instanceId().toString(), tuning(), false, true, 0.0).code());
-        assertEquals(ResultCode.INVALID_REQUEST, apply(store, airDefinition(), owner,
-                instance.instanceId().toString(), tuning(), false, true, 0.0).code());
         VehicleService.TuningApplyResult invalid = apply(store, ground, owner,
                 instance.instanceId().toString(), null, false, true, 0.0);
         assertEquals(ResultCode.INVALID_REQUEST, invalid.code());
@@ -170,8 +168,11 @@ class VehicleTuningServiceTest {
         assertEquals("Wide", instance.tuning().presetName());
         assertFalse(instance.sanitizeTuning(tightened), "second sanitize is a no-op");
 
+        instance.setTuning(new VehicleTuning(1f, 1f, 1f, 1f, 1f, 0f, 0f, 0f, "Air"));
         assertTrue(instance.sanitizeTuning(airDefinition()));
-        assertEquals(VehicleTuning.STOCK, instance.tuning(), "AIR vehicles always lose tuning");
+        assertEquals(0.8f, instance.tuning().gearRatio(), 0f,
+                "AIR tuning is clamped to the profile bounds, not cleared");
+        assertEquals("Air", instance.tuning().presetName());
     }
 
     @Test

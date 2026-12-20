@@ -88,32 +88,34 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final double RUNWAY_COAST_BRAKE = 0.25;
     private static final float ROTATION_PITCH = -6f;
 
-    private final VehicleProperties properties;
+    private VehicleProperties properties;
     private RotorDrive rotorDrive;
     public RotorDrive rotorDrive() { return rotorDrive; }
     private final WheelMotion wheels = new WheelMotion();
     private final String flightProfile;
-    private final boolean supportsAdvanced;
+    /** Raw caller token; null/unknown profiles must not silently gain advanced controls. */
+    private final String configuredProfileToken;
+    private boolean supportsAdvanced;
     private final float fuelCapacity;
-    private final float fuelConsumptionPerSecond;
+    private float fuelConsumptionPerSecond;
     private final float blocksPerFuel;
     private final boolean fuelEnabled;
     private final float maxHealth;
     private final float minDurability;
     private final AfterburnerConfig afterburner;
-    private final float configuredEngineReactionSpeed;
+    private float configuredEngineReactionSpeed;
     /** {@code physics.ground_taxi_speed} in m/s, or a negative value when not configured. */
-    private final float groundTaxiSpeedMps;
-    private final double rotationSpeed;
-    private final double takeoffAcceleration;
-    private final double landingDeceleration;
-    private final boolean helicopterAutoThrottle;
-    private final float helicopterSpinUpTicks;
-    private final float helicopterTiltResponse;
-    private final float helicopterStrafeSpeed;
-    private final float helicopterForwardBoost;
-    private final HelicopterAssist helicopterAssist;
-    private final SpaceshipLimits spaceshipLimits;
+    private float groundTaxiSpeedMps;
+    private double rotationSpeed;
+    private double takeoffAcceleration;
+    private double landingDeceleration;
+    private boolean helicopterAutoThrottle;
+    private float helicopterSpinUpTicks;
+    private float helicopterTiltResponse;
+    private float helicopterStrafeSpeed;
+    private float helicopterForwardBoost;
+    private HelicopterAssist helicopterAssist;
+    private SpaceshipLimits spaceshipLimits;
 
     private double maxAltitudeY;
     private double x;
@@ -215,48 +217,14 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                             float engineReactionSpeed) {
         this.properties = properties == null ? new VehicleProperties(null) : properties;
         this.flightProfile = normalizeFlightProfile(flightProfile);
-        this.supportsAdvanced = AdvancedControls.supported(flightProfile,
-                this.properties.get(VehicleStat.YAW_SPEED), this.properties.get(VehicleStat.PITCH_SPEED),
-                this.properties.get(VehicleStat.ROLL_FACTOR));
+        this.configuredProfileToken = flightProfile;
         this.fuelCapacity = Math.max(1.0f, fuelCapacity);
-        this.fuelConsumptionPerSecond = Math.max(0.0f, fuelConsumptionPerSecond);
         this.blocksPerFuel = Float.isFinite(blocksPerFuel) && blocksPerFuel > 0f ? blocksPerFuel : 0f;
         this.fuelEnabled = fuelEnabled;
         this.maxHealth = Math.max(1.0f, maxHealth);
         this.minDurability = Math.min(this.maxHealth, Math.max(0.0f, minDurability));
         this.afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
-        this.configuredEngineReactionSpeed = Float.isFinite(engineReactionSpeed)
-                ? Math.max(0f, engineReactionSpeed) : 0f;
-        float configuredTaxiSpeed = this.properties.get(VehicleStat.GROUND_TAXI_SPEED);
-        this.groundTaxiSpeedMps = Float.isFinite(configuredTaxiSpeed) && configuredTaxiSpeed >= 0f
-                ? Math.min(20f, configuredTaxiSpeed) : -1f;
-        double engineSpeed = this.properties.get(VehicleStat.ENGINE_SPEED);
-        double lift = this.properties.get(VehicleStat.LIFT);
-        double liftReference = lift > 0.0 ? 2.1 / lift : 0.0;
-        this.rotationSpeed = clamp(Math.max(engineSpeed * ENGINE_SPEED_TO_MAX_SPEED * 0.7,
-                liftReference), 8.0, 35.0) / TICKS_PER_SECOND;
-        this.takeoffAcceleration = runwayAcceleration(VehicleStat.TAKEOFF_ROLL_DISTANCE);
-        this.landingDeceleration = runwayAcceleration(VehicleStat.LANDING_BRAKE_DISTANCE);
-        this.helicopterAutoThrottle =
-                this.properties.get(VehicleStat.HELICOPTER_AUTO_THROTTLE) >= 0.5f;
-        float spinUpSeconds = this.properties.get(VehicleStat.HELICOPTER_SPIN_UP_SECONDS);
-        this.helicopterSpinUpTicks = Float.isFinite(spinUpSeconds)
-                ? Math.max(1f, Math.min(600f, spinUpSeconds * TICKS_PER_SECOND)) : 50f;
-        this.helicopterTiltResponse = tiltResponse(this.properties);
-        float strafe = this.properties.get(VehicleStat.HELICOPTER_STRAFE_SPEED);
-        this.helicopterStrafeSpeed = Float.isFinite(strafe)
-                ? Math.max(0f, Math.min(1f, strafe)) : 0f;
-        float forward = this.properties.get(VehicleStat.HELICOPTER_FORWARD_BOOST);
-        this.helicopterForwardBoost = Float.isFinite(forward)
-                ? Math.max(0.1f, Math.min(4f, forward)) : 1f;
-        this.helicopterAssist = isHelicopter() ? new HelicopterAssist(this.properties) : null;
-        this.spaceshipLimits = isSpaceship() ? new SpaceshipLimits(
-                spaceshipStat(VehicleStat.SPACESHIP_FORWARD_SPEED, .5f, 55f),
-                spaceshipStat(VehicleStat.SPACESHIP_REVERSE_SPEED, .5f, 55f),
-                spaceshipStat(VehicleStat.SPACESHIP_STRAFE_SPEED, .5f, 55f),
-                spaceshipStat(VehicleStat.SPACESHIP_VERTICAL_SPEED, .5f, 30f),
-                spaceshipStat(VehicleStat.SPACESHIP_ACCELERATION, 1f, 100f),
-                spaceshipStat(VehicleStat.SPACESHIP_BRAKING, 1f, 100f)) : null;
+        refreshDerivedProperties(this.properties, fuelConsumptionPerSecond, engineReactionSpeed);
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
         this.y = y;
@@ -271,6 +239,63 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         this.pressingX = new InterpolatedFloat(inputSteps);
         this.pressingY = new InterpolatedFloat(inputSteps);
         this.pressingZ = new InterpolatedFloat(inputSteps);
+    }
+
+    /**
+     * Rebuilds every property-derived cache without touching the authoritative motion state.
+     * Used by the server runtime when a tuning is applied or a pack is hot-reloaded: position,
+     * attitude, velocity, fuel and health stay exactly where they were.
+     *
+     * @param effectiveProperties tuned IA stat map; null is ignored
+     * @param fuelConsumption      tuned fuel consumption in fuel units per second
+     * @param engineReactionSpeed  tuned engine spool constant; {@code 0} keeps the profile default
+     */
+    public void reconfigure(VehicleProperties effectiveProperties, float fuelConsumption,
+                            float engineReactionSpeed) {
+        if (effectiveProperties == null) {
+            return;
+        }
+        refreshDerivedProperties(effectiveProperties, fuelConsumption, engineReactionSpeed);
+    }
+
+    private void refreshDerivedProperties(VehicleProperties effective, float fuelConsumption,
+                                          float engineReactionSpeed) {
+        this.properties = effective;
+        this.supportsAdvanced = AdvancedControls.supported(this.configuredProfileToken,
+                effective.get(VehicleStat.YAW_SPEED), effective.get(VehicleStat.PITCH_SPEED),
+                effective.get(VehicleStat.ROLL_FACTOR));
+        this.fuelConsumptionPerSecond = Math.max(0f, fuelConsumption);
+        this.configuredEngineReactionSpeed = Float.isFinite(engineReactionSpeed)
+                ? Math.max(0f, engineReactionSpeed) : 0f;
+        float configuredTaxiSpeed = effective.get(VehicleStat.GROUND_TAXI_SPEED);
+        this.groundTaxiSpeedMps = Float.isFinite(configuredTaxiSpeed) && configuredTaxiSpeed >= 0f
+                ? Math.min(20f, configuredTaxiSpeed) : -1f;
+        double engineSpeed = effective.get(VehicleStat.ENGINE_SPEED);
+        double lift = effective.get(VehicleStat.LIFT);
+        double liftReference = lift > 0.0 ? 2.1 / lift : 0.0;
+        this.rotationSpeed = clamp(Math.max(engineSpeed * ENGINE_SPEED_TO_MAX_SPEED * 0.7,
+                liftReference), 8.0, 35.0) / TICKS_PER_SECOND;
+        this.takeoffAcceleration = runwayAcceleration(VehicleStat.TAKEOFF_ROLL_DISTANCE);
+        this.landingDeceleration = runwayAcceleration(VehicleStat.LANDING_BRAKE_DISTANCE);
+        this.helicopterAutoThrottle = effective.get(VehicleStat.HELICOPTER_AUTO_THROTTLE) >= 0.5f;
+        float spinUpSeconds = effective.get(VehicleStat.HELICOPTER_SPIN_UP_SECONDS);
+        this.helicopterSpinUpTicks = Float.isFinite(spinUpSeconds)
+                ? Math.max(1f, Math.min(600f, spinUpSeconds * TICKS_PER_SECOND)) : 50f;
+        this.helicopterTiltResponse = tiltResponse(effective);
+        float strafe = effective.get(VehicleStat.HELICOPTER_STRAFE_SPEED);
+        this.helicopterStrafeSpeed = Float.isFinite(strafe)
+                ? Math.max(0f, Math.min(1f, strafe)) : 0f;
+        float forward = effective.get(VehicleStat.HELICOPTER_FORWARD_BOOST);
+        this.helicopterForwardBoost = Float.isFinite(forward)
+                ? Math.max(0.1f, Math.min(4f, forward)) : 1f;
+        this.helicopterAssist = isHelicopter() ? new HelicopterAssist(effective) : null;
+        this.spaceshipLimits = isSpaceship() ? new SpaceshipLimits(
+                spaceshipStat(VehicleStat.SPACESHIP_FORWARD_SPEED, .5f, 55f),
+                spaceshipStat(VehicleStat.SPACESHIP_REVERSE_SPEED, .5f, 55f),
+                spaceshipStat(VehicleStat.SPACESHIP_STRAFE_SPEED, .5f, 55f),
+                spaceshipStat(VehicleStat.SPACESHIP_VERTICAL_SPEED, .5f, 30f),
+                spaceshipStat(VehicleStat.SPACESHIP_ACCELERATION, 1f, 100f),
+                spaceshipStat(VehicleStat.SPACESHIP_BRAKING, 1f, 100f)) : null;
     }
 
     public static String normalizeFlightProfile(String value) {

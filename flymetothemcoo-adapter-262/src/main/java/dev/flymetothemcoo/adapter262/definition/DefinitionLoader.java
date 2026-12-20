@@ -18,6 +18,7 @@ import dev.flymetothemcoo.core.pack.JsoncStripper;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import dev.flymetothemcoo.core.render.RenderConfig;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -234,6 +235,8 @@ public final class DefinitionLoader {
         RenderConfig render = MediaActuatorSectionReader.readRender(root, unknownKeys);
         float engineReactionSpeed = PhysicsSectionReader.readEngineReactionSpeed(root);
         GroundPhysicsConfig groundPhysics = GroundSectionReader.read(root, type, unknownKeys);
+        GroundTuningBounds airTuningBounds = PhysicsSectionReader.readAirTuningBounds(
+                root, flightProfile, unknownKeys);
 
         int maxOwned = 1;
         float maxHealth = 100f;
@@ -318,6 +321,7 @@ public final class DefinitionLoader {
                 packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
                 fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
-                trails, sound, actuators, render, engineReactionSpeed, groundPhysics);
+                trails, sound, actuators, render, engineReactionSpeed, groundPhysics,
+                airTuningBounds);
     }
 }

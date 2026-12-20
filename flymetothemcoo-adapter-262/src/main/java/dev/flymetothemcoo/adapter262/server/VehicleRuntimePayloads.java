@@ -118,6 +118,7 @@ final class VehicleRuntimePayloads {
         SeatCameraConfig cam = definition.seatCamera();
         boolean flightSimulatorSupported = !definition.isGround()
                 && definition.flightSimulator().supported();
+        VehicleProperties properties = runtime.effectiveAirProperties();
         return new ProxyConfigPayload(
                 runtime.proxy().getId(),
                 definition.id(),
@@ -131,8 +132,8 @@ final class VehicleRuntimePayloads {
                 cam.cameraOffsetY(),
                 cam.cameraOffsetZ(),
                 cam.thirdPersonDistance(),
-                definition.iaProperties().get(VehicleStat.YAW_SPEED),
-                definition.iaProperties().get(VehicleStat.PITCH_SPEED),
+                properties.get(VehicleStat.YAW_SPEED),
+                properties.get(VehicleStat.PITCH_SPEED),
                 definition.model().scale(),
                 definition.model().lodDistance(),
                 cam.eyeHeight(),
@@ -191,27 +192,43 @@ final class VehicleRuntimePayloads {
      */
     static ProxyFlightParamsPayload buildFlightParamsPayload(VehicleRuntime runtime) {
         VehicleDefinition definition = runtime.definition();
-        VehicleProperties properties = definition.iaProperties();
+        return buildFlightParamsPayload(runtime.proxy().getId(), definition.flightProfile(),
+                runtime.effectiveAirProperties());
+    }
+
+    /**
+     * Pure payload assembly shared with the regression tests. The tuned effective stat map is
+     * passed explicitly so the frame carries the same values the authoritative solver uses; GROUND
+     * vehicles pass their authored map and therefore keep the historical frame unchanged.
+     */
+    static ProxyFlightParamsPayload buildFlightParamsPayload(int entityId, String flightProfile,
+                                                             VehicleProperties properties) {
+        VehicleProperties stats = properties == null ? new VehicleProperties(null) : properties;
         return new ProxyFlightParamsPayload(
-                runtime.proxy().getId(),
-                definition.flightProfile(),
-                properties.get(VehicleStat.ENGINE_SPEED),
-                properties.get(VehicleStat.YAW_SPEED),
-                properties.get(VehicleStat.PITCH_SPEED),
-                properties.get(VehicleStat.LIFT),
-                properties.get(VehicleStat.GLIDE_FACTOR),
-                properties.get(VehicleStat.ROLL_FACTOR),
-                properties.get(VehicleStat.MASS));
+                entityId,
+                flightProfile,
+                stats.get(VehicleStat.ENGINE_SPEED),
+                stats.get(VehicleStat.YAW_SPEED),
+                stats.get(VehicleStat.PITCH_SPEED),
+                stats.get(VehicleStat.LIFT),
+                stats.get(VehicleStat.GLIDE_FACTOR),
+                stats.get(VehicleStat.ROLL_FACTOR),
+                stats.get(VehicleStat.MASS));
     }
 
     static ProxyFlightLimitsPayload buildFlightLimitsPayload(VehicleRuntime runtime) {
         return flightLimits(runtime.proxy().getId(), runtime.instance().instanceId(),
-                runtime.definition());
+                runtime.definition(), runtime.effectiveAirProperties());
     }
 
     static ProxyFlightLimitsPayload flightLimits(int entityId, UUID instanceId,
                                                  VehicleDefinition def) {
-        VehicleProperties properties = def.iaProperties();
+        return flightLimits(entityId, instanceId, def, def.iaProperties());
+    }
+
+    static ProxyFlightLimitsPayload flightLimits(int entityId, UUID instanceId,
+                                                 VehicleDefinition def,
+                                                 VehicleProperties properties) {
         String profile = def.flightProfile();
         boolean air = def.type() == VehicleType.AIR;
         float taxiSpeed = properties.get(VehicleStat.GROUND_TAXI_SPEED);

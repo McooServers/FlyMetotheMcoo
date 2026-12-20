@@ -29,6 +29,7 @@ import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleToggle;
+import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.economy.MaterialReservation;
 import dev.flymetothemcoo.core.ia.SoundAssetBinding;
@@ -206,7 +207,7 @@ public final class VehicleService {
         return switch (result.detail()) {
             case "airborne" -> "flymetothemcoo.gui.tuning.error.airborne";
             case "moving" -> "flymetothemcoo.gui.tuning.error.moving";
-            case "not_ground" -> "flymetothemcoo.gui.tuning.error.air";
+            case "not_tunable", "not_ground" -> "flymetothemcoo.gui.tuning.error.air";
             case "runtime_missing", "invalid_state" ->
                     "flymetothemcoo.gui.tuning.error.unavailable";
             default -> result.code().messageKey();
@@ -220,7 +221,7 @@ public final class VehicleService {
         return switch (result.detail()) {
             case "airborne" -> "载具必须落地后才能应用调教";
             case "moving" -> "载具必须停稳后才能应用调教";
-            case "not_ground" -> "仅地面载具支持性能调教";
+            case "not_tunable", "not_ground" -> "该载具不支持性能调教";
             case "runtime_missing", "invalid_state" -> "当前载具状态不可调教";
             default -> defaultMessage(result.code());
         };
@@ -619,11 +620,19 @@ public final class VehicleService {
         if (definition == null) {
             return TuningApplyResult.failure(ResultCode.UNKNOWN_DEFINITION, "definition_missing");
         }
-        if (!definition.isGround() || definition.groundPhysics() == null) {
-            return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "not_ground");
-        }
         if (tuning == null || !tuning.hasValidAxes()) {
             return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "invalid_tuning");
+        }
+        VehicleTuning applied;
+        if (definition.isGround() && definition.groundPhysics() != null) {
+            applied = tuning.clampTo(definition.groundPhysics().tuningBounds(),
+                    definition.groundPhysics().drivetrain());
+        } else if (definition.type() == VehicleType.AIR) {
+            // Phase 7C: the same channel serves air tuning; differential axes are always zeroed
+            // because no air profile declares a drivetrain.
+            applied = tuning.clampTo(definition.airTuningBounds(), null);
+        } else {
+            return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "not_tunable");
         }
         String rejection = groundTuningTimingRejection(instance.state(), runtimePresent, onGround,
                 speedMps);
@@ -632,8 +641,6 @@ public final class VehicleService {
                     ? ResultCode.AIRBORNE : ResultCode.INVALID_REQUEST;
             return TuningApplyResult.failure(code, rejection);
         }
-        VehicleTuning applied = tuning.clampTo(definition.groundPhysics().tuningBounds(),
-                definition.groundPhysics().drivetrain());
         boolean changed = instance.setTuning(applied);
         if (changed) {
             store.put(instance);
@@ -779,7 +786,7 @@ public final class VehicleService {
                         craftPreview, repairPreview, fuels, craftable, description,
                         maxSpeed, maxAltitude, definition.maxHealth(), definition.maxOwned(),
                         hasAfterburner, definition.fuelCapacity(),
-                        tuningBoundsView(definition)));
+                        tuningBoundsView(definition), definition.flightProfile()));
             }
             for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
                 VehicleDefinition definition = DefinitionManager.current()
@@ -809,9 +816,25 @@ public final class VehicleService {
                 messageKey, message, defs, instances, favorites);
     }
 
-    /** Projects a ground definition's authored tuning bounds and stock drivetrain for the GUI. */
+    /** Projects a definition's authored tuning bounds and stock drivetrain for the GUI. */
     private static TuningBoundsView tuningBoundsView(VehicleDefinition definition) {
-        if (definition == null || !definition.isGround() || definition.groundPhysics() == null) {
+        if (definition == null) {
+            return TuningBoundsView.LOCKED;
+        }
+        if (!definition.isGround()) {
+            if (definition.type() != VehicleType.AIR) {
+                return TuningBoundsView.LOCKED;
+            }
+            GroundTuningBounds air = definition.airTuningBounds();
+            return new TuningBoundsView(
+                    air.gearMin(), air.gearMax(),
+                    air.driftMin(), air.driftMax(),
+                    air.brakeMin(), air.brakeMax(),
+                    air.suspensionMin(), air.suspensionMax(),
+                    air.steeringMin(), air.steeringMax(),
+                    false, "", 0f, 0f, 0f);
+        }
+        if (definition.groundPhysics() == null) {
             return TuningBoundsView.LOCKED;
         }
         GroundPhysicsConfig physics = definition.groundPhysics();

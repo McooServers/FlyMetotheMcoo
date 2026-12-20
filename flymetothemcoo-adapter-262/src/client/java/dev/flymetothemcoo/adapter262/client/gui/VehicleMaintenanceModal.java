@@ -165,11 +165,6 @@ final class VehicleMaintenanceModal {
         if (def == null || instance == null) {
             return;
         }
-        if (!"GROUND".equals(def.type())) {
-            screen.showFeedback(GarageTexts.tr("flymetothemcoo.gui.tuning.air_locked",
-                    "航空载具性能调教将在后续版本开放"), true);
-            return;
-        }
         if (screen.tryOpenTuningAddon(def, instance)) {
             return;
         }
@@ -268,13 +263,11 @@ final class VehicleMaintenanceModal {
         refuelButton.setEnabled(GarageViewLogic.canRefuel(instance, def));
         GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
 
-        boolean groundDefinition = "GROUND".equals(def.type());
-        boolean groundInstance = groundDefinition && instance != null;
-        tuningButton.setText(new LiteralText(groundDefinition
-                ? GarageTexts.tr("flymetothemcoo.gui.maintenance.tuning", "性能调教")
-                : GarageTexts.tr("flymetothemcoo.gui.maintenance.tuning_air",
-                "性能调教（航空后续开放）")));
-        tuningButton.setEnabled(groundInstance);
+        boolean tuningAvailable = instance != null
+                && (def.tuningBounds().tunable() || def.tuningBounds().hasDrivetrain());
+        tuningButton.setText(new LiteralText(
+                GarageTexts.tr("flymetothemcoo.gui.maintenance.tuning", "性能调教")));
+        tuningButton.setEnabled(tuningAvailable);
         GaragePlacement.button(tuningButton, 8f, TUNING_BUTTON_TOP, 305f, 20f);
     }
 

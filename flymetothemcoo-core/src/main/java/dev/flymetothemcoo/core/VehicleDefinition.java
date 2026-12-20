@@ -10,8 +10,10 @@ import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.SoundConfig;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.physics.AirTuningMath;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundProfile;
+import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import dev.flymetothemcoo.core.render.RenderConfig;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -72,7 +74,8 @@ public record VehicleDefinition(
         ActuatorConfig actuators,
         RenderConfig render,
         float engineReactionSpeed,
-        GroundPhysicsConfig groundPhysics) {
+        GroundPhysicsConfig groundPhysics,
+        GroundTuningBounds airTuningBounds) {
 
     /** Default impact speed (blocks/second) at or below which no durability is lost. */
     public static final float DEFAULT_COLLISION_SAFE_SPEED = 5.0f;
@@ -166,7 +169,7 @@ public record VehicleDefinition(
                 "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f,
                 0f, DEFAULT_ALLOWED_DIMENSIONS, DEFAULT_COLLISION_SAFE_SPEED,
                 DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null, ActuatorConfig.NONE,
-                RenderConfig.DEFAULT, 0f, null);
+                RenderConfig.DEFAULT, 0f, null, null);
     }
 
     /** Compatibility constructor matching the pre-v3.1 full surface (no distance fuel/dimensions). */
@@ -213,7 +216,7 @@ public record VehicleDefinition(
 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                  fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS,
                  DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null,
-                 ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f, null);
+                 ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f, null, null);
     }
 
     /** Compatibility constructor matching the v3.2 full surface (before actuators/render). */
@@ -266,7 +269,7 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                  fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
                  collisionSafeSpeed, collisionDamageScale, trails, sound, ActuatorConfig.NONE,
-                 RenderConfig.DEFAULT, 0f, null);
+                 RenderConfig.DEFAULT, 0f, null, null);
     }
 
     /** Compatibility constructor matching the full pre-ground-solver surface. */
@@ -321,8 +324,65 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                 fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
+                 collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
+                 engineReactionSpeed, null, null);
+    }
+
+    /** Compatibility constructor matching the pre-air-tuning surface (ground physics only). */
+    public VehicleDefinition(
+            String id,
+            VehicleType type,
+            String displayName,
+            String modelFile,
+            String textureFile,
+            VehicleProperties iaProperties,
+            boolean fuelEnabled,
+            float fuelCapacity,
+            float fuelConsumption,
+            int researchLevels,
+            List<MaterialRequirement> craftMaterials,
+            List<MaterialRequirement> repairMaterials,
+            float maxHealth,
+            float minDurability,
+            double maxAltitudeY,
+            int maxOwned,
+            String proxyEntity,
+            boolean proxyBaby,
+            String glowColor,
+            BoundingBoxDescriptor.UnifiedHitbox hitbox,
+            List<BoundingBoxDescriptor> boundingBoxes,
+            SeatCameraConfig seatCamera,
+            String author,
+            String license,
+            List<String> acceptedFuels,
+            String packId,
+            String description,
+            Map<String, String> performanceSummary,
+            String flightProfile,
+            AfterburnerConfig afterburner,
+            FlightSimulatorConfig flightSimulator,
+            ModelConfig model,
+            List<FuelEntry> fuelItems,
+            Map<String, Map<String, String>> lang,
+            float repairHealthPerBatch,
+            float blocksPerFuel,
+            List<String> allowedDimensions,
+            float collisionSafeSpeed,
+            float collisionDamageScale,
+            List<TrailEmitterConfig> trails,
+            SoundConfig sound,
+            ActuatorConfig actuators,
+            RenderConfig render,
+            float engineReactionSpeed,
+            GroundPhysicsConfig groundPhysics) {
+        this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
+                fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
+                minDurability, maxAltitudeY, maxOwned, proxyEntity, proxyBaby,
+                glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
+                description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
+                fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
                 collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
-                engineReactionSpeed, null);
+                engineReactionSpeed, groundPhysics, null);
     }
 
     public VehicleDefinition {
@@ -367,6 +427,8 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
         flightProfile = flightProfile == null || flightProfile.isBlank()
                 ? (type == VehicleType.AIR ? FLIGHT_PROFILE_AIRPLANE : FLIGHT_PROFILE_GROUND_BASIC)
                 : flightProfile;
+        airTuningBounds = airTuningBounds == null
+                ? AirTuningMath.defaultBoundsFor(flightProfile) : airTuningBounds;
         afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
         flightSimulator = flightSimulator == null
                 ? (type == VehicleType.AIR ? FlightSimulatorConfig.AIR_DEFAULT : FlightSimulatorConfig.DISABLED)
@@ -513,6 +575,18 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
 
     public boolean isGround() {
         return type == VehicleType.GROUND;
+    }
+
+    /**
+     * Returns the tuning bounds that currently apply to this definition: the optional
+     * {@code ground.tuning_bounds} for GROUND physics and the optional {@code physics.tuning_bounds}
+     * (or the profile default) for AIR vehicles.
+     */
+    public GroundTuningBounds tuningBounds() {
+        if (type == VehicleType.GROUND && groundPhysics != null) {
+            return groundPhysics.tuningBounds();
+        }
+        return airTuningBounds;
     }
 
     private static String derivePackId(String definitionId) {
