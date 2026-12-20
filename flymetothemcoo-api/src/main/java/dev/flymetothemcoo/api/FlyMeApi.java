@@ -88,7 +88,7 @@ public final class FlyMeApi {
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
     /** Current API contract version. */
-    public static final String API_VERSION = "1.7";
+    public static final String API_VERSION = "1.8";
 
     /**
      * Read on the client thread. Returns the engine visual telemetry of the local pilot's tracked
@@ -409,6 +409,97 @@ public final class FlyMeApi {
      */
     public static synchronized void clearGroundControlProviders() {
         groundProviders = List.of();
+    }
+
+    private static volatile List<GroundTuningAddon> groundTuningAddons = List.of();
+
+    /**
+     * Registers a ground-tuning editor add-on (API 1.8).
+     *
+     * <p>Registration order is preserved and decides which add-on the platform evaluates first.
+     * Registering the same add-on instance twice is a no-op. Call during client initialization;
+     * the platform evaluates the snapshot only when the maintenance modal opens or the selected
+     * vehicle changes, never per GUI tick.</p>
+     *
+     * @param addon add-on instance
+     * @return true when newly registered; false for {@code null} or a duplicate instance
+     * @since 1.8
+     */
+    public static synchronized boolean registerGroundTuningAddon(GroundTuningAddon addon) {
+        if (addon == null) {
+            return false;
+        }
+        for (GroundTuningAddon existing : groundTuningAddons) {
+            if (existing == addon) {
+                return false;
+            }
+        }
+        List<GroundTuningAddon> updated = new ArrayList<>(groundTuningAddons);
+        updated.add(addon);
+        groundTuningAddons = List.copyOf(updated);
+        return true;
+    }
+
+    /**
+     * Removes a previously registered ground-tuning add-on.
+     *
+     * @param addon add-on instance
+     * @return true when the instance was registered and has been removed
+     * @since 1.8
+     */
+    public static synchronized boolean unregisterGroundTuningAddon(GroundTuningAddon addon) {
+        if (addon == null) {
+            return false;
+        }
+        for (GroundTuningAddon existing : groundTuningAddons) {
+            if (existing == addon) {
+                List<GroundTuningAddon> updated = new ArrayList<>(groundTuningAddons);
+                updated.remove(existing);
+                groundTuningAddons = List.copyOf(updated);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@return true when at least one ground-tuning add-on is registered}
+     * @since 1.8
+     */
+    public static boolean hasRegisteredGroundTuningAddon() {
+        return !groundTuningAddons.isEmpty();
+    }
+
+    /**
+     * {@return the number of registered ground-tuning add-ons}
+     * @since 1.8
+     */
+    public static int registeredGroundTuningAddonCount() {
+        return groundTuningAddons.size();
+    }
+
+    /**
+     * Returns a registration-order add-on snapshot for the platform bridge.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong></p>
+     *
+     * @return immutable snapshot in registration order
+     * @since 1.8
+     */
+    public static List<GroundTuningAddon> groundTuningAddonSnapshot() {
+        return groundTuningAddons;
+    }
+
+    /**
+     * Removes every ground-tuning add-on.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong> Used by the
+     * compatibility bridge's test seam only; normal mods unregister their own instance.</p>
+     *
+     * @since 1.8
+     */
+    public static synchronized void clearGroundTuningAddons() {
+        groundTuningAddons = List.of();
     }
 
     /**

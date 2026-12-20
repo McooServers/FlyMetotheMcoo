@@ -217,6 +217,16 @@ final class ClientProxyApiMapper {
             return Optional.empty();
         }
         ProxyGroundConfigPayload params = state.groundConfig;
+        var latest = dev.flymetothemcoo.adapter262.client.net.ClientGuiState.latest();
+        var definition = latest == null ? null
+                : dev.flymetothemcoo.core.gui.GarageViewLogic.findDef(latest.defs(),
+                state.config.definitionId());
+        var bounds = definition == null
+                ? dev.flymetothemcoo.api.GroundTuningBounds.LOCKED
+                : dev.flymetothemcoo.adapter262.tuning.GroundTuningViewMapper
+                .apiBounds(definition.tuningBounds());
+        String drivetrainType = definition == null ? ""
+                : definition.tuningBounds().drivetrainType();
         return Optional.of(new GroundVehicleParams(
                 state.config.instanceId(),
                 state.config.definitionId(),
@@ -231,7 +241,9 @@ final class ClientProxyApiMapper {
                 params.launchControlEnabled(),
                 params.launchChargeSeconds(),
                 params.launchSpeedRatio(),
-                params.revSoundSupported()));
+                params.revSoundSupported(),
+                bounds,
+                drivetrainType));
     }
 
     static Optional<dev.flymetothemcoo.api.RotorStatus> rotorStatus(String id) {

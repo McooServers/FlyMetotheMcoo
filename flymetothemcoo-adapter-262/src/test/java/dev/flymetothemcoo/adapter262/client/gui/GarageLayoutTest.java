@@ -53,6 +53,26 @@ class GarageLayoutTest {
         assertTrue(VehicleMaintenanceModal.REFUEL_BUTTON_TOP + 20f
                         <= VehicleMaintenanceModal.contentBottom(),
                 "refuel button must stay inside the taller maintenance modal");
+        assertTrue(VehicleMaintenanceModal.TUNING_BUTTON_TOP > VehicleMaintenanceModal.REFUEL_BUTTON_TOP,
+                "the tuning entry must sit below the refuel button");
+        assertTrue(VehicleMaintenanceModal.TUNING_BUTTON_TOP + 20f
+                        <= VehicleMaintenanceModal.contentBottom(),
+                "the tuning entry must stay inside the maintenance modal");
+    }
+
+    @Test
+    void tuningModalScrollRowsAndFixedActionBarDoNotOverlap() {
+        assertEquals(320f, VehicleTuningModal.WIDTH);
+        assertEquals(260f, VehicleTuningModal.HEIGHT);
+        assertTrue(VehicleTuningModal.SCROLL_TOP + VehicleTuningModal.SCROLL_HEIGHT
+                        <= VehicleTuningModal.ACTION_BUTTON_TOP,
+                "the scrolling area must end above the fixed action bar");
+        assertTrue(VehicleTuningModal.ACTION_BUTTON_TOP + VehicleTuningModal.ACTION_BUTTON_HEIGHT
+                        <= VehicleTuningModal.HEIGHT - 20f,
+                "the action bar must stay inside the modal content area");
+        assertTrue(VehicleTuningModal.VALUE_LEFT + VehicleTuningModal.VALUE_WIDTH
+                        <= VehicleTuningModal.CONTENT_WIDTH,
+                "the live value column must stay inside the scroll content");
     }
 
     @Test

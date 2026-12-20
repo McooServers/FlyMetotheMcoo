@@ -9,9 +9,11 @@ import dev.flymetothemcoo.core.net.VehicleViews.InstView;
 import dev.flymetothemcoo.core.net.VehicleViews.MatView;
 import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
 import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -282,6 +284,7 @@ public final class VehicleProtocol {
                             buffer.writeVarInt(fuel.available());
                             buffer.writeFloat(fuel.fuelValue());
                         }
+                        writeTuningBounds(buffer, def.tuningBounds());
                     }
                     buffer.writeVarInt(payload.instances.size());
                     for (InstView inst : payload.instances) {
@@ -297,6 +300,7 @@ public final class VehicleProtocol {
                         writeToggles(buffer, inst.toggles());
                         writeStats(buffer, inst.stats());
                         buffer.writeLong(inst.lastUsedAt());
+                        writeTuning(buffer, inst.tuning());
                     }
                     List<String> favorites = payload.favorites == null ? List.of() : payload.favorites;
                     buffer.writeVarInt(favorites.size());
@@ -339,10 +343,11 @@ public final class VehicleProtocol {
                                     ProtocolStrings.readBounded(buffer, MAX_ITEM_ID_CHARS),
                                     buffer.readVarInt(), buffer.readVarInt(), buffer.readFloat()));
                         }
+                        TuningBoundsView tuningBounds = readTuningBounds(buffer);
                         defs.add(new DefView(id, name, nameKey, type, researchLevels, unlocked, submitted,
                                 craftMaterials, repairMaterials, fuels, craftable, description,
                                 maxSpeed, maxAltitude, maxHealth, maxOwned, hasAfterburner,
-                                fuelCapacity));
+                                fuelCapacity, tuningBounds));
                     }
                     int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);
@@ -355,7 +360,8 @@ public final class VehicleProtocol {
                                 buffer.readFloat(), buffer.readFloat(),
                                 buffer.readFloat(), buffer.readFloat(),
                                 ProtocolStrings.readBounded(buffer, MAX_STATE_CHARS),
-                                readToggles(buffer), readStats(buffer), buffer.readLong()));
+                                readToggles(buffer), readStats(buffer), buffer.readLong(),
+                                readTuning(buffer)));
                     }
                     int favoriteCount = Math.min(MAX_MANIFEST_DEFINITIONS,
                             Math.max(0, buffer.readVarInt()));
@@ -450,6 +456,57 @@ public final class VehicleProtocol {
     private static StatsView readStats(RegistryFriendlyByteBuf buffer) {
         return new StatsView(buffer.readDouble(), buffer.readDouble(), buffer.readLong(),
                 buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt());
+    }
+
+    private static void writeTuningBounds(RegistryFriendlyByteBuf buffer,
+                                          TuningBoundsView bounds) {
+        TuningBoundsView value = bounds == null ? TuningBoundsView.LOCKED : bounds;
+        buffer.writeFloat(value.gearMin());
+        buffer.writeFloat(value.gearMax());
+        buffer.writeFloat(value.driftMin());
+        buffer.writeFloat(value.driftMax());
+        buffer.writeFloat(value.brakeMin());
+        buffer.writeFloat(value.brakeMax());
+        buffer.writeFloat(value.suspensionMin());
+        buffer.writeFloat(value.suspensionMax());
+        buffer.writeFloat(value.steeringMin());
+        buffer.writeFloat(value.steeringMax());
+        buffer.writeBoolean(value.hasDrivetrain());
+        buffer.writeUtf(value.drivetrainType(), 16);
+        buffer.writeFloat(value.stockFrontTorqueRatio());
+        buffer.writeFloat(value.stockLsdAccel());
+        buffer.writeFloat(value.stockLsdCoast());
+    }
+
+    private static TuningBoundsView readTuningBounds(RegistryFriendlyByteBuf buffer) {
+        return new TuningBoundsView(
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readBoolean(), ProtocolStrings.readBounded(buffer, 16),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat());
+    }
+
+    private static void writeTuning(RegistryFriendlyByteBuf buffer, VehicleTuning tuning) {
+        VehicleTuning value = tuning == null ? VehicleTuning.STOCK : tuning;
+        buffer.writeFloat(value.gearRatio());
+        buffer.writeFloat(value.driftBalance());
+        buffer.writeFloat(value.brakeBias());
+        buffer.writeFloat(value.suspension());
+        buffer.writeFloat(value.steeringRatio());
+        buffer.writeFloat(value.diffSplit());
+        buffer.writeFloat(value.diffAccel());
+        buffer.writeFloat(value.diffCoast());
+        buffer.writeUtf(value.presetName(), VehicleTuning.MAX_PRESET_NAME_CHARS);
+    }
+
+    private static VehicleTuning readTuning(RegistryFriendlyByteBuf buffer) {
+        return VehicleTuning.sanitize(
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                ProtocolStrings.readBounded(buffer, VehicleTuning.MAX_PRESET_NAME_CHARS));
     }
 
     /**

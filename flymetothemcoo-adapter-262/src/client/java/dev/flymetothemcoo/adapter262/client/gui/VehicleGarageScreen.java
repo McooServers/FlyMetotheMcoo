@@ -4,6 +4,11 @@ import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
+import dev.flymetothemcoo.adapter262.tuning.GroundTuningAddonBridge;
+import dev.flymetothemcoo.adapter262.tuning.GroundTuningViewMapper;
+import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.GroundTuningAddon;
+import dev.flymetothemcoo.api.GroundTuningContext;
 import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
@@ -11,6 +16,7 @@ import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleToggle;
+import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.input.ModalInputGuard;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.FitPolicy;
@@ -72,6 +78,7 @@ public final class VehicleGarageScreen extends Screen {
     private VehicleListModal listModal;
     private VehicleUnlockModal unlockModal;
     private VehicleMaintenanceModal maintenanceModal;
+    private VehicleTuningModal tuningModal;
     private VehicleStatsModal statsModal;
     private CameraSettingsModal cameraSettingsModal;
 
@@ -237,6 +244,9 @@ public final class VehicleGarageScreen extends Screen {
         }
         if (maintenanceModal != null && maintenanceModal.modal().isOpen()) {
             maintenanceModal.update(payload);
+        }
+        if (tuningModal != null && tuningModal.modal().isOpen()) {
+            tuningModal.update(payload);
         }
         if (statsModal != null && statsModal.modal().isOpen()) {
             statsModal.update(payload);
@@ -452,6 +462,55 @@ public final class VehicleGarageScreen extends Screen {
         maintenanceModal = new VehicleMaintenanceModal(this, garageContext.context(),
                 selectedDef(), selectedInstance());
         maintenanceModal.open();
+    }
+
+    /** Opens the native L2 tuning editor for the current selection. */
+    void openTuning(DefView def, InstView instance) {
+        if (isModalCloseGuardActive() || def == null || instance == null) {
+            return;
+        }
+        tuningModal = new VehicleTuningModal(this, garageContext.context(), def, instance);
+        tuningModal.open();
+    }
+
+    /**
+     * Evaluates registered third-party tuning editors once (click time, never per tick).
+     *
+     * @return true when the click was consumed by an add-on or its disabled reason was shown;
+     *         false asks the caller to open the native editor
+     */
+    public boolean tryOpenTuningAddon(DefView def, InstView instance) {
+        if (def == null || instance == null) {
+            return false;
+        }
+        List<GroundTuningAddon> addons = FlyMeApi.groundTuningAddonSnapshot();
+        if (addons.isEmpty()) {
+            return false;
+        }
+        GroundTuningContext context = GroundTuningViewMapper.buildContext(
+                instance.instanceId(), def.id(),
+                ClientPackLangOverlay.resolve(def.nameKey(), def.name()), def.tuningBounds(),
+                instance.tuning(),
+                (tuning, differential, presetName) -> applyTuning(instance.instanceId(),
+                        GroundTuningViewMapper.coreTuning(tuning, differential, presetName)));
+        GroundTuningAddonBridge.Evaluation evaluation =
+                GroundTuningAddonBridge.evaluate(addons, context);
+        if (evaluation.disabled()) {
+            showFeedback(GarageTexts.tr(evaluation.disabledReasonKey(),
+                    "该附属调教界面当前不可用"), true);
+            return true;
+        }
+        return GroundTuningAddonBridge.open(evaluation);
+    }
+
+    /** Sends a server-authoritative tuning draft and requests the usual result feedback. */
+    public boolean applyTuning(String instanceId, VehicleTuning tuning) {
+        showNextResult = true;
+        boolean sent = ClientGuiState.sendGroundTuning(instanceId, tuning);
+        if (!sent) {
+            showNextResult = false;
+        }
+        return sent;
     }
 
     public void openStats() {

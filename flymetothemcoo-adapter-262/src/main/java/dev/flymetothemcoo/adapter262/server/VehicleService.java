@@ -9,12 +9,15 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ApplyGroundTuningPayload;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.FuelView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
 import dev.flymetothemcoo.core.net.VehicleViews.MatView;
 import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
 import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
@@ -32,6 +35,9 @@ import dev.flymetothemcoo.core.ia.SoundAssetBinding;
 import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.DriveLayout;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
@@ -77,6 +83,9 @@ public final class VehicleService {
         ServerPlayNetworking.registerGlobalReceiver(GuiRequestPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handle(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(ApplyGroundTuningPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleApplyGroundTuning(context.player(), payload)));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             if (handler.player != null) {
                 GATE.onDisconnect(handler.player.getUUID());
@@ -131,6 +140,90 @@ public final class VehicleService {
             result = ActionResult.failure(ResultCode.INVALID_REQUEST);
         }
         return buildState(player, request.requestId(), result.code(), result.message());
+    }
+
+    /**
+     * Handles the dedicated {@code v4/apply_ground_tuning} channel (Phase 7B Slice 2).
+     *
+     * <p>The dedicated token bucket and replay window are independent of driving input. A
+     * malformed or non-finite frame is rejected before constructing {@link VehicleTuning}, then the
+     * Slice 1 server-authoritative {@link #applyGroundTuning} path re-validates ownership, timing,
+     * bounds and drivetrain. The refreshed GUI snapshot always mirrors the actual server state.</p>
+     */
+    public static void handleApplyGroundTuning(ServerPlayer player,
+                                               ApplyGroundTuningPayload payload) {
+        if (player == null || payload == null) {
+            return;
+        }
+        String requestId = Integer.toString(payload.requestId());
+        ResultCode gate = GATE.checkGroundTuningRequest(player.getUUID(), payload.requestId());
+        GuiStatePayload state;
+        if (!gate.isOk()) {
+            state = buildState(player, requestId, gate, defaultMessage(gate));
+        } else {
+            ResultCode code;
+            String messageKey;
+            String message;
+            try {
+                if (!payload.hasValidAxes()) {
+                    code = ResultCode.INVALID_REQUEST;
+                    messageKey = "flymetothemcoo.gui.tuning.error.invalid";
+                    message = "调教数值无效";
+                } else {
+                    VehicleTuning tuning = new VehicleTuning(payload.gearRatio(),
+                            payload.driftBalance(), payload.brakeBias(), payload.suspension(),
+                            payload.steeringRatio(), payload.diffSplit(), payload.diffAccel(),
+                            payload.diffCoast(), payload.presetName());
+                    TuningApplyResult result = applyGroundTuning(player, payload.instanceId(),
+                            tuning);
+                    if (result.ok()) {
+                        LOGGER.info("event=tuning.applied player={} instance={} changed={}",
+                                player.getScoreboardName(), payload.instanceId(),
+                                result.changed());
+                    }
+                    code = result.code();
+                    messageKey = tuningMessageKey(result);
+                    message = tuningMessage(result);
+                }
+            } catch (RuntimeException exception) {
+                LOGGER.warn("event=tuning.apply_failed player={} error={}",
+                        player.getScoreboardName(), exception.toString());
+                code = ResultCode.INVALID_REQUEST;
+                messageKey = "flymetothemcoo.gui.tuning.error.invalid";
+                message = "调教数值无效";
+            }
+            state = buildState(player, requestId, code, messageKey, message);
+        }
+        if (ServerPlayNetworking.canSend(player, GuiStatePayload.TYPE)) {
+            ServerPlayNetworking.send(player, state);
+        }
+    }
+
+    private static String tuningMessageKey(TuningApplyResult result) {
+        if (result.ok()) {
+            return "flymetothemcoo.gui.tuning.applied";
+        }
+        return switch (result.detail()) {
+            case "airborne" -> "flymetothemcoo.gui.tuning.error.airborne";
+            case "moving" -> "flymetothemcoo.gui.tuning.error.moving";
+            case "not_ground" -> "flymetothemcoo.gui.tuning.error.air";
+            case "runtime_missing", "invalid_state" ->
+                    "flymetothemcoo.gui.tuning.error.unavailable";
+            default -> result.code().messageKey();
+        };
+    }
+
+    private static String tuningMessage(TuningApplyResult result) {
+        if (result.ok()) {
+            return "调教已应用";
+        }
+        return switch (result.detail()) {
+            case "airborne" -> "载具必须落地后才能应用调教";
+            case "moving" -> "载具必须停稳后才能应用调教";
+            case "not_ground" -> "仅地面载具支持性能调教";
+            case "runtime_missing", "invalid_state" -> "当前载具状态不可调教";
+            default -> defaultMessage(result.code());
+        };
     }
 
     private static ActionResult dispatch(ServerPlayer player, GuiRequestPayload request) {
@@ -643,6 +736,12 @@ public final class VehicleService {
 
     private static GuiStatePayload buildState(ServerPlayer player, String requestId,
                                               ResultCode resultCode, String message) {
+        return buildState(player, requestId, resultCode, resultCode.messageKey(), message);
+    }
+
+    private static GuiStatePayload buildState(ServerPlayer player, String requestId,
+                                              ResultCode resultCode, String messageKey,
+                                              String message) {
         VehicleStore store = store(player);
         List<DefView> defs = new ArrayList<>();
         List<InstView> instances = new ArrayList<>();
@@ -679,7 +778,8 @@ public final class VehicleService {
                         definition.type().name(), definition.researchLevels(), unlocked, submitted,
                         craftPreview, repairPreview, fuels, craftable, description,
                         maxSpeed, maxAltitude, definition.maxHealth(), definition.maxOwned(),
-                        hasAfterburner, definition.fuelCapacity()));
+                        hasAfterburner, definition.fuelCapacity(),
+                        tuningBoundsView(definition)));
             }
             for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
                 VehicleDefinition definition = DefinitionManager.current()
@@ -701,11 +801,32 @@ public final class VehicleService {
                         instance.stats().repairCount());
                 instances.add(new InstView(instance.instanceId().toString(), instance.definitionId(),
                         name, nameKey, instance.health(), maxHealth, instance.fuel(), maxFuel,
-                        instance.state().name(), toggles, stats, instance.lastUsedAt()));
+                        instance.state().name(), toggles, stats, instance.lastUsedAt(),
+                        instance.tuning()));
             }
         }
         return new GuiStatePayload(requestId, experienceLevel, resultCode,
-                resultCode.messageKey(), message, defs, instances, favorites);
+                messageKey, message, defs, instances, favorites);
+    }
+
+    /** Projects a ground definition's authored tuning bounds and stock drivetrain for the GUI. */
+    private static TuningBoundsView tuningBoundsView(VehicleDefinition definition) {
+        if (definition == null || !definition.isGround() || definition.groundPhysics() == null) {
+            return TuningBoundsView.LOCKED;
+        }
+        GroundPhysicsConfig physics = definition.groundPhysics();
+        GroundTuningBounds bounds = physics.tuningBounds();
+        DriveLayout drivetrain = physics.drivetrain();
+        return new TuningBoundsView(
+                bounds.gearMin(), bounds.gearMax(),
+                bounds.driftMin(), bounds.driftMax(),
+                bounds.brakeMin(), bounds.brakeMax(),
+                bounds.suspensionMin(), bounds.suspensionMax(),
+                bounds.steeringMin(), bounds.steeringMax(),
+                drivetrain != null, drivetrain == null ? "" : drivetrain.type().name(),
+                drivetrain == null ? 0f : drivetrain.frontTorqueRatio(),
+                drivetrain == null ? 0f : drivetrain.lsdAccel(),
+                drivetrain == null ? 0f : drivetrain.lsdCoast());
     }
 
     private static List<MatView> craftPreview(ServerPlayer player, PlayerProfile profile,

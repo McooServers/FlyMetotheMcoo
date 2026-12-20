@@ -69,6 +69,32 @@ class VehicleRequestGateTest {
     }
 
     @Test
+    void groundTuningBucketIsIndependentFromDrivingAndGuiBudgets() {
+        AtomicLong clock = new AtomicLong();
+        VehicleRequestGate gate = new VehicleRequestGate(clock::get);
+        UUID player = UUID.randomUUID();
+        VehicleRequestGate dedupGate = new VehicleRequestGate(() -> 0L);
+        assertEquals(ResultCode.OK, dedupGate.checkGroundTuningRequest(player, "tune-dup"));
+        assertEquals(ResultCode.REPLAY_REJECTED,
+                dedupGate.checkGroundTuningRequest(player, "tune-dup"));
+        for (int index = 0; index < VehicleRequestGate.GROUND_TUNING_BURST; index++) {
+            assertEquals(ResultCode.OK, gate.checkGroundTuningRequest(player, "tune-" + index));
+        }
+        assertEquals(ResultCode.RATE_LIMITED,
+                gate.checkGroundTuningRequest(player, "tune-overflow"));
+
+        // The tuning bucket never consumes driving frames or the general GUI bucket.
+        for (int index = 0; index < VehicleRequestGate.CONTROL_PACKETS_PER_SECOND; index++) {
+            assertTrue(gate.allowControlPacket(player));
+        }
+        for (int index = 0; index < VehicleRequestGate.GUI_BURST; index++) {
+            assertEquals(ResultCode.OK, gate.checkGuiRequest(player, "gui-" + index));
+        }
+        clock.addAndGet(SECOND / 2);
+        assertEquals(ResultCode.OK, gate.checkGroundTuningRequest(player, "tune-refilled"));
+    }
+
+    @Test
     void controlPacketsAreCappedAtTwentyFivePerSecond() {
         AtomicLong clock = new AtomicLong();
         VehicleRequestGate gate = new VehicleRequestGate(clock::get);

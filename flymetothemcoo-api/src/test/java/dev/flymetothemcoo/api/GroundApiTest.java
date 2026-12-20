@@ -3,6 +3,7 @@ package dev.flymetothemcoo.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,19 +16,20 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Pure-Java contract tests for the 1.3 ground-vehicle API. */
+/** Pure-Java contract tests for the ground-vehicle API, including the 1.8 tuning types. */
 class GroundApiTest {
     @BeforeEach
     @AfterEach
     void resetFacade() {
         FlyMeApi.clearFlightSimProviders();
         FlyMeApi.clearGroundControlProviders();
+        FlyMeApi.clearGroundTuningAddons();
         FlyMeApi.bindClientQueryBackend(null);
     }
 
     @Test
     void apiVersionIs17() {
-        assertEquals("1.7", FlyMeApi.API_VERSION);
+        assertEquals("1.8", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 
@@ -230,6 +232,151 @@ class GroundApiTest {
         assertTrue(FlyMeApi.groundStatus("instance-a").isEmpty());
         assertTrue(FlyMeApi.currentGroundParams().isEmpty());
         assertTrue(FlyMeApi.groundParams("instance-a").isEmpty());
+    }
+
+    @Test
+    void groundTuningValueObjectsValidateSanitizeAndClamp() {
+        GroundTuning stock = GroundTuning.STOCK;
+        assertTrue(stock.isStock());
+        assertTrue(stock.hasValidAxes());
+
+        GroundTuning draft = GroundTuning.of(0.25f, -0.5f, 0.75f, -1f, 1f);
+        assertEquals(0.25f, draft.gearRatio());
+        assertEquals(-0.5f, draft.driftBalance());
+        assertEquals(0.75f, draft.brakeBias());
+        assertEquals(-1f, draft.suspension());
+        assertEquals(1f, draft.steeringRatio());
+        assertTrue(draft.hasValidAxes());
+
+        GroundTuning repaired = GroundTuning.sanitize(Float.NaN, 2f, -2f, 0.5f, -0.0f);
+        assertTrue(repaired.hasValidAxes());
+        assertEquals(0f, repaired.gearRatio());
+        assertEquals(1f, repaired.driftBalance());
+        assertEquals(-1f, repaired.brakeBias());
+        assertEquals(0.5f, repaired.suspension());
+        assertEquals(0f, repaired.steeringRatio());
+
+        GroundTuningBounds partial = new GroundTuningBounds(
+                -0.5f, 0.5f, -0.25f, 0.25f, -0.75f, 0.75f, -1f, 0f, 0f, 1f);
+        GroundTuning clamped = partial.clamp(new GroundTuning(0.9f, -0.9f, 0f, 0.5f, -0.2f));
+        assertEquals(0.5f, clamped.gearRatio());
+        assertEquals(-0.25f, clamped.driftBalance());
+        assertEquals(0f, clamped.brakeBias());
+        assertEquals(0f, clamped.suspension());
+        assertEquals(0f, clamped.steeringRatio());
+        assertSame(clamped, GroundTuningBounds.FULL.clamp(clamped));
+        assertSame(draft, draft.clampTo(GroundTuningBounds.FULL));
+        assertTrue(GroundTuningBounds.FULL.tunable());
+        assertFalse(GroundTuningBounds.LOCKED.tunable());
+        assertEquals(GroundTuning.STOCK, GroundTuningBounds.LOCKED.clamp(draft));
+    }
+
+    @Test
+    void differentialDistinguishesStockAndOffsetSemantics() {
+        Differential stock = Differential.stock(0.4f, 0.2f, 0.1f);
+        assertEquals(0.4f, stock.split());
+        assertEquals(0.2f, stock.accel());
+        assertEquals(0.1f, stock.coast());
+        assertTrue(stock.hasFiniteValues());
+        assertFalse(stock.isZero());
+
+        Differential offset = Differential.offset(-0.5f, 0.5f, -1f);
+        assertEquals(-0.5f, offset.split());
+        assertEquals(0.5f, offset.accel());
+        assertEquals(-1f, offset.coast());
+        assertTrue(Differential.ZERO.isZero());
+
+        assertThrows(IllegalArgumentException.class, () -> Differential.stock(-0.1f, 0f, 0f));
+        assertThrows(IllegalArgumentException.class, () -> Differential.offset(1.1f, 0f, 0f));
+        assertThrows(IllegalArgumentException.class, () -> new Differential(Float.NaN, 0f, 0f));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundTuning(Float.NaN, 0f, 0f, 0f, 0f));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundTuningBounds(0.5f, -0.5f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f));
+    }
+
+    @Test
+    void groundTuningAddonRegistrationIsOrderedDeduplicatedAndRemovable() {
+        GroundTuningAddon first = new RecordingAddon();
+        GroundTuningAddon second = new RecordingAddon();
+        assertFalse(FlyMeApi.registerGroundTuningAddon(null));
+        assertTrue(FlyMeApi.registerGroundTuningAddon(first));
+        assertFalse(FlyMeApi.registerGroundTuningAddon(first),
+                "the same add-on instance must not register twice");
+        assertTrue(FlyMeApi.registerGroundTuningAddon(second));
+        assertEquals(2, FlyMeApi.registeredGroundTuningAddonCount());
+        assertTrue(FlyMeApi.hasRegisteredGroundTuningAddon());
+        assertSame(first, FlyMeApi.groundTuningAddonSnapshot().get(0));
+        assertSame(second, FlyMeApi.groundTuningAddonSnapshot().get(1));
+
+        assertTrue(FlyMeApi.unregisterGroundTuningAddon(first));
+        assertFalse(FlyMeApi.unregisterGroundTuningAddon(first));
+        assertFalse(FlyMeApi.unregisterGroundTuningAddon(null));
+        assertEquals(1, FlyMeApi.registeredGroundTuningAddonCount());
+        assertSame(second, FlyMeApi.groundTuningAddonSnapshot().get(0));
+        assertTrue(FlyMeApi.unregisterGroundTuningAddon(second));
+        assertFalse(FlyMeApi.hasRegisteredGroundTuningAddon());
+        assertEquals(0, FlyMeApi.registeredGroundTuningAddonCount());
+    }
+
+    @Test
+    void groundTuningContextSubmitClampsAndDelegates() {
+        GroundTuningBounds bounds = new GroundTuningBounds(
+                -0.5f, 0.5f, -0.5f, 0.5f, -0.5f, 0.5f, -0.5f, 0.5f, -0.5f, 0.5f);
+        List<GroundTuning> submitted = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        GroundTuningContext context = new GroundTuningContext("i", "p:car", "Car",
+                GroundTuning.STOCK, bounds, "awd", Differential.stock(0.4f, 0f, 0f),
+                Differential.ZERO, "preset",
+                (tuning, differential, presetName) -> {
+                    submitted.add(tuning);
+                    names.add(presetName);
+                    return true;
+                });
+        assertEquals("AWD", context.drivetrainType());
+        assertTrue(context.submit(new GroundTuning(0.9f, -0.9f, 0f, 0f, 0f),
+                Differential.offset(0f, 0.25f, 0f), "Hill"));
+        assertEquals(1, submitted.size());
+        assertEquals(0.5f, submitted.get(0).gearRatio());
+        assertEquals(-0.5f, submitted.get(0).driftBalance());
+        assertEquals("Hill", names.get(0));
+
+        GroundTuningContext detached = new GroundTuningContext(null, null, null, null, null,
+                null, null, null, null, null);
+        assertEquals("", detached.instanceId());
+        assertEquals("", detached.definitionId());
+        assertEquals(GroundTuning.STOCK, detached.currentTuning());
+        assertEquals(GroundTuningBounds.FULL, detached.bounds());
+        assertEquals(Differential.ZERO, detached.stockDifferential());
+        assertFalse(detached.submit(GroundTuning.STOCK, Differential.ZERO, ""));
+    }
+
+    @Test
+    void groundParamsCarryTuningBoundsAndDrivetrainWithoutBreakingLegacyConstructor() {
+        GroundTuningBounds bounds = new GroundTuningBounds(
+                -0.7f, 0.7f, -0.6f, 0.65f, -0.7f, 0.7f, -0.75f, 0.7f, -0.7f, 0.7f);
+        GroundVehicleParams modern = new GroundVehicleParams("i", "p:car", "STREET",
+                28f, 8f, 0.5f, 0.45f, 2.6f, 1.5f, 6f, true, 1.5f, 0.38f, true,
+                bounds, "rwd");
+        assertEquals(bounds, modern.tuningBounds());
+        assertEquals("RWD", modern.drivetrainType());
+        GroundVehicleParams legacy = new GroundVehicleParams("i", "p:car", "STREET",
+                28f, 8f, 0.5f, 0.45f, 2.6f, 1.5f, 6f, true, 1.5f, 0.38f, true);
+        assertEquals(GroundTuningBounds.LOCKED, legacy.tuningBounds());
+        assertEquals("", legacy.drivetrainType());
+        assertNotEquals(modern, legacy);
+        assertTrue(modern.toString().contains("RWD"));
+    }
+
+    private static final class RecordingAddon implements GroundTuningAddon {
+        @Override
+        public boolean overridesNativeEditor(GroundTuningContext context) {
+            return true;
+        }
+
+        @Override
+        public void openEditor(GroundTuningContext context) {
+        }
     }
 
     private static GroundVehicleStatus status(String instanceId, float partialTick,

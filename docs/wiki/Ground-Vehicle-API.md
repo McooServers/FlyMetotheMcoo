@@ -1,10 +1,10 @@
-# 地面载具附属开发指南 · API 1.7
+# 地面载具附属开发指南 · API 1.8
 
-适用于 Fly Me to the Mcoo `26.65.133+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
+适用于 Fly Me to the Mcoo `26.66.133+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
 
-**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.7"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。
+**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.8"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。
 
-只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.65.133+26.2` 或更高版本。
+只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.66.133+26.2` 或更高版本。
 
 ## 接入
 
@@ -12,13 +12,13 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.65.133+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.66.133+26.2.jar')
 }
 ```
 
 主模组运行时已提供 API。不要把 API 再打进附属，无需引用 `adapter262` 或 `core`。源码和 Javadoc 构件分别带 `-sources` 和 `-javadoc` 后缀。许可为 GPL-3.0-only。
 
-必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.7 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
+必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用最新 API 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
 
 ## 只读地面状态
 
@@ -166,6 +166,59 @@ FlyMeApi.unregisterGroundControlProvider(provider);
 
 `registerGroundControlProvider(provider, ProviderMetadata.of("my_mod", "My Ground Controls", "1.0.0"))`
 可附带仅用于诊断的元数据。重复注册同一实例是幂等的。
+
+## 地面性能调教 API（API 1.8）
+
+API 1.8 开放 Phase 7B 地面调教值对象与外部附属编辑器扩展。所有类型均为 JDK-only 不可变值对象；
+平台仍通过 `v4/apply_ground_tuning` 走服务端权威校验，附属不能绕过 owner、停稳/接地、包边界或
+drivetrain 约束。
+
+| 类型 | 用途 |
+| --- | --- |
+| `GroundTuning(gearRatio, driftBalance, brakeBias, suspension, steeringRatio)` | 5 轴调教草稿，每轴 `[-1, 1]`；`STOCK` 为全零，`sanitize(...)` 修复导入数据，`clampTo(bounds)` 预览钳制 |
+| `GroundTuningBounds` | 包授权区间（5 轴 min/max），`FULL` / `LOCKED`；`clamp(tuning)` 返回钳制后的草稿 |
+| `Differential(split, accel, coast)` | `stock(...)` 为绝对原厂值（`[0, 1]`），`offset(...)` 为相对调教偏移（`[-1, 1]`） |
+| `GroundTuningAddon` | 外部调教编辑器扩展：`overridesNativeEditor`、`disabledReasonKey`、`openEditor` |
+| `GroundTuningContext` | 只读上下文：实例/定义/显示名、当前调教、bounds、`drivetrainType`、原厂差速器与当前偏移、`submit(...)` 回调 |
+
+`GroundVehicleParams` 在 API 1.8 新增 `tuningBounds()`（旧构造器默认 `GroundTuningBounds.LOCKED`）
+与 `drivetrainType()`（默认 `""`），现有构造器与所有旧访问器保持二进制兼容。
+
+### 注册外部调教编辑器
+
+```java
+import dev.flymetothemcoo.api.*;
+
+public final class JaggerTuningAddon implements GroundTuningAddon {
+    @Override
+    public boolean overridesNativeEditor(GroundTuningContext context) {
+        return context.drivetrainType().equals("AWD");
+    }
+
+    @Override
+    public String disabledReasonKey(GroundTuningContext context) {
+        return null; // 返回语言键表示当前车型不可用
+    }
+
+    @Override
+    public void openEditor(GroundTuningContext context) {
+        // 打开附属自己的调教界面。提交必须走平台回调：
+        GroundTuning draft = context.currentTuning();
+        Differential offset = context.currentDifferentialOffset();
+        context.submit(draft, offset, context.presetName());
+    }
+}
+```
+
+```java
+FlyMeApi.registerGroundTuningAddon(new JaggerTuningAddon());
+// 卸载：
+FlyMeApi.unregisterGroundTuningAddon(addon);
+```
+
+平台只在维护弹窗打开或切换选中载具时评估外部附属，**不会在 GUI tick 每帧轮询**；每次回调均包裹
+`try-catch (Throwable)`，异常或崩溃回退到原生 L2 编辑器。`GroundTuningContext.submit(...)` 会在本地
+按当前 `bounds` 钳制后发送，服务端仍会重新校验并可能拒绝（例如载具未停稳或空中）。
 
 ## 漂移驾驶与跟随镜头（API 1.5）
 

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.api.internal.ClientQueryBackend;
@@ -23,12 +24,13 @@ class FlyMeApiTest {
     void resetFacade() {
         FlyMeApi.clearFlightSimProviders();
         FlyMeApi.clearGroundControlProviders();
+        FlyMeApi.clearGroundTuningAddons();
         FlyMeApi.bindClientQueryBackend(null);
     }
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.7", FlyMeApi.API_VERSION);
+        assertEquals("1.8", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 
@@ -490,6 +492,41 @@ class FlyMeApiTest {
         assertEquals(2, status.nozzles().size());
         assertTrue(status.afterburnerActive());
         assertEquals(0.75f, status.afterburnerIntensity());
+    }
+
+    @Test
+    void groundTuningAddonRegistryIsOrderedAndReadOnly() {
+        GroundTuningAddon first = new GroundTuningAddon() {
+            @Override
+            public boolean overridesNativeEditor(GroundTuningContext context) {
+                return false;
+            }
+
+            @Override
+            public void openEditor(GroundTuningContext context) {
+            }
+        };
+        GroundTuningAddon second = new GroundTuningAddon() {
+            @Override
+            public boolean overridesNativeEditor(GroundTuningContext context) {
+                return true;
+            }
+
+            @Override
+            public void openEditor(GroundTuningContext context) {
+            }
+        };
+        assertTrue(FlyMeApi.registerGroundTuningAddon(first));
+        assertTrue(FlyMeApi.registerGroundTuningAddon(second));
+        assertEquals(List.of(first, second), FlyMeApi.groundTuningAddonSnapshot());
+        assertEquals(2, FlyMeApi.registeredGroundTuningAddonCount());
+        assertTrue(FlyMeApi.hasRegisteredGroundTuningAddon());
+        assertThrows(UnsupportedOperationException.class,
+                () -> FlyMeApi.groundTuningAddonSnapshot().add(first));
+        assertTrue(FlyMeApi.unregisterGroundTuningAddon(first));
+        assertSame(second, FlyMeApi.groundTuningAddonSnapshot().get(0));
+        FlyMeApi.clearGroundTuningAddons();
+        assertFalse(FlyMeApi.hasRegisteredGroundTuningAddon());
     }
 
     private static final class RotorBackend implements ClientQueryBackend {

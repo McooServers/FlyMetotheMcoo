@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.26（2026-12-20）**（Phase 7B Slice 1：`VehicleInstance` 每实例地面调教持久化、`TuningResolver` 有效物理缓存与 `.txt`/`.jsonc`/`FMTM1:` 分享码编解码）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.27（2026-12-20）**（Phase 7B Slice 2：`v4/apply_ground_tuning` 通道、`GuiStatePayload` 调教能力/实例调教同步、L2 单列滚动调教 UI 与 API 1.8 外部附属协同；Slice 1 已提供 `VehicleInstance` 每实例地面调教持久化、`TuningResolver` 有效物理缓存与 `.txt`/`.jsonc`/`FMTM1:` 分享码编解码）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1298,7 +1298,8 @@ reload 请求
 | S2C | `v4/proxy_flight_limits` | `ProxyFlightLimitsPayload` | 随配置 | 实体、实例、飞行包线 | 按通道能力发送，详见 §9.2 |
 | C2S | `v4/dismount` | `DismountPayload` | 事件驱动；按键触发 | `seq`（VarInt） | 服务端校验骑乘中的代理与 owner 后安全下机；无该通道的旧端走原版 Shift |
 | C2S | `v4/gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
-| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`、`instances[]`、`unlockedDefIds`、`submittedCraftDefIds`、`favoriteDefIds` | 只发玩家本人可见数据；实例含 `actuatorFlags` |
+| C2S | `v4/apply_ground_tuning` | `ApplyGroundTuningPayload` | 事件驱动；专用令牌桶 6 burst / 2 Hz 补充 | `instanceId`、8 × 调教轴 float、`presetName`、`requestId` | 仅 GROUND；全部轴必须有限且在 `[-1,1]`；`presetName` ≤ 48、`requestId` 为正 VarInt；复用共享 30 s 去重窗口，独立于 20 Hz 驾驶输入桶；服务端复查 owner/停稳/接地/包 bounds/drivetrain 后持久化并回发 `gui_state` |
+| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`（含 `tuningBounds`：5 轴 min/max + drivetrain 原厂值）、`instances[]`（含持久化 `VehicleTuning`）、`favoriteDefIds` | 只发玩家本人可见数据；字符串按 §6.2 上限校验；调教字段对 AIR/旧定义回退为 `LOCKED`/`STOCK` |
 
 **位空间约定**：`ClientHelloPayload.capabilities` 使用 `CAPABILITY_*`（bit0 `HAS_HIORE`、bit1 `HAS_FLIGHT_SIM`、bit2 `HAS_GUI`、bit3 `HAS_HUD`、bit4 `CONTROL_AXES`、bit5 `BODY_AXES`、bit6 `ROTOR_AXES`、bit7 `SPACESHIP_AXES`）；`ServerHelloAckPayload.features` 使用 `FEATURE_*`（bit0 `ASSET_SYNC`、bit1 `GUI_OPS`、bit2 `AFTERBURNER`、bit3 `FLIGHT_SIM_HOOK`、bit4 `GROUND_PHYSICS`、bit5 `ACTUATORS`、bit6 `CONTROL_AXES`、bit7 `BODY_AXES`、bit8 `ROTOR_AXES`、bit9 `SPACESHIP_AXES`）。`ProxyGroundTelemetryPayload.flags` 低 13 位已分配（bit0–4：braking/reversing/handbraking/drifting/onGround；bit5–12：量化 `launchCharge`），**高 16 位空闲**，不得占用；所有未定义位接收端必须忽略。
 
@@ -1844,4 +1845,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.26（2026-12-20）*
+*v1.27（2026-12-20）*

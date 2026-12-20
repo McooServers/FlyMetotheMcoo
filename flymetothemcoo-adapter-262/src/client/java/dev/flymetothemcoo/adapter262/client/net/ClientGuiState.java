@@ -27,6 +27,8 @@ public final class ClientGuiState {
     private static volatile String search = "";
     private static volatile String lastSelectedDefId;
     private static volatile String lastSelectedInstanceId = "";
+    private static final java.util.concurrent.atomic.AtomicInteger GROUND_TUNING_REQUEST_IDS =
+            new java.util.concurrent.atomic.AtomicInteger(1);
 
     private ClientGuiState() {
     }
@@ -81,6 +83,31 @@ public final class ClientGuiState {
             return;
         }
         send(VehicleProtocol.ACTION_SET_FAVORITE, defId, "", "", "", value);
+    }
+
+    /**
+     * Sends a ground-tuning draft through the dedicated server-authoritative channel.
+     *
+     * @return true when the handshake is operational and the payload was handed to Fabric
+     */
+    public static boolean sendGroundTuning(String instanceId,
+                                           dev.flymetothemcoo.core.physics.VehicleTuning tuning) {
+        if (instanceId == null || instanceId.isBlank() || tuning == null) {
+            return false;
+        }
+        if (!ClientHandshake.isOperational()
+                || !ClientPlayNetworking.canSend(
+                dev.flymetothemcoo.adapter262.VehicleNetworking.ApplyGroundTuningPayload.TYPE)) {
+            return false;
+        }
+        int requestId = GROUND_TUNING_REQUEST_IDS.getAndUpdate(value ->
+                value >= Integer.MAX_VALUE - 1 ? 1 : value + 1);
+        ClientPlayNetworking.send(new dev.flymetothemcoo.adapter262.VehicleNetworking
+                .ApplyGroundTuningPayload(instanceId,
+                tuning.gearRatio(), tuning.driftBalance(), tuning.brakeBias(),
+                tuning.suspension(), tuning.steeringRatio(), tuning.diffSplit(),
+                tuning.diffAccel(), tuning.diffCoast(), tuning.presetName(), requestId));
+        return true;
     }
 
     private static void send(int action, String defId, String instanceId, String itemId,

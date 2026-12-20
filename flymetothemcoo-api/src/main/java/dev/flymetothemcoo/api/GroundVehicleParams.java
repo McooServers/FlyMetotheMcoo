@@ -35,9 +35,14 @@ public final class GroundVehicleParams {
     private final float launchChargeSeconds;
     private final float launchSpeedRatio;
     private final boolean revSoundSupported;
+    private final GroundTuningBounds tuningBounds;
+    private final String drivetrainType;
 
     /**
-     * Creates an immutable ground-parameter snapshot.
+     * Creates an immutable ground-parameter snapshot without tuning capability information.
+     *
+     * <p>The tuning bounds default to {@link GroundTuningBounds#LOCKED} and the drivetrain type to
+     * {@code ""}: an unknown vehicle is never implicitly tunable.</p>
      *
      * @param instanceId          server-issued instance UUID string; {@code null} becomes
      *                            {@code ""}
@@ -63,6 +68,28 @@ public final class GroundVehicleParams {
                                float collisionSafeSpeed, boolean launchControlEnabled,
                                float launchChargeSeconds, float launchSpeedRatio,
                                boolean revSoundSupported) {
+        this(instanceId, definitionId, groundProfile, maxForwardSpeed, maxReverseSpeed, stepHeight,
+                wheelRadius, wheelbase, trackWidth, collisionSafeSpeed, launchControlEnabled,
+                launchChargeSeconds, launchSpeedRatio, revSoundSupported,
+                GroundTuningBounds.LOCKED, "");
+    }
+
+    /**
+     * Creates an immutable ground-parameter snapshot with tuning capability information (API 1.8).
+     *
+     * @param tuningBounds   pack-authored tuning range; {@code null} becomes
+     *                       {@link GroundTuningBounds#LOCKED}
+     * @param drivetrainType {@code ""}, {@code "FWD"}, {@code "RWD"} or {@code "AWD"}; unknown
+     *                       values become {@code ""}
+     * @since 1.8
+     */
+    public GroundVehicleParams(String instanceId, String definitionId, String groundProfile,
+                               float maxForwardSpeed, float maxReverseSpeed, float stepHeight,
+                               float wheelRadius, float wheelbase, float trackWidth,
+                               float collisionSafeSpeed, boolean launchControlEnabled,
+                               float launchChargeSeconds, float launchSpeedRatio,
+                               boolean revSoundSupported, GroundTuningBounds tuningBounds,
+                               String drivetrainType) {
         this.instanceId = instanceId == null ? "" : instanceId;
         this.definitionId = definitionId == null ? "" : definitionId;
         this.groundProfile = normalizeProfile(groundProfile);
@@ -77,6 +104,8 @@ public final class GroundVehicleParams {
         this.launchChargeSeconds = finiteOrNaN(launchChargeSeconds);
         this.launchSpeedRatio = finiteOrNaN(launchSpeedRatio);
         this.revSoundSupported = revSoundSupported;
+        this.tuningBounds = tuningBounds == null ? GroundTuningBounds.LOCKED : tuningBounds;
+        this.drivetrainType = normalizeDrivetrain(drivetrainType);
     }
 
     private static float finiteOrNaN(float value) {
@@ -161,6 +190,34 @@ public final class GroundVehicleParams {
         return revSoundSupported;
     }
 
+    /**
+     * {@return the pack-authored ground tuning range}
+     *
+     * @since 1.8
+     */
+    public GroundTuningBounds tuningBounds() {
+        return tuningBounds;
+    }
+
+    /**
+     * {@return the drivetrain layout token, or {@code ""} when the pack has no drivetrain}
+     *
+     * @since 1.8
+     */
+    public String drivetrainType() {
+        return drivetrainType;
+    }
+
+    private static String normalizeDrivetrain(String value) {
+        if (value == null) {
+            return "";
+        }
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
+            case "FWD", "RWD", "AWD" -> value.trim().toUpperCase(Locale.ROOT);
+            default -> "";
+        };
+    }
+
     @Override
     public boolean equals(Object other) {
         if (this == other) {
@@ -182,7 +239,9 @@ public final class GroundVehicleParams {
                 && launchControlEnabled == that.launchControlEnabled
                 && Float.compare(launchChargeSeconds, that.launchChargeSeconds) == 0
                 && Float.compare(launchSpeedRatio, that.launchSpeedRatio) == 0
-                && revSoundSupported == that.revSoundSupported;
+                && revSoundSupported == that.revSoundSupported
+                && tuningBounds.equals(that.tuningBounds)
+                && drivetrainType.equals(that.drivetrainType);
     }
 
     @Override
@@ -190,7 +249,7 @@ public final class GroundVehicleParams {
         return Objects.hash(instanceId, definitionId, groundProfile, maxForwardSpeed,
                 maxReverseSpeed, stepHeight, wheelRadius, wheelbase, trackWidth,
                 collisionSafeSpeed, launchControlEnabled, launchChargeSeconds, launchSpeedRatio,
-                revSoundSupported);
+                revSoundSupported, tuningBounds, drivetrainType);
     }
 
     @Override
@@ -202,6 +261,7 @@ public final class GroundVehicleParams {
                 + ", trackWidth=" + trackWidth + ", collisionSafeSpeed=" + collisionSafeSpeed
                 + ", launchControlEnabled=" + launchControlEnabled + ", launchChargeSeconds="
                 + launchChargeSeconds + ", launchSpeedRatio=" + launchSpeedRatio
-                + ", revSoundSupported=" + revSoundSupported + "}";
+                + ", revSoundSupported=" + revSoundSupported + ", tuningBounds=" + tuningBounds
+                + ", drivetrainType='" + drivetrainType + "'}";
     }
 }

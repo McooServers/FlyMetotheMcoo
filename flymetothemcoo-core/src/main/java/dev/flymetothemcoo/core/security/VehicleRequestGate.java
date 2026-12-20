@@ -10,8 +10,9 @@ import java.util.function.LongSupplier;
  * Server-side protocol security gate for GUI requests and control packets.
  *
  * <p>GUI requests use a capacity 8 / refill 5 per second token bucket plus a 256-entry / 30 second
- * {@code requestId} replay window. Control packets use a 25 packets per second sliding window with
- * a 5 second log throttle. All state is per player and removed on disconnect.</p>
+ * {@code requestId} replay window. Ground-tuning applies use their own 6 / 2 per second bucket so
+ * they never compete with GUI or 20 Hz driving traffic. Control packets use a 25 packets per second
+ * sliding window with a 5 second log throttle. All state is per player and removed on disconnect.</p>
  */
 public final class VehicleRequestGate {
     public static final int GUI_BURST = TokenBucketRateLimiter.GUI_REQUEST_CAPACITY;
@@ -23,9 +24,13 @@ public final class VehicleRequestGate {
     /** Dedicated refuel budget so a held button (10 requests/s) never false-trips RATE_LIMITED. */
     public static final int REFUEL_BURST = 15;
     public static final double REFUEL_REFILL_PER_SECOND = 12.0;
+    /** Ground-tuning applies are rare, deliberate actions with their own small budget. */
+    public static final int GROUND_TUNING_BURST = 6;
+    public static final double GROUND_TUNING_REFILL_PER_SECOND = 2.0;
 
     private final TokenBucketRateLimiter guiLimiter;
     private final TokenBucketRateLimiter refuelLimiter;
+    private final TokenBucketRateLimiter groundTuningLimiter;
     private final RequestDeduplicator deduplicator;
     private final ControlRateLimiter controlLimiter;
 
@@ -34,6 +39,8 @@ public final class VehicleRequestGate {
         this.guiLimiter = TokenBucketRateLimiter.guiRequests(clock);
         this.refuelLimiter = new TokenBucketRateLimiter(REFUEL_BURST, REFUEL_REFILL_PER_SECOND,
                 clock);
+        this.groundTuningLimiter = new TokenBucketRateLimiter(GROUND_TUNING_BURST,
+                GROUND_TUNING_REFILL_PER_SECOND, clock);
         this.deduplicator = RequestDeduplicator.defaults(clock);
         this.controlLimiter = new ControlRateLimiter(clock);
     }
@@ -74,6 +81,35 @@ public final class VehicleRequestGate {
         };
     }
 
+    /**
+     * Applies the dedicated ground-tuning token bucket then the shared replay window.
+     *
+     * <p>The bucket is independent of both the generic GUI bucket and the 20 Hz driving-control
+     * budget: tuning bursts can never delay a driving frame, and a driving spike can never lock out
+     * a tuning apply.</p>
+     */
+    public ResultCode checkGroundTuningRequest(UUID playerId, String requestId) {
+        if (playerId == null || requestId == null || requestId.isBlank()) {
+            return ResultCode.INVALID_REQUEST;
+        }
+        if (!groundTuningLimiter.tryAcquire(playerId)) {
+            return ResultCode.RATE_LIMITED;
+        }
+        return switch (deduplicator.check(playerId, requestId)) {
+            case ACCEPTED -> ResultCode.OK;
+            case DUPLICATE -> ResultCode.REPLAY_REJECTED;
+            case INVALID -> ResultCode.INVALID_REQUEST;
+        };
+    }
+
+    /** Numeric convenience overload; non-positive ids are invalid. */
+    public ResultCode checkGroundTuningRequest(UUID playerId, int requestId) {
+        if (requestId <= 0) {
+            return ResultCode.INVALID_REQUEST;
+        }
+        return checkGroundTuningRequest(playerId, Integer.toString(requestId));
+    }
+
     /** @return true when the control packet is within the 25/s budget */
     public boolean allowControlPacket(UUID playerId) {
         return playerId != null && controlLimiter.tryAcquire(playerId);
@@ -99,6 +135,7 @@ public final class VehicleRequestGate {
         }
         guiLimiter.remove(playerId);
         refuelLimiter.remove(playerId);
+        groundTuningLimiter.remove(playerId);
         deduplicator.remove(playerId);
         controlLimiter.remove(playerId);
     }

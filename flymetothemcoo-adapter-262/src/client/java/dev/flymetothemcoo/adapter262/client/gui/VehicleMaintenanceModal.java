@@ -28,10 +28,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
-/** 320×180 maintenance modal: repair the hull, then refuel with the pack's accepted fuels. */
+/** 320×252 maintenance modal: repair, refuel, then open the L2 tuning editor. */
 final class VehicleMaintenanceModal {
     private static final float WIDTH = 320f;
-    private static final float HEIGHT = 224f;
+    private static final float HEIGHT = 252f;
     static final float SLOT_LEFT = 8f;
     static final float SLOT_PITCH = 29f;
     static final float SLOT_SIZE = 22f;
@@ -40,6 +40,7 @@ final class VehicleMaintenanceModal {
     static final float REPAIR_BUTTON_TOP = 95f;
     static final float FUEL_SLOT_TOP = 154f;
     static final float REFUEL_BUTTON_TOP = 182f;
+    static final float TUNING_BUTTON_TOP = 208f;
 
     static float contentBottom() {
         return HEIGHT - 20f;
@@ -57,6 +58,7 @@ final class VehicleMaintenanceModal {
     private final List<ItemStack> slotStacks = new ArrayList<>();
     private final OreButton repairButton;
     private final OreButton refuelButton;
+    private final OreButton tuningButton;
     private final String instanceId;
     private String defId;
     private DefView def;
@@ -93,6 +95,11 @@ final class VehicleMaintenanceModal {
                 this::onRefuelClick);
         GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
         content.addChild(refuelButton);
+        tuningButton = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.tuning", "性能调教")),
+                this::onTuningClick);
+        GaragePlacement.button(tuningButton, 8f, TUNING_BUTTON_TOP, 305f, 20f);
+        content.addChild(tuningButton);
         rebuild();
     }
 
@@ -148,6 +155,25 @@ final class VehicleMaintenanceModal {
             screen.sendAction(dev.flymetothemcoo.adapter262.net.VehicleProtocol.ACTION_REPAIR,
                     def.id(), instance == null ? "" : instance.instanceId(), "");
         }
+    }
+
+    /**
+     * Opens the L2 tuning stack. An external add-on that declared an override is evaluated once
+     * (never per tick) with full {@code Throwable} isolation; any failure falls back natively.
+     */
+    private void onTuningClick() {
+        if (def == null || instance == null) {
+            return;
+        }
+        if (!"GROUND".equals(def.type())) {
+            screen.showFeedback(GarageTexts.tr("flymetothemcoo.gui.tuning.air_locked",
+                    "航空载具性能调教将在后续版本开放"), true);
+            return;
+        }
+        if (screen.tryOpenTuningAddon(def, instance)) {
+            return;
+        }
+        screen.openTuning(def, instance);
     }
 
     private void onRefuelClick() {
@@ -219,8 +245,10 @@ final class VehicleMaintenanceModal {
             chrome.setData(null, null);
             repairButton.setEnabled(false);
             refuelButton.setEnabled(false);
+            tuningButton.setEnabled(false);
             GaragePlacement.button(repairButton, 8f, REPAIR_BUTTON_TOP, 305f, 20f);
             GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
+            GaragePlacement.button(tuningButton, 8f, TUNING_BUTTON_TOP, 305f, 20f);
             return;
         }
         chrome.setData(def, instance);
@@ -239,6 +267,15 @@ final class VehicleMaintenanceModal {
         }
         refuelButton.setEnabled(GarageViewLogic.canRefuel(instance, def));
         GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
+
+        boolean groundDefinition = "GROUND".equals(def.type());
+        boolean groundInstance = groundDefinition && instance != null;
+        tuningButton.setText(new LiteralText(groundDefinition
+                ? GarageTexts.tr("flymetothemcoo.gui.maintenance.tuning", "性能调教")
+                : GarageTexts.tr("flymetothemcoo.gui.maintenance.tuning_air",
+                "性能调教（航空后续开放）")));
+        tuningButton.setEnabled(groundInstance);
+        GaragePlacement.button(tuningButton, 8f, TUNING_BUTTON_TOP, 305f, 20f);
     }
 
     private void addSlot(MatView material, float x, float y) {

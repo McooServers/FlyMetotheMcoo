@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.core.net;
 
+import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.List;
 
 /**
@@ -51,11 +52,123 @@ public final class VehicleViews {
         }
     }
 
+    /**
+     * Per-vehicle ground-tuning capability view (Phase 7B / FR-16).
+     *
+     * <p>Five authored {@code [min, max]} ranges define the legal handling spectrum; the optional
+     * drivetrain snapshot drives the second L2 group. Non-ground definitions carry
+     * {@link #LOCKED}, whose zero-width axes render every slider disabled. Unknown drivetrain
+     * tokens are normalized to {@code ""} and hostile bounds are repaired defensively so a
+     * malformed packet can never crash the GUI.</p>
+     *
+     * @param gearMin              shortest allowed gear-ratio offset
+     * @param gearMax              tallest allowed gear-ratio offset
+     * @param driftMin             most grip-biased allowed drift balance
+     * @param driftMax             most drift-biased allowed drift balance
+     * @param brakeMin             most front/stable allowed brake bias
+     * @param brakeMax             most rear/handbrake allowed brake bias
+     * @param suspensionMin        softest allowed suspension setting
+     * @param suspensionMax        stiffest allowed suspension setting
+     * @param steeringMin          calmest allowed steering ratio
+     * @param steeringMax          most agile allowed steering ratio
+     * @param hasDrivetrain        whether the pack declares an opt-in drivetrain
+     * @param drivetrainType       {@code ""}, {@code "FWD"}, {@code "RWD"} or {@code "AWD"}
+     * @param stockFrontTorqueRatio authored AWD front torque share, else zero
+     * @param stockLsdAccel        authored power-on LSD lock, else zero
+     * @param stockLsdCoast        authored coast LSD lock, else zero
+     */
+    public record TuningBoundsView(float gearMin, float gearMax, float driftMin, float driftMax,
+                                   float brakeMin, float brakeMax, float suspensionMin,
+                                   float suspensionMax, float steeringMin, float steeringMax,
+                                   boolean hasDrivetrain, String drivetrainType,
+                                   float stockFrontTorqueRatio, float stockLsdAccel,
+                                   float stockLsdCoast) {
+        /** Every axis locked and no drivetrain; used for AIR and pre-7B definitions. */
+        public static final TuningBoundsView LOCKED = new TuningBoundsView(
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, false, "", 0f, 0f, 0f);
+
+        public TuningBoundsView {
+            float[] gear = normalizeAxis(gearMin, gearMax);
+            float[] drift = normalizeAxis(driftMin, driftMax);
+            float[] brake = normalizeAxis(brakeMin, brakeMax);
+            float[] suspension = normalizeAxis(suspensionMin, suspensionMax);
+            float[] steering = normalizeAxis(steeringMin, steeringMax);
+            gearMin = gear[0];
+            gearMax = gear[1];
+            driftMin = drift[0];
+            driftMax = drift[1];
+            brakeMin = brake[0];
+            brakeMax = brake[1];
+            suspensionMin = suspension[0];
+            suspensionMax = suspension[1];
+            steeringMin = steering[0];
+            steeringMax = steering[1];
+            drivetrainType = normalizeDrivetrain(drivetrainType);
+            hasDrivetrain = hasDrivetrain && !drivetrainType.isEmpty();
+            if (!hasDrivetrain) {
+                drivetrainType = "";
+                stockFrontTorqueRatio = 0f;
+                stockLsdAccel = 0f;
+                stockLsdCoast = 0f;
+            } else {
+                stockFrontTorqueRatio = unitOrZero(stockFrontTorqueRatio);
+                stockLsdAccel = unitOrZero(stockLsdAccel);
+                stockLsdCoast = unitOrZero(stockLsdCoast);
+            }
+        }
+
+        /** {@return true when at least one axis has a non-zero tuning window} */
+        public boolean tunable() {
+            return gearMin != gearMax || driftMin != driftMax || brakeMin != brakeMax
+                    || suspensionMin != suspensionMax || steeringMin != steeringMax;
+        }
+
+        /** Alias for the authored AWD front torque share. */
+        public float frontTorqueRatio() {
+            return stockFrontTorqueRatio;
+        }
+
+        /** Alias for the authored power-on LSD lock. */
+        public float lsdAccel() {
+            return stockLsdAccel;
+        }
+
+        /** Alias for the authored coast LSD lock. */
+        public float lsdCoast() {
+            return stockLsdCoast;
+        }
+
+        private static float[] normalizeAxis(float min, float max) {
+            if (!Float.isFinite(min) || !Float.isFinite(max)) {
+                return new float[] {0f, 0f};
+            }
+            float clampedMin = Math.max(-1f, Math.min(1f, min));
+            float clampedMax = Math.max(-1f, Math.min(1f, max));
+            return clampedMin <= clampedMax
+                    ? new float[] {clampedMin, clampedMax} : new float[] {0f, 0f};
+        }
+
+        private static String normalizeDrivetrain(String value) {
+            if (value == null) {
+                return "";
+            }
+            return switch (value.trim().toUpperCase(java.util.Locale.ROOT)) {
+                case "FWD", "RWD", "AWD" -> value.trim().toUpperCase(java.util.Locale.ROOT);
+                default -> "";
+            };
+        }
+
+        private static float unitOrZero(float value) {
+            return Float.isFinite(value) ? Math.max(0f, Math.min(1f, value)) : 0f;
+        }
+    }
+
     public record DefView(String id, String name, String nameKey, String type, int researchLevels,
                           boolean unlocked, boolean submitted, List<MatView> craftMaterials,
                           List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
                           String description, float maxSpeed, int maxAltitude, float maxHealth,
-                          int maxOwned, boolean hasAfterburner, float fuelCapacity) {
+                          int maxOwned, boolean hasAfterburner, float fuelCapacity,
+                          TuningBoundsView tuningBounds) {
         public DefView {
             name = name == null ? "" : name;
             nameKey = nameKey == null ? "" : nameKey;
@@ -68,6 +181,18 @@ public final class VehicleViews {
             maxHealth = Float.isFinite(maxHealth) && maxHealth > 0f ? maxHealth : 100f;
             maxOwned = maxOwned <= 0 ? 1 : maxOwned;
             fuelCapacity = Float.isFinite(fuelCapacity) && fuelCapacity > 0f ? fuelCapacity : 100f;
+            tuningBounds = tuningBounds == null ? TuningBoundsView.LOCKED : tuningBounds;
+        }
+
+        /** Compatibility constructor for callers that do not carry a tuning capability view. */
+        public DefView(String id, String name, String nameKey, String type, int researchLevels,
+                       boolean unlocked, boolean submitted, List<MatView> craftMaterials,
+                       List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
+                       String description, float maxSpeed, int maxAltitude, float maxHealth,
+                       int maxOwned, boolean hasAfterburner, float fuelCapacity) {
+            this(id, name, nameKey, type, researchLevels, unlocked, submitted, craftMaterials,
+                    repairMaterials, fuels, craftable, description, maxSpeed, maxAltitude,
+                    maxHealth, maxOwned, hasAfterburner, fuelCapacity, TuningBoundsView.LOCKED);
         }
 
         /** Compatibility constructor for callers that do not carry a fuel capacity. */
@@ -126,10 +251,20 @@ public final class VehicleViews {
 
     public record InstView(String instanceId, String defId, String name, String nameKey, float health,
                            float maxHealth, float fuel, float maxFuel, String state,
-                           ToggleView toggles, StatsView stats, long lastUsedAt) {
+                           ToggleView toggles, StatsView stats, long lastUsedAt,
+                           VehicleTuning tuning) {
         public InstView {
             name = name == null ? "" : name;
             nameKey = nameKey == null ? "" : nameKey;
+            tuning = tuning == null ? VehicleTuning.STOCK : tuning;
+        }
+
+        /** Compatibility constructor for callers that do not carry the persisted tuning. */
+        public InstView(String instanceId, String defId, String name, String nameKey, float health,
+                        float maxHealth, float fuel, float maxFuel, String state,
+                        ToggleView toggles, StatsView stats, long lastUsedAt) {
+            this(instanceId, defId, name, nameKey, health, maxHealth, fuel, maxFuel, state, toggles,
+                    stats, lastUsedAt, VehicleTuning.STOCK);
         }
 
         /** Compatibility constructor for callers that do not carry a localization key. */

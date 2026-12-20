@@ -1,0 +1,117 @@
+package dev.flymetothemcoo.adapter262.net;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ApplyGroundTuningPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
+import dev.flymetothemcoo.core.ResultCode;
+import dev.flymetothemcoo.core.net.VehicleViews.DefView;
+import dev.flymetothemcoo.core.net.VehicleViews.InstView;
+import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
+import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.physics.VehicleTuning;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import java.util.List;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import org.junit.jupiter.api.Test;
+
+/** v4 Phase 7B Slice 2 wire contracts: tuning views and the apply channel. */
+class GroundTuningProtocolTest {
+    private static final String INSTANCE_ID = "01234567-89ab-cdef-0123-456789abcdef";
+
+    @Test
+    void guiStateRoundTripsTuningBoundsAndPersistedTuning() {
+        TuningBoundsView bounds = new TuningBoundsView(
+                -0.7f, 0.7f, -0.6f, 0.65f, -0.7f, 0.7f, -0.75f, 0.7f, -0.7f, 0.7f,
+                true, "AWD", 0.4f, 0.2f, 0.1f);
+        DefView def = new DefView("p:car", "Car", "vehicle.car.name", "GROUND", 0, true, false,
+                List.of(), List.of(), List.of(), false, "", 30f, 0, 100f, 1, false, 100f,
+                bounds);
+        VehicleTuning tuning = new VehicleTuning(0.25f, -0.5f, 0.1f, 0.2f, -0.3f,
+                0.4f, -0.2f, 0.1f, "Hill");
+        InstView instance = new InstView(INSTANCE_ID, "p:car", "Car", "vehicle.car.name",
+                100f, 100f, 50f, 60f, "STORED", new ToggleView(false, false, false, false),
+                new StatsView(0, 0, 0L, 0, 0, 0), 0L, tuning);
+        GuiStatePayload decoded = roundTrip(GuiStatePayload.CODEC,
+                new GuiStatePayload("req", 0, ResultCode.OK, "", List.of(def), List.of(instance),
+                        List.of()));
+        TuningBoundsView decodedBounds = decoded.defs().get(0).tuningBounds();
+        assertEquals(-0.7f, decodedBounds.gearMin());
+        assertEquals(0.7f, decodedBounds.gearMax());
+        assertTrue(decodedBounds.hasDrivetrain());
+        assertEquals("AWD", decodedBounds.drivetrainType());
+        assertEquals(0.4f, decodedBounds.stockFrontTorqueRatio());
+        assertEquals(0.2f, decodedBounds.stockLsdAccel());
+        assertEquals(0.1f, decodedBounds.stockLsdCoast());
+        assertEquals(tuning, decoded.instances().get(0).tuning());
+    }
+
+    @Test
+    void legacyViewConstructorsDefaultToLockedAndStock() {
+        DefView def = new DefView("p:car", "Car", "GROUND", 0, true, false, List.of(), List.of(),
+                List.of(), false);
+        InstView instance = new InstView(INSTANCE_ID, "p:car", "Car", 100f, 100f, 50f, 60f,
+                "STORED", new ToggleView(false, false, false, false),
+                new StatsView(0, 0, 0L, 0, 0, 0), 0L);
+        assertEquals(TuningBoundsView.LOCKED, def.tuningBounds());
+        assertEquals(VehicleTuning.STOCK, instance.tuning());
+    }
+
+    @Test
+    void applyGroundTuningPayloadRoundTripsAndValidatesAxes() {
+        ApplyGroundTuningPayload payload = new ApplyGroundTuningPayload(INSTANCE_ID,
+                0.1f, -0.2f, 0.3f, -0.4f, 0.5f, -0.6f, 0.7f, -0.8f, "Preset", 41);
+        assertEquals(payload, roundTrip(ApplyGroundTuningPayload.CODEC, payload));
+        assertTrue(payload.hasValidAxes());
+        assertFalse(new ApplyGroundTuningPayload(INSTANCE_ID, Float.NaN, 0f, 0f, 0f, 0f, 0f,
+                0f, 0f, "", 1).hasValidAxes());
+        assertFalse(new ApplyGroundTuningPayload(INSTANCE_ID, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
+                1.01f, "", 1).hasValidAxes());
+    }
+
+    @Test
+    void applyGroundTuningDecodeRejectsOverlongPresetName() {
+        withBuffer(buffer -> {
+            buffer.writeUtf(INSTANCE_ID, VehicleProtocol.MAX_INSTANCE_ID_CHARS);
+            for (int index = 0; index < 8; index++) {
+                buffer.writeFloat(0f);
+            }
+            buffer.writeUtf("x".repeat(VehicleTuning.MAX_PRESET_NAME_CHARS + 1));
+            buffer.writeVarInt(1);
+            assertThrows(RuntimeException.class, () -> ApplyGroundTuningPayload.CODEC.decode(buffer));
+        });
+    }
+
+    private static <T> T roundTrip(StreamCodec<RegistryFriendlyByteBuf, T> codec, T payload) {
+        ByteBuf raw = Unpooled.buffer();
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(raw, RegistryAccess.EMPTY);
+        try {
+            codec.encode(buffer, payload);
+            return codec.decode(buffer);
+        } finally {
+            raw.release();
+        }
+    }
+
+    private static void withBuffer(BufferAction action) {
+        ByteBuf raw = Unpooled.buffer();
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(raw, RegistryAccess.EMPTY);
+        try {
+            action.run(buffer);
+        } finally {
+            raw.release();
+        }
+    }
+
+    @FunctionalInterface
+    private interface BufferAction {
+        void run(RegistryFriendlyByteBuf buffer);
+    }
+}

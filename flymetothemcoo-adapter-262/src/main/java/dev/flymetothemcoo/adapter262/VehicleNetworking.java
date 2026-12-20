@@ -53,6 +53,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(WheelSteeringPayload.TYPE, WheelSteeringPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DriftPayload.TYPE, DriftPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PedalPayload.TYPE, PedalPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ApplyGroundTuningPayload.TYPE,
+                ApplyGroundTuningPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
@@ -191,6 +193,75 @@ public final class VehicleNetworking {
         public static final Type<PedalPayload> TYPE = new Type<>(VehicleProtocol.v4("control_drift_pedals"));
         public static final StreamCodec<RegistryFriendlyByteBuf, PedalPayload> CODEC = VehicleControlCodec.PEDAL;
         @Override public Type<PedalPayload> type() { return TYPE; }
+    }
+
+    /**
+     * Client-to-server ground-tuning draft (Phase 7B Slice 2).
+     *
+     * <p>The client only submits a draft; the server re-validates ownership, the parked/grounded
+     * timing gate, finite {@code [-1, 1]} axes, the pack's authored bounds and the optional
+     * drivetrain before persisting anything. The dedicated handler uses its own token bucket, so
+     * tuning never competes with the 20 Hz driving input budget.</p>
+     */
+    public record ApplyGroundTuningPayload(String instanceId, float gearRatio, float driftBalance,
+                                           float brakeBias, float suspension, float steeringRatio,
+                                           float diffSplit, float diffAccel, float diffCoast,
+                                           String presetName, int requestId)
+            implements CustomPacketPayload {
+        public static final Type<ApplyGroundTuningPayload> TYPE =
+                new Type<>(VehicleProtocol.v4("apply_ground_tuning"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ApplyGroundTuningPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeUtf(nullToEmpty(payload.instanceId()),
+                                    VehicleProtocol.MAX_INSTANCE_ID_CHARS);
+                            buffer.writeFloat(payload.gearRatio());
+                            buffer.writeFloat(payload.driftBalance());
+                            buffer.writeFloat(payload.brakeBias());
+                            buffer.writeFloat(payload.suspension());
+                            buffer.writeFloat(payload.steeringRatio());
+                            buffer.writeFloat(payload.diffSplit());
+                            buffer.writeFloat(payload.diffAccel());
+                            buffer.writeFloat(payload.diffCoast());
+                            buffer.writeUtf(nullToEmpty(payload.presetName()),
+                                    dev.flymetothemcoo.core.physics.VehicleTuning.MAX_PRESET_NAME_CHARS);
+                            buffer.writeVarInt(payload.requestId());
+                        },
+                        buffer -> new ApplyGroundTuningPayload(
+                                dev.flymetothemcoo.adapter262.net.ProtocolStrings.readBounded(buffer,
+                                        VehicleProtocol.MAX_INSTANCE_ID_CHARS),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(),
+                                dev.flymetothemcoo.adapter262.net.ProtocolStrings.readBounded(buffer,
+                                        dev.flymetothemcoo.core.physics.VehicleTuning
+                                                .MAX_PRESET_NAME_CHARS),
+                                buffer.readVarInt()));
+
+        public ApplyGroundTuningPayload {
+            instanceId = instanceId == null ? "" : instanceId;
+            presetName = presetName == null ? "" : presetName;
+        }
+
+        /** {@return true when all eight axes are finite and inside the global [-1, 1] spectrum} */
+        public boolean hasValidAxes() {
+            return validAxis(gearRatio) && validAxis(driftBalance) && validAxis(brakeBias)
+                    && validAxis(suspension) && validAxis(steeringRatio) && validAxis(diffSplit)
+                    && validAxis(diffAccel) && validAxis(diffCoast);
+        }
+
+        private static boolean validAxis(float value) {
+            return Float.isFinite(value) && value >= -1f && value <= 1f;
+        }
+
+        private static String nullToEmpty(String value) {
+            return value == null ? "" : value;
+        }
+
+        @Override
+        public Type<ApplyGroundTuningPayload> type() {
+            return TYPE;
+        }
     }
     public record DriftPayload(ControlGroundPayload frame) implements CustomPacketPayload {
         public static final Type<DriftPayload> TYPE = new Type<>(VehicleProtocol.v4("control_drift"));
