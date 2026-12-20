@@ -2,6 +2,7 @@ package dev.flymetothemcoo.core;
 
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
+import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.UUID;
 
 public final class VehicleInstance {
@@ -22,6 +23,7 @@ public final class VehicleInstance {
     private boolean actuatorDefaultsPending;
     private int actuatorFlags;
     private long lastUsedAt;
+    private VehicleTuning tuning;
 
     public VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health, float fuel,
                            String dimension, double x, double y, double z, float yaw, float pitch,
@@ -35,7 +37,7 @@ public final class VehicleInstance {
                            InstanceState state, VehicleInstanceToggles toggles,
                            VehicleInstanceStats stats, long lastUsedAt) {
         this(instanceId, definitionId, owner, health, fuel, dimension, x, y, z, yaw, pitch, state,
-                toggles, stats, lastUsedAt, ActuatorFlags.DEFAULT_FLAGS, true);
+                toggles, stats, lastUsedAt, ActuatorFlags.DEFAULT_FLAGS, true, VehicleTuning.STOCK);
     }
 
     /** Full constructor for callers that already know the persisted actuator bit layout. */
@@ -44,14 +46,33 @@ public final class VehicleInstance {
                            InstanceState state, VehicleInstanceToggles toggles,
                            VehicleInstanceStats stats, long lastUsedAt, int actuatorFlags) {
         this(instanceId, definitionId, owner, health, fuel, dimension, x, y, z, yaw, pitch, state,
-                toggles, stats, lastUsedAt, actuatorFlags, false);
+                toggles, stats, lastUsedAt, actuatorFlags, false, VehicleTuning.STOCK);
+    }
+
+    /** Full constructor with a persisted tuning profile. */
+    public VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health, float fuel,
+                           String dimension, double x, double y, double z, float yaw, float pitch,
+                           InstanceState state, VehicleInstanceToggles toggles,
+                           VehicleInstanceStats stats, long lastUsedAt, int actuatorFlags,
+                           VehicleTuning tuning) {
+        this(instanceId, definitionId, owner, health, fuel, dimension, x, y, z, yaw, pitch, state,
+                toggles, stats, lastUsedAt, actuatorFlags, false, tuning);
+    }
+
+    /** Legacy constructor that still waits for the pack's actuator defaults on first load. */
+    public VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health, float fuel,
+                           String dimension, double x, double y, double z, float yaw, float pitch,
+                           InstanceState state, VehicleInstanceToggles toggles,
+                           VehicleInstanceStats stats, long lastUsedAt, VehicleTuning tuning) {
+        this(instanceId, definitionId, owner, health, fuel, dimension, x, y, z, yaw, pitch, state,
+                toggles, stats, lastUsedAt, ActuatorFlags.DEFAULT_FLAGS, true, tuning);
     }
 
     private VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health,
                             float fuel, String dimension, double x, double y, double z, float yaw,
                             float pitch, InstanceState state, VehicleInstanceToggles toggles,
                             VehicleInstanceStats stats, long lastUsedAt, int actuatorFlags,
-                            boolean actuatorDefaultsPending) {
+                            boolean actuatorDefaultsPending, VehicleTuning tuning) {
         this.instanceId = instanceId;
         this.definitionId = definitionId;
         this.owner = owner;
@@ -69,6 +90,7 @@ public final class VehicleInstance {
         this.actuatorFlags = actuatorFlags & ActuatorFlags.KNOWN_MASK;
         this.actuatorDefaultsPending = actuatorDefaultsPending;
         this.lastUsedAt = Math.max(0L, lastUsedAt);
+        this.tuning = tuning == null ? VehicleTuning.STOCK : tuning;
     }
 
     public static VehicleInstance create(String definitionId, UUID owner, float maxHealth, float fuel,
@@ -190,6 +212,43 @@ public final class VehicleInstance {
 
     public void touch(long epochMillis) {
         setLastUsedAt(epochMillis);
+    }
+
+    /** @return the per-instance ground tuning; never null, defaults to {@link VehicleTuning#STOCK} */
+    public VehicleTuning tuning() {
+        return tuning;
+    }
+
+    /**
+     * Overwrites the per-instance tuning.
+     *
+     * @return true when the value changed and the store should be marked dirty
+     */
+    public boolean setTuning(VehicleTuning tuning) {
+        VehicleTuning next = tuning == null ? VehicleTuning.STOCK : tuning;
+        if (next.equals(this.tuning)) {
+            return false;
+        }
+        this.tuning = next;
+        return true;
+    }
+
+    /**
+     * Re-applies definition capability invariants after a pack load or hot reload: non-ground
+     * vehicles (or ground definitions without a physics block) lose every tuning axis, while ground
+     * vehicles clamp to the current {@code tuning_bounds} and drivetrain capabilities.
+     *
+     * @return true when the stored tuning changed and the caller should persist the instance
+     */
+    public boolean sanitizeTuning(VehicleDefinition definition) {
+        VehicleTuning sanitized;
+        if (definition == null || !definition.isGround() || definition.groundPhysics() == null) {
+            sanitized = VehicleTuning.STOCK;
+        } else {
+            sanitized = tuning.clampTo(definition.groundPhysics().tuningBounds(),
+                    definition.groundPhysics().drivetrain());
+        }
+        return setTuning(sanitized);
     }
 
     public int actuatorFlags() {

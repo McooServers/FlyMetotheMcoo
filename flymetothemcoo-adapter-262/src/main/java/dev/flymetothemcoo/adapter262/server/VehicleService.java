@@ -35,6 +35,7 @@ import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -43,6 +44,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -78,6 +80,18 @@ public final class VehicleService {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             if (handler.player != null) {
                 GATE.onDisconnect(handler.player.getUUID());
+            }
+        });
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            try {
+                int changed = sanitizeTuningsAfterReload(server);
+                if (changed > 0) {
+                    LOGGER.info("event=tuning.startup_sanitized instances={}", changed);
+                }
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                LOGGER.error("event=tuning.startup_sanitize_failed action=continue", failure);
             }
         });
         LOGGER.info("Vehicle service registered (GUI request handler, server-authoritative actions, "
@@ -458,6 +472,153 @@ public final class VehicleService {
         return ResultCode.OK;
     }
 
+    /**
+     * Server-authoritative ground tuning application entry point (Phase 7B Slice 1).
+     *
+     * <p>Slice 2 network handlers, admin commands and future add-on APIs call this method. It
+     * validates ownership, definition capabilities, the parked/grounded timing gate and the
+     * {@code [-1, 1]} axis validity, independently re-clamps to the pack's authored bounds, persists
+     * the change, and immediately refreshes the live runtime plus its ground config payload.</p>
+     *
+     * @return a structured result; {@link TuningApplyResult#ok()} is false on rejection
+     */
+    public static TuningApplyResult applyGroundTuning(ServerPlayer player, String instanceId,
+                                                      VehicleTuning tuning) {
+        if (player == null) {
+            return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "player_missing");
+        }
+        VehicleStore store = store(player);
+        if (store == null) {
+            return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "store_missing");
+        }
+        MinecraftServer server = player.level().getServer();
+        VehicleInstance instance = instance(store, instanceId);
+        VehicleDefinition definition = instance == null ? null : definition(instance.definitionId());
+        VehicleRuntime runtime = instance == null || server == null
+                ? null : findRuntime(server, instance.instanceId());
+        TuningApplyResult result = applyGroundTuningToStore(store, definition, player.getUUID(),
+                instanceId, tuning, runtime != null, runtime != null && runtime.solver().onGround(),
+                runtime != null ? runtime.solver().speedMetersPerSecond() : 0.0);
+        if (result.ok() && runtime != null) {
+            runtime.refreshEffectivePhysics(definition, result.applied());
+            VehicleRuntimeRegistry.broadcastConfig(runtime);
+        }
+        return result;
+    }
+
+    /**
+     * Store-level tuning application without any live-player dependency, shared with the
+     * regression tests. The caller supplies the resolved definition and the runtime timing probe.
+     */
+    static TuningApplyResult applyGroundTuningToStore(VehicleStore store,
+                                                      VehicleDefinition definition, UUID playerId,
+                                                      String instanceId, VehicleTuning tuning,
+                                                      boolean runtimePresent, boolean onGround,
+                                                      double speedMps) {
+        if (playerId == null) {
+            return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "player_missing");
+        }
+        InstanceLookup lookup = lookup(store, playerId, instanceId);
+        if (lookup.failureCode() != null) {
+            return TuningApplyResult.failure(lookup.failureCode(), "lookup");
+        }
+        VehicleInstance instance = lookup.instance();
+        if (definition == null) {
+            return TuningApplyResult.failure(ResultCode.UNKNOWN_DEFINITION, "definition_missing");
+        }
+        if (!definition.isGround() || definition.groundPhysics() == null) {
+            return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "not_ground");
+        }
+        if (tuning == null || !tuning.hasValidAxes()) {
+            return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "invalid_tuning");
+        }
+        String rejection = groundTuningTimingRejection(instance.state(), runtimePresent, onGround,
+                speedMps);
+        if (rejection != null) {
+            ResultCode code = "airborne".equals(rejection)
+                    ? ResultCode.AIRBORNE : ResultCode.INVALID_REQUEST;
+            return TuningApplyResult.failure(code, rejection);
+        }
+        VehicleTuning applied = tuning.clampTo(definition.groundPhysics().tuningBounds(),
+                definition.groundPhysics().drivetrain());
+        boolean changed = instance.setTuning(applied);
+        if (changed) {
+            store.put(instance);
+        }
+        return TuningApplyResult.success(applied, changed);
+    }
+
+    /**
+     * Pure timing gate: {@code STORED} may always be tuned; an active runtime must be grounded and
+     * almost stopped so the effective physics never change mid-air or at speed.
+     *
+     * @return {@code null} when the application is allowed, otherwise a stable detail token
+     */
+    static String groundTuningTimingRejection(InstanceState state, boolean runtimePresent,
+                                              boolean onGround, double speedMps) {
+        if (state == null) {
+            return "invalid_state";
+        }
+        if (state == InstanceState.STORED) {
+            return null;
+        }
+        if (state != InstanceState.ACTIVE && state != InstanceState.ACTIVE_DISABLED) {
+            return "invalid_state";
+        }
+        if (!runtimePresent) {
+            return "runtime_missing";
+        }
+        if (!onGround) {
+            return "airborne";
+        }
+        if (!Double.isFinite(speedMps) || speedMps > 0.5) {
+            return "moving";
+        }
+        return null;
+    }
+
+    /**
+     * Re-applies every persisted tuning after a pack hot reload (or server start): definitions may
+     * have tightened {@code tuning_bounds}, removed a drivetrain, or turned a vehicle non-ground.
+     * Changed instances are persisted, and every live runtime refreshes its effective physics and
+     * re-broadcasts the ground config. Removed definitions are already handled by D13 cleanup.
+     *
+     * @return number of instances whose tuning changed
+     */
+    public static int sanitizeTuningsAfterReload(MinecraftServer server) {
+        if (server == null) {
+            return 0;
+        }
+        VehicleStore store = VehicleStoreManager.get(server);
+        if (store == null) {
+            return 0;
+        }
+        int changedCount = 0;
+        for (VehicleInstance instance : store.instances()) {
+            VehicleDefinition definition = DefinitionManager.current()
+                    .get(instance.definitionId()).orElse(null);
+            if (definition == null) {
+                // D13 cleanup already removed instances of deleted definitions; never crash here.
+                continue;
+            }
+            if (instance.sanitizeTuning(definition)) {
+                store.put(instance);
+                changedCount++;
+                LOGGER.info("event=tuning.reload_clamped instance={} def={}",
+                        instance.instanceId(), instance.definitionId());
+            }
+            VehicleRuntime runtime = findRuntime(server, instance.instanceId());
+            if (runtime != null) {
+                runtime.refreshEffectivePhysics(definition, instance.tuning());
+                VehicleRuntimeRegistry.broadcastConfig(runtime);
+            }
+        }
+        if (changedCount > 0) {
+            store.setDirty();
+        }
+        return changedCount;
+    }
+
     static boolean isSupportedAction(int action) {
         return VehicleProtocol.isValidAction(action);
     }
@@ -816,6 +977,35 @@ public final class VehicleService {
 
         private static InstanceLookup failure(ResultCode code) {
             return new InstanceLookup(null, code);
+        }
+    }
+
+    /**
+     * Structured ground-tuning result for the incoming Slice 2 network handler / command layer.
+     *
+     * @param code    stable result code (OK on success)
+     * @param detail  machine-readable rejection detail ({@code moving}, {@code airborne}, ...)
+     * @param applied the server-clamped tuning that was (or would be) persisted
+     * @param changed true when the stored tuning actually changed
+     */
+    public record TuningApplyResult(ResultCode code, String detail, VehicleTuning applied,
+                                    boolean changed) {
+        public TuningApplyResult {
+            code = code == null ? ResultCode.INVALID_REQUEST : code;
+            detail = detail == null ? "" : detail;
+            applied = applied == null ? VehicleTuning.STOCK : applied;
+        }
+
+        static TuningApplyResult success(VehicleTuning applied, boolean changed) {
+            return new TuningApplyResult(ResultCode.OK, "", applied, changed);
+        }
+
+        static TuningApplyResult failure(ResultCode code, String detail) {
+            return new TuningApplyResult(code, detail, VehicleTuning.STOCK, false);
+        }
+
+        public boolean ok() {
+            return code.isOk();
         }
     }
 }

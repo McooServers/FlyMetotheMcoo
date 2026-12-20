@@ -21,11 +21,14 @@ import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.control.NativeShipProcedureCore;
 import dev.flymetothemcoo.core.control.VehicleControlBuffer;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundTerrainSample;
+import dev.flymetothemcoo.core.physics.TuningResolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
+import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
 import java.util.Collection;
 import java.util.UUID;
@@ -63,6 +66,8 @@ public final class VehicleRuntime {
     private final VehicleCollisionResolver collision;
     private final VehicleGroundRuntime ground;
     private final VehicleRuntimeActuators actuators;
+    /** Effective (tuned) ground config, cached once per instance; null for AIR vehicles. */
+    private GroundPhysicsConfig effectiveGroundPhysics;
     /** Adapter-owned public snapshot; the pure core buffer must never depend on the API module. */
     dev.flymetothemcoo.api.ShipProgram shipProgram = dev.flymetothemcoo.api.ShipProgram.IDLE;
     private int telemetryTicker;
@@ -79,6 +84,7 @@ public final class VehicleRuntime {
         this.instance = instance;
         this.definition = definition;
         this.owner = instance.owner();
+        this.effectiveGroundPhysics = TuningResolver.resolveGround(definition, instance.tuning());
         this.controls = new VehicleControlBuffer(instance, definition);
         instance.applyToggleCapabilities(definition);
         if (instance.applyActuatorConfiguration(definition.actuators())) {
@@ -191,6 +197,30 @@ public final class VehicleRuntime {
     GroundStateSnapshot groundState() {
         return solver instanceof GroundPhysicsSolver groundSolver
                 ? groundSolver.groundState() : null;
+    }
+
+    /**
+     * Effective ground physics after the instance tuning has been applied.
+     *
+     * @return the cached effective config, or {@code null} for non-ground vehicles
+     */
+    public GroundPhysicsConfig effectiveGroundPhysics() {
+        return effectiveGroundPhysics;
+    }
+
+    /**
+     * Recomputes the cached effective ground physics after a tuning change or a definition reload.
+     *
+     * <p>The running solver swaps to the new coefficients in place and retunes its suspension
+     * springs without resetting the current travel, so a parked vehicle with a fresh tuning does
+     * not visibly snap. The caller is responsible for re-broadcasting the ground config payload.</p>
+     */
+    public void refreshEffectivePhysics(VehicleDefinition definition, VehicleTuning tuning) {
+        GroundPhysicsConfig effective = TuningResolver.resolveGround(definition, tuning);
+        this.effectiveGroundPhysics = effective;
+        if (effective != null && solver instanceof GroundPhysicsSolver groundSolver) {
+            groundSolver.reconfigure(effective);
+        }
     }
 
     /**

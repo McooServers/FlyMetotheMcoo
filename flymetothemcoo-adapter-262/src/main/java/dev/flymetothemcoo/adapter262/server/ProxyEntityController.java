@@ -627,16 +627,19 @@ public static void register() {
                 net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir(), LOGGER);
         MinecraftServer server = source.getServer();
         var cleanupStats = VehicleCleanup.cleanupRemovedDefinitions(server, report.removedDefIds());
+        int sanitizedTunings = VehicleService.sanitizeTuningsAfterReload(server);
         PackSyncManager.onReload(server, report.removedDefIds());
         LOGGER.info("event=admin.reload actor={} loaded={} errors={} removed={} "
-                        + "proxiesRemoved={} instancesRemoved={}",
+                        + "proxiesRemoved={} instancesRemoved={} tuningsSanitized={}",
                 source.getTextName(), report.loadedCount(), report.errors().size(),
                 report.removedDefIds().size(), cleanupStats.proxiesRemoved(),
-                cleanupStats.instancesRemoved());
+                cleanupStats.instancesRemoved(), sanitizedTunings);
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
-                "Reloaded %d vehicle definitions (errors=%d, removed=%d, proxiesRemoved=%d, instancesRemoved=%d).",
+                "Reloaded %d vehicle definitions (errors=%d, removed=%d, proxiesRemoved=%d, "
+                        + "instancesRemoved=%d, tuningsSanitized=%d).",
                 report.loadedCount(), report.errors().size(), report.removedDefIds().size(),
-                cleanupStats.proxiesRemoved(), cleanupStats.instancesRemoved())), true);
+                cleanupStats.proxiesRemoved(), cleanupStats.instancesRemoved(), sanitizedTunings)),
+                true);
         return 1;
     }
 

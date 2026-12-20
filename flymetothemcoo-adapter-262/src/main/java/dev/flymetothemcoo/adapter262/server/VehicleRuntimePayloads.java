@@ -42,13 +42,23 @@ final class VehicleRuntimePayloads {
     }
 
     static ProxyGroundConfigPayload buildGroundConfigPayload(VehicleRuntime runtime) {
-        VehicleDefinition definition = runtime.definition();
-        if (!definition.isGround() || definition.groundPhysics() == null) {
+        return buildGroundConfigPayload(runtime.proxy().getId(), runtime.definition(),
+                runtime.effectiveGroundPhysics());
+    }
+
+    /**
+     * Pure payload assembly shared with the regression tests. The caller passes the cached
+     * effective ground config, so tuned top speed/acceleration/steering values reach the client
+     * prediction path instead of the raw pack baseline.
+     */
+    static ProxyGroundConfigPayload buildGroundConfigPayload(int entityId,
+                                                             VehicleDefinition definition,
+                                                             GroundPhysicsConfig ground) {
+        if (definition == null || !definition.isGround() || ground == null) {
             return null;
         }
-        GroundPhysicsConfig ground = definition.groundPhysics();
         return new ProxyGroundConfigPayload(
-                runtime.proxy().getId(),
+                entityId,
                 ground.profile().name(),
                 ground.maxForwardSpeed(),
                 ground.maxReverseSpeed(),

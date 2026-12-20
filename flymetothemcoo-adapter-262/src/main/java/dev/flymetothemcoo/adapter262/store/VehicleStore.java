@@ -7,6 +7,7 @@ import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleInstanceStats;
 import dev.flymetothemcoo.core.VehicleInstanceToggles;
+import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -38,6 +39,7 @@ public final class VehicleStore extends SavedData {
     private static final String KEY_SCHEMA_VERSION = "schema_version";
     private static final String KEY_CRAFT = "craft";
     private static final String KEY_SUBMITTED_CRAFT = "submittedCraft";
+    private static final String KEY_TUNING = "tuning";
     static final int SCHEMA_VERSION = 3;
 
     private final Map<UUID, VehicleInstance> instances = new LinkedHashMap<>();
@@ -289,7 +291,53 @@ public final class VehicleStore extends SavedData {
         stats.putInt("summonCount", instance.stats().summonCount());
         stats.putInt("repairCount", instance.stats().repairCount());
         tag.put("stats", stats);
+        // Sparse storage: a stock, unnamed tuning writes no sub-tag at all, so every legacy save
+        // and every untuned vehicle keeps the exact historical byte size.
+        if (!instance.tuning().isStock() || !instance.tuning().presetName().isEmpty()) {
+            tag.put(KEY_TUNING, tuningToTag(instance.tuning()));
+        }
         return tag;
+    }
+
+    private static CompoundTag tuningToTag(VehicleTuning tuning) {
+        CompoundTag tag = new CompoundTag();
+        tag.putFloat("gear_ratio", tuning.gearRatio());
+        tag.putFloat("drift_balance", tuning.driftBalance());
+        tag.putFloat("brake_bias", tuning.brakeBias());
+        tag.putFloat("suspension", tuning.suspension());
+        tag.putFloat("steering_ratio", tuning.steeringRatio());
+        tag.putFloat("diff_split", tuning.diffSplit());
+        tag.putFloat("diff_accel", tuning.diffAccel());
+        tag.putFloat("diff_coast", tuning.diffCoast());
+        if (!tuning.presetName().isEmpty()) {
+            tag.putString("preset_name", tuning.presetName());
+        }
+        return tag;
+    }
+
+    /**
+     * Reads the optional tuning sub-tag. A missing tag (every legacy save) maps to stock, and a
+     * corrupt/wrong-typed tag is repaired axis by axis into the legal [-1, 1] range so a single bad
+     * value can never drop the whole vehicle instance.
+     */
+    private static VehicleTuning tuningFromTag(CompoundTag tag) {
+        if (tag == null || tag.isEmpty()) {
+            return VehicleTuning.STOCK;
+        }
+        try {
+            return VehicleTuning.sanitize(
+                    tag.getFloatOr("gear_ratio", 0f),
+                    tag.getFloatOr("drift_balance", 0f),
+                    tag.getFloatOr("brake_bias", 0f),
+                    tag.getFloatOr("suspension", 0f),
+                    tag.getFloatOr("steering_ratio", 0f),
+                    tag.getFloatOr("diff_split", 0f),
+                    tag.getFloatOr("diff_accel", 0f),
+                    tag.getFloatOr("diff_coast", 0f),
+                    tag.getStringOr("preset_name", ""));
+        } catch (RuntimeException exception) {
+            return VehicleTuning.STOCK;
+        }
     }
 
     private static VehicleInstance instanceFromTag(CompoundTag tag) {
@@ -315,6 +363,7 @@ public final class VehicleStore extends SavedData {
             }
             int actuatorFlags = tag.getIntOr("actuatorFlags", Integer.MIN_VALUE);
             boolean hasActuatorFlags = actuatorFlags != Integer.MIN_VALUE;
+            VehicleTuning tuning = tuningFromTag(tag.getCompound(KEY_TUNING).orElse(null));
             VehicleInstance instance = new VehicleInstance(
                     UUID.fromString(tag.getStringOr("id", "")),
                     tag.getStringOr("def", ""),
@@ -331,13 +380,14 @@ public final class VehicleStore extends SavedData {
                     toggles,
                     stats,
                     Math.max(0L, tag.getLongOr("lastUsedAt", 0L)),
-                    hasActuatorFlags ? actuatorFlags : 0);
+                    hasActuatorFlags ? actuatorFlags : 0,
+                    tuning);
             if (!hasActuatorFlags) {
                 return new VehicleInstance(instance.instanceId(), instance.definitionId(),
                         instance.owner(), instance.health(), instance.fuel(), instance.dimension(),
                         instance.x(), instance.y(), instance.z(), instance.yaw(), instance.pitch(),
                         instance.state(), instance.toggles(), instance.stats(),
-                        instance.lastUsedAt());
+                        instance.lastUsedAt(), tuning);
             }
             return instance;
         } catch (IllegalArgumentException exception) {

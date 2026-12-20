@@ -163,9 +163,8 @@ final class VehicleGroundRuntime {
      */
     GroundTerrainSample sampleGroundTerrain(ServerLevel level, double groundY,
                                             boolean hasControl) {
-        VehicleDefinition definition = runtime.definition();
         VehiclePhysicsSolver solver = runtime.solver();
-        GroundPhysicsConfig config = definition.groundPhysics();
+        GroundPhysicsConfig config = runtime.effectiveGroundPhysics();
         boolean inWater = runtime.proxy().isInWater();
         if (config == null) {
             return GroundTerrainSample.singlePoint(
@@ -443,7 +442,7 @@ final class VehicleGroundRuntime {
         VehicleCollisionQuery query = runtime.collision().query();
         query.setLevel(level);
         this.collisionLevel = level;
-        GroundPhysicsConfig config = definition.groundPhysics();
+        GroundPhysicsConfig config = runtime.effectiveGroundPhysics();
         moveContext.set(previousYaw, lastSafeX, lastSafeZ, lastSafeYaw, hasLastSafePose);
         GroundMoveResolver.resolve(query, query, stepSurfaceProbe,
                 previousX, previousY, previousZ, nextX, nextY, nextZ,
@@ -500,7 +499,7 @@ final class VehicleGroundRuntime {
     boolean groundVehicleSubmerged(ServerLevel level) {
         VehicleDefinition definition = runtime.definition();
         VehiclePhysicsSolver solver = runtime.solver();
-        GroundPhysicsConfig config = definition.groundPhysics();
+        GroundPhysicsConfig config = runtime.effectiveGroundPhysics();
         if (config == null || !(config.bodyLength() > 0f)) {
             return false;
         }

@@ -59,7 +59,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     /** Strictly below 20% durability the ground vehicle automatically blinks both hazards. */
     private static final float HAZARD_HEALTH_RATIO = 0.20f;
 
-    private final GroundPhysicsConfig config;
+    private GroundPhysicsConfig config;
     private final WheelMotion wheels = new WheelMotion();
     private final DriftDynamics drift = new DriftDynamics();
     private final double frontX, frontZ, rearX, rearZ;
@@ -1007,6 +1007,24 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     /** Resolved configuration (never null). */
     public GroundPhysicsConfig config() {
         return config;
+    }
+
+    /**
+     * Swaps the effective tuning configuration in place (Phase 7B).
+     *
+     * <p>The solver's motion state, fuel/health and the current suspension travel are untouched;
+     * only the numeric handling coefficients and the suspension spring frequencies are retuned, so
+     * applying a new tuning while parked never snaps the chassis. Tuning never changes
+     * {@code wheelPositions}, so the cached axle anchors stay valid.</p>
+     *
+     * @param config the new effective config; null is ignored
+     */
+    public void reconfigure(GroundPhysicsConfig config) {
+        if (config == null) {
+            return;
+        }
+        this.config = config;
+        suspension.reconfigure(config);
     }
 
     /** Current launch-control charge in {@code [0, 1]}; zero when no charge is active. */

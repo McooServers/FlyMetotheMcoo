@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.server;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.physics.GroundImpactRules;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundStepResolver;
 import dev.flymetothemcoo.core.physics.SweptBlockCollision;
@@ -64,6 +65,7 @@ final class VehicleCollisionResolver {
                  float previousYaw, double previousVy, boolean wasOnGround, double fallHeight) {
         VehicleDefinition definition = runtime.definition();
         VehiclePhysicsSolver solver = runtime.solver();
+        GroundPhysicsConfig ground = runtime.effectiveGroundPhysics();
         double nextX = solver.x();
         double nextY = solver.y();
         double nextZ = solver.z();
@@ -72,7 +74,7 @@ final class VehicleCollisionResolver {
         float height = Math.max(0.1f, hitbox.height());
         query.setLevel(level);
         runtime.ground().setCollisionLevel(level);
-        if (definition.isGround() && definition.groundPhysics() != null) {
+        if (definition.isGround() && ground != null) {
             runtime.ground().resolveGroundMove(level, previousX, previousY, previousZ,
                     previousYaw, previousVy, wasOnGround, fallHeight, nextX, nextY, nextZ,
                     width, height);
@@ -100,13 +102,12 @@ final class VehicleCollisionResolver {
                 && horizontalMove;
         if ((steppedObstacle || overlapStep)
                 && definition.isGround()
-                && definition.groundPhysics() != null
-                && definition.groundPhysics().stepHeight() > 0f
+                && ground != null
+                && ground.stepHeight() > 0f
                 && (solver.onGround() || wasOnGround)) {
             GroundStepResolver.resolve(query, runtime.ground().stepSurfaceProbe(),
                     previousX, nextY, previousZ, nextX, nextZ, width, height,
-                    definition.groundPhysics().stepHeight(),
-                    definition.groundPhysics().climbSpeed(), stepResult);
+                    ground.stepHeight(), ground.climbSpeed(), stepResult);
             if (stepResult.allowed) {
                 if (solver instanceof GroundPhysicsSolver groundSolver) {
                     // Vanilla-style authoritative snap: leaving the obstacle's side box in the
@@ -126,12 +127,12 @@ final class VehicleCollisionResolver {
         boolean blocked = collisionResult.outcome == SweptBlockCollision.OUTCOME_BLOCKED;
         double verticalSlamMps = SweptBlockCollision.verticalSlamMps(
                 wasOnGround, solver.onGround(), previousVy);
-        if (definition.isGround() && definition.groundPhysics() != null) {
+        if (definition.isGround() && ground != null) {
             // A curb, half slab or short ledge landing must never hurt (issue 5a). Real cliffs
             // keep their terminal slam, and horizontal wall impacts still use the pack's
             // collision_safe_speed.
             verticalSlamMps = GroundImpactRules.verticalSlamForDamage(true,
-                    definition.groundPhysics().stepHeight(), fallHeight, verticalSlamMps);
+                    ground.stepHeight(), fallHeight, verticalSlamMps);
         }
         double impactSpeedMps = SweptBlockCollision.impactSpeedMps(
                 blocked, collisionResult.blockedSpeedMps, verticalSlamMps);

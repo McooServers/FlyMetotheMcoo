@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.25（2026-12-20）**（Phase 7B 物理底座预置：可选 `ground.tuning_bounds` / `ground.drivetrain` 字段）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.26（2026-12-20）**（Phase 7B Slice 1：`VehicleInstance` 每实例地面调教持久化、`TuningResolver` 有效物理缓存与 `.txt`/`.jsonc`/`FMTM1:` 分享码编解码）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1506,6 +1506,7 @@ root {
 | `lastUsedAt` | long | 否 | `0` | 最后使用时间（epoch ms）；用于 ACTIVE 冲突裁决与排序 |
 | `toggles` | compound | 否 | 全 false | `afterburner`/`flightSimulator`/`lowFuelAlert`/`lowHealthAlert`，byte boolean |
 | `actuatorFlags` | int | 否 | `0` | 执行器状态位：bit0–3 四扇门、bit4 灯光、bit5 起落架；加载时按定义裁剪未知位 |
+| `tuning` | compound | 否 | 缺省（原厂） | 每实例地面性能调教；见 §7.2.2；原厂且无预设名时不写入 |
 | `stats` | compound | 否 | 全 0 | 见 §7.2.1 |
 
 - `SUMMONING`/`STORING` 是**内存中的过渡态**，不作为持久化状态落盘：进入过渡前先写目标稳定态（`STORED` 或 `ACTIVE`），避免崩溃后卡在中间态。
@@ -1525,6 +1526,27 @@ root {
 
 - 统计由服务端在物理/操作成功时累加，客户端只读；重启后保留。
 - `fuelConsumed` 与 `repairMaterialsUsed` 只统计成功扣除的数量，不统计预览。
+
+#### 7.2.2 `tuning` 每实例地面调教（FR-16 / Phase 7B）
+
+`tuning` 是**可选**子 compound：缺失、空 compound 或全部数值为 0 且无 `preset_name` 时等价于原厂 `VehicleTuning.STOCK`。旧存档（schema v3 且无 `tuning` 子标签）直接平滑读取为 STOCK，不改变 `schema_version`，也不会触发不兼容升级。只有非原厂调教或带预设名时才写入，原厂车辆存档体积零增加。
+
+| 键 | 类型 | 必需 | 默认 | 语义 |
+| :--- | :--- | :--- | :--- | :--- |
+| `gear_ratio` | float | 否 | `0` | 终传比，`[-1, 1]` 零和权衡 |
+| `drift_balance` | float | 否 | `0` | 抓地↔漂移平衡，`[-1, 1]` |
+| `brake_bias` | float | 否 | `0` | 刹车前后分配，`[-1, 1]` |
+| `suspension` | float | 否 | `0` | 悬挂软硬，`[-1, 1]` |
+| `steering_ratio` | float | 否 | `0` | 转向比例，`[-1, 1]` |
+| `diff_split` | float | 否 | `0` | AWD 前桥扭矩偏移，`[-1, 1]`；仅 `drivetrain.type=AWD` 生效 |
+| `diff_accel` | float | 否 | `0` | 加速限滑锁止偏移，`[-1, 1]`；无 `drivetrain` 时归零 |
+| `diff_coast` | float | 否 | `0` | 滑行限滑锁止偏移，`[-1, 1]`；无 `drivetrain` 时归零 |
+| `preset_name` | string | 否 | 空 | 人类可读预设名；去控制字符并限长 48 字符 |
+
+- 加载时逐轴 `finite`、`[-1, 1]` 宽容修复：单个非法/越界字段归零或钳制，不丢弃整个实例。
+- 服务端在实例创建、加载、召唤、应用调教与 `/fmtm reload` 时以 `TuningResolver(definition, tuning)` 重算 `EffectivePhysics` 并缓存；物理 tick 零重算。
+- `tuning` 只影响 `ground.tuning_bounds` 允许的 5 个零和轴与可选差速器轴；`stepHeight`、`wheelPositions`、碰撞箱、`maxHealth`、油箱容量、限高与维度等字段严格不可调。
+- `/fmtm reload` 收紧范围或移除 `drivetrain` 后，既有实例调教自动 `clampTo` 并持久化；在线实体立即刷新有效物理并补发 `ProxyGroundConfigPayload`。
 
 ### 7.3 `PlayerProfile`
 
@@ -1822,4 +1844,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.25（2026-12-20）*
+*v1.26（2026-12-20）*
