@@ -1,11 +1,17 @@
 package dev.flymetothemcoo.core.physics;
 
 import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.net.VehicleViews.DefView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.CurveSeries;
 import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.Metrics;
 import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.WheelBalanceSummary;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Pure-Java, side-effect-free telemetry simulator for the professional tuning workshop.
@@ -48,6 +54,131 @@ public final class TuningTelemetrySimulator {
         }
         return definition.isGround() ? simulateGround(definition, tuning)
                 : simulateAir(definition, tuning);
+    }
+
+    /**
+     * Client-side overload built from the synced {@link DefView} so the standalone tuning workshop
+     * renders live curves and metrics without extra server round trips.
+     */
+    public static TuningTelemetrySnapshot simulateFromView(DefView def, VehicleTuning tuning) {
+        if (def == null) {
+            return new TuningTelemetrySnapshot("", true, Metrics.EMPTY, Metrics.EMPTY,
+                    CurveSeries.empty("m/s", "m/s\u00B2"), CurveSeries.empty("s", "blocks"),
+                    CurveSeries.empty("m/s", "G"), WheelBalanceSummary.EMPTY);
+        }
+        TuningBoundsView b = def.tuningBounds() == null
+                ? TuningBoundsView.LOCKED : def.tuningBounds();
+        TuningStockView s = def.stockValues() == null
+                ? TuningStockView.EMPTY : def.stockValues();
+        GroundTuningBounds bounds = new GroundTuningBounds(
+                b.gearMin(), b.gearMax(), b.driftMin(), b.driftMax(),
+                b.brakeMin(), b.brakeMax(), b.suspensionMin(), b.suspensionMax(),
+                b.steeringMin(), b.steeringMax());
+        boolean ground = "GROUND".equals(def.type());
+        if (ground) {
+            GroundPhysicsConfig d = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+            DriveLayout layout = null;
+            if (b.hasDrivetrain()) {
+                try {
+                    DriveLayout.Type type = DriveLayout.Type.valueOf(b.drivetrainType());
+                    float front = type == DriveLayout.Type.AWD
+                            ? clamp(b.stockFrontTorqueRatio(), 0.05f, 0.95f)
+                            : (type == DriveLayout.Type.FWD ? 1f : 0f);
+                    layout = new DriveLayout(type, front, b.stockLsdAccel(), b.stockLsdCoast());
+                } catch (IllegalArgumentException ignored) {
+                    layout = null;
+                }
+            }
+            float topSpeed = s.maxForwardSpeedMps() > 0f
+                    ? clamp(s.maxForwardSpeedMps(), 1f, 80f)
+                    : (def.maxSpeed() > 0f ? clamp(def.maxSpeed(), 1f, 80f) : d.maxForwardSpeed());
+            float accel = s.accelerationMps2() > 0f
+                    ? clamp(s.accelerationMps2(), 0.5f, 40f) : d.acceleration();
+            float grip = s.gripG() > 0f ? clamp(s.gripG(), 0.05f, 1f) : d.grip();
+            float braking = s.brakingMps2() > 0f
+                    ? clamp(s.brakingMps2(), 0.5f, 60f) : d.braking();
+            float stiff = s.suspensionStiffness() > 0f
+                    ? clamp(s.suspensionStiffness(), 0.05f, 1f) : d.suspensionStiffness();
+            float turn = s.turnRateMaxDegPerSec() > 0f
+                    ? clamp(s.turnRateMaxDegPerSec(), 5f, 360f) : d.turnRateMax();
+            GroundPhysicsConfig synthetic = new GroundPhysicsConfig(
+                    d.profile(), d.stepHeight(), topSpeed, d.maxReverseSpeed(), accel, braking,
+                    d.engineBraking(), d.handbrakeDecel(), turn, d.turnRateHighSpeedFactor(),
+                    d.steeringSmoothing(), grip, d.driftGrip(), d.driftYawGain(),
+                    d.surfaceFrictionSensitivity(), d.suspensionTravel(), stiff,
+                    d.suspensionDamping(), d.bodyPitchFactor(), d.bodyRollFactor(), d.massKg(),
+                    d.rollingResistance(), d.dragCoefficient(), d.steeringDeadzone(),
+                    d.climbSpeed(), d.wheelRadius(), d.wheelbase(), d.trackWidth(),
+                    d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(), d.bodyLength(),
+                    d.launchControlEnabled(), d.launchChargeSeconds(), d.launchSpeedRatio(),
+                    d.tireType(), bounds, layout, GroundEffectiveTuning.STOCK,
+                    GroundAdvancedTuningSpec.FULL);
+            VehicleDefinition syntheticDef = new VehicleDefinition(
+                    def.id().isBlank() ? "preview:ground" : def.id(), VehicleType.GROUND,
+                    def.name(), "", "", new VehicleProperties(Map.of()), true, 100f,
+                    Math.max(0f, s.fuelConsumption()), 0, java.util.List.of(),
+                    java.util.List.of(), Math.max(1f, def.maxHealth()), 0f, 256.0, 1,
+                    "minecraft:minecart", false, "yellow", null, java.util.List.of(), null,
+                    "", "", java.util.List.of(), "", "", Map.of(),
+                    VehicleDefinition.FLIGHT_PROFILE_GROUND_BASIC, null, null, null,
+                    java.util.List.of(), Map.of(), 0f, 0f, java.util.List.of(), 5f, 3f,
+                    java.util.List.of(), null, null, null, 0f, synthetic, bounds);
+            return simulateGround(syntheticDef, tuning);
+        }
+        String profile = AirPhysicsSolver.normalizeFlightProfile(def.flightProfile());
+        Map<VehicleStat, Float> stats = new LinkedHashMap<>();
+        float speedBasis = s.maxForwardSpeedMps() > 0f ? s.maxForwardSpeedMps()
+                : Math.max(10f, def.maxSpeed());
+        if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(profile)) {
+            stats.put(VehicleStat.SPACESHIP_FORWARD_SPEED, speedBasis);
+            stats.put(VehicleStat.SPACESHIP_VERTICAL_SPEED,
+                    s.auxiliary() > 0f ? s.auxiliary() : 8f);
+            stats.put(VehicleStat.SPACESHIP_BRAKING,
+                    s.brakingMps2() > 0f ? s.brakingMps2() : 36f);
+            stats.put(VehicleStat.SPACESHIP_ACCELERATION, 42f);
+            stats.put(VehicleStat.ROLL_FACTOR,
+                    s.turnRateMaxDegPerSec() > 0f ? s.turnRateMaxDegPerSec() : 30f);
+            stats.put(VehicleStat.PITCH_SPEED, 3.5f);
+            stats.put(VehicleStat.YAW_SPEED, 3.5f);
+            stats.put(VehicleStat.ROTATION_DECAY, 0.96f);
+        } else if (VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(profile)
+                || VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT.equals(profile)
+                || VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER.equals(profile)) {
+            stats.put(VehicleStat.HELICOPTER_CLIMB_SPEED, speedBasis);
+            stats.put(VehicleStat.HELICOPTER_FORWARD_BOOST, 1.5f);
+            stats.put(VehicleStat.HELICOPTER_TILT_RESPONSE,
+                    s.auxiliary() > 0f ? s.auxiliary() : 1.0f);
+            stats.put(VehicleStat.HELICOPTER_ATTITUDE_DAMPING, 0.90f);
+            stats.put(VehicleStat.YAW_SPEED,
+                    s.turnRateMaxDegPerSec() > 0f ? s.turnRateMaxDegPerSec() : 4.0f);
+            stats.put(VehicleStat.PITCH_SPEED, 3.5f);
+            stats.put(VehicleStat.ROLL_FACTOR, 24f);
+            stats.put(VehicleStat.ROTATION_DECAY, 0.95f);
+        } else {
+            stats.put(VehicleStat.ENGINE_SPEED, Math.max(0.01f, speedBasis / 500f));
+            stats.put(VehicleStat.ACCELERATION,
+                    s.accelerationMps2() > 0f ? s.accelerationMps2() : 1.0f);
+            stats.put(VehicleStat.LIFT, 0.18f);
+            stats.put(VehicleStat.GLIDE_FACTOR, 0.06f);
+            stats.put(VehicleStat.ROLL_FACTOR,
+                    s.turnRateMaxDegPerSec() > 0f ? s.turnRateMaxDegPerSec() : 35f);
+            stats.put(VehicleStat.PITCH_SPEED,
+                    s.brakingMps2() > 0f ? s.brakingMps2() : 3.5f);
+            stats.put(VehicleStat.YAW_SPEED, 3.5f);
+            stats.put(VehicleStat.ROTATION_DECAY,
+                    s.suspensionStiffness() >= 0.80f ? s.suspensionStiffness() : 0.97f);
+            stats.put(VehicleStat.STABILIZER, 0.15f);
+        }
+        VehicleDefinition syntheticAir = new VehicleDefinition(
+                def.id().isBlank() ? "preview:air" : def.id(), VehicleType.AIR, def.name(),
+                "", "", new VehicleProperties(stats), true, 100f,
+                Math.max(0f, s.fuelConsumption()), 0, java.util.List.of(), java.util.List.of(),
+                Math.max(1f, def.maxHealth()), 0f, 256.0, 1, "minecraft:happy_ghast", true, "red",
+                null, java.util.List.of(), null, "", "", java.util.List.of(), "", "", Map.of(),
+                profile, null, null, null, java.util.List.of(), Map.of(), 0f, 0f,
+                java.util.List.of(), 5f, 3f, java.util.List.of(), null, null, null, 0f, null,
+                bounds);
+        return simulateAir(syntheticAir, tuning);
     }
 
     // ------------------------------------------------------------------ ground

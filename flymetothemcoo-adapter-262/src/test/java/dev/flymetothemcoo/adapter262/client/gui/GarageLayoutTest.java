@@ -69,25 +69,41 @@ class GarageLayoutTest {
     }
 
     @Test
-    void tuningModalUsesCompactRealValueLayoutWithoutOreScrollPane() {
-        assertEquals(320f, VehicleTuningModal.WIDTH);
-        assertEquals(224f, VehicleTuningModal.HEIGHT);
+    void tuningModalUsesStandaloneWorkshopLayoutWithoutOreScrollPane() {
+        assertEquals(680f, VehicleTuningModal.WIDTH);
+        assertEquals(380f, VehicleTuningModal.HEIGHT);
+        assertEquals(360f, VehicleTuningModal.CONTENT_HEIGHT);
+        assertTrue(VehicleTuningModal.LEFT_X + VehicleTuningModal.LEFT_WIDTH
+                        < VehicleTuningModal.DIVIDER_X,
+                "left parameter column must stay left of the vertical divider");
+        assertTrue(VehicleTuningModal.DIVIDER_X < VehicleTuningModal.RIGHT_X,
+                "telemetry panel must sit to the right of the vertical divider");
+        assertTrue(VehicleTuningModal.RIGHT_X + VehicleTuningModal.RIGHT_WIDTH
+                        <= VehicleTuningModal.WIDTH - 10f,
+                "telemetry panel must fit inside the 680px modal");
         assertTrue(VehicleTuningModal.SCROLL_TOP + VehicleTuningModal.SCROLL_HEIGHT
-                        <= VehicleTuningModal.ACTION_BUTTON_TOP,
-                "the scrolling area must end above the fixed action bar");
+                        < VehicleTuningModal.FOOTER_LINE_Y,
+                "the scrolling area must end above the footer divider");
         assertTrue(VehicleTuningModal.ACTION_BUTTON_TOP + VehicleTuningModal.ACTION_BUTTON_HEIGHT
-                        <= VehicleTuningModal.HEIGHT - 20f,
-                "all four action buttons must stay inside the 204px content area");
-        assertTrue(VehicleTuningModal.actionButtonRight(3) <= 320f - 8f,
-                "the fourth action button must stay inside the modal");
+                        <= VehicleTuningModal.CONTENT_HEIGHT,
+                "all four action buttons must stay inside the 360px content area");
+        assertTrue(VehicleTuningModal.actionButtonRight(3) <= VehicleTuningModal.WIDTH - 10f,
+                "the apply button must stay inside the modal");
         assertTrue(VehicleTuningModal.SLIDER_LEFT + VehicleTuningModal.SLIDER_WIDTH
                         <= VehicleTuningModal.VALUE_LEFT,
-                "the wider slider must not overlap the value column");
+                "the long slider must not overlap the value column");
         assertTrue(VehicleTuningModal.VALUE_LEFT + VehicleTuningModal.VALUE_WIDTH
                         <= VehicleTuningModal.CONTENT_WIDTH,
                 "the live value column must stay inside the scroll content");
         assertNoOreScrollPane(VehicleTuningModal.class);
         assertNoOreScrollPane(VehicleTuningImportModal.class);
+
+        // Floating toolbar spacing rule: maintenance wrench stays at the bottom with one 23px gap above.
+        assertEquals(80f, WarehouseTabBuilder.FLOATING_TUNING_Y);
+        assertEquals(126f, WarehouseTabBuilder.FLOATING_MAINTENANCE_Y);
+        assertEquals(46f, WarehouseTabBuilder.FLOATING_MAINTENANCE_Y
+                - WarehouseTabBuilder.FLOATING_TUNING_Y,
+                "maintenance wrench must keep one empty 23px slot above it");
 
         TuningStockView groundStock = new TuningStockView(
                 28f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);
@@ -97,6 +113,8 @@ class GarageLayoutTest {
         assertEquals("14.0 m/s\u00B2", VehicleTuningModal.axisValueText(ground, 2, 0f, false));
         assertEquals("55%", VehicleTuningModal.axisValueText(ground, 3, 0f, false));
         assertEquals("90\u00B0/s", VehicleTuningModal.axisValueText(ground, 4, 0f, false));
+        assertEquals("32.0 PSI", VehicleTuningModal.axisValueText(ground, 8, 0f, false));
+        assertEquals("-1.0\u00B0", VehicleTuningModal.axisValueText(ground, 11, 0f, false));
         assertFalse(VehicleTuningModal.axisValueText(ground, 0, 0f, false).contains("原厂"),
                 "the stock readout must be a real physical value");
 

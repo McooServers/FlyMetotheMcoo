@@ -10,6 +10,8 @@ final class GarageTexture {
     static final String ACTION_STATS = "flymetothemcoo:textures/gui/icons/action_stats.png";
     static final String ACTION_FAVORITES =
             "flymetothemcoo:textures/gui/icons/action_favorites.png";
+    static final String ACTION_TUNING =
+            "flymetothemcoo:textures/gui/icons/action_tuning.png";
     static final String ACTION_MAINTENANCE =
             "flymetothemcoo:textures/gui/icons/action_maintenance.png";
     static final String STAR_OFF = "flymetothemcoo:textures/gui/icons/action_star_off.png";

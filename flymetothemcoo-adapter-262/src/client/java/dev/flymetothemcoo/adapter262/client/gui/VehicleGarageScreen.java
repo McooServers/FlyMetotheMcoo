@@ -464,7 +464,26 @@ public final class VehicleGarageScreen extends Screen {
         maintenanceModal.open();
     }
 
-    /** Opens the native L2 tuning editor for the current selection. */
+    /** Opens the standalone professional tuning workshop from the warehouse floating toolbar. */
+    public void openTuningFromWarehouse() {
+        if (isModalCloseGuardActive()) {
+            return;
+        }
+        DefView def = selectedDef();
+        InstView instance = selectedInstance();
+        if (def == null || instance == null) {
+            return;
+        }
+        if (!def.tuningBounds().tunable() && !def.tuningBounds().hasDrivetrain()) {
+            return;
+        }
+        if (tryOpenTuningAddon(def, instance)) {
+            return;
+        }
+        openTuning(def, instance);
+    }
+
+    /** Opens the native tuning workshop modal for the current selection. */
     void openTuning(DefView def, InstView instance) {
         if (isModalCloseGuardActive() || def == null || instance == null) {
             return;

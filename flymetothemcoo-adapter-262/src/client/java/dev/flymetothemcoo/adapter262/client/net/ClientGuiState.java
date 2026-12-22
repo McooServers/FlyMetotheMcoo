@@ -106,7 +106,8 @@ public final class ClientGuiState {
                 .ApplyGroundTuningPayload(instanceId,
                 tuning.gearRatio(), tuning.driftBalance(), tuning.brakeBias(),
                 tuning.suspension(), tuning.steeringRatio(), tuning.diffSplit(),
-                tuning.diffAccel(), tuning.diffCoast(), tuning.presetName(), requestId));
+                tuning.diffAccel(), tuning.diffCoast(), tuning.presetName(), requestId,
+                tuning.advanced()));
         return true;
     }
 

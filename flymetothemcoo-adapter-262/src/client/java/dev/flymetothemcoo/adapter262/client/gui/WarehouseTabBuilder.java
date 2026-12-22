@@ -25,6 +25,13 @@ import net.minecraft.resources.Identifier;
  * 205-wide management column with instance toggles, and the summon/store action row.
  */
 final class WarehouseTabBuilder {
+    static final float FLOATING_ALL_VEHICLES_Y = 11f;
+    static final float FLOATING_STATS_Y = 34f;
+    static final float FLOATING_FAVORITES_Y = 57f;
+    static final float FLOATING_TUNING_Y = 80f;
+    /** One 23px spacer slot (y=103) always separates feature actions from maintenance below. */
+    static final float FLOATING_MAINTENANCE_Y = 126f;
+
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
     private final OreBox page;
@@ -33,6 +40,7 @@ final class WarehouseTabBuilder {
     private final List<ToggleBinding> toggleBindings = new ArrayList<>();
     private OreButton summonButton;
     private OreButton storeButton;
+    private OreIconButton tuningButton;
     private OreIconButton favoriteButton;
     private String previewModelId = "";
 
@@ -70,10 +78,15 @@ final class WarehouseTabBuilder {
         place(preview, 10f, 10f, 520f, 388f);
         page.addChild(preview);
 
-        addFloating(11f, GarageTexture.ACTION_ALL_VEHICLES, true, screen::openAllVehicles);
-        addFloating(34f, GarageTexture.ACTION_STATS, true, screen::openStats);
-        addFloating(57f, GarageTexture.ACTION_FAVORITES, true, screen::openFavorites);
-        addFloating(103f, GarageTexture.ACTION_MAINTENANCE, true, screen::openMaintenance);
+        addFloating(FLOATING_ALL_VEHICLES_Y, GarageTexture.ACTION_ALL_VEHICLES, true,
+                screen::openAllVehicles);
+        addFloating(FLOATING_STATS_Y, GarageTexture.ACTION_STATS, true, screen::openStats);
+        addFloating(FLOATING_FAVORITES_Y, GarageTexture.ACTION_FAVORITES, true,
+                screen::openFavorites);
+        tuningButton = addFloating(FLOATING_TUNING_Y, GarageTexture.ACTION_TUNING,
+                isTuningAvailable(def, instance), screen::openTuningFromWarehouse);
+        addFloating(FLOATING_MAINTENANCE_Y, GarageTexture.ACTION_MAINTENANCE, true,
+                screen::openMaintenance);
         if (def != null) {
             favoriteButton = addFloating(383f,
                     favorite ? GarageTexture.STAR_ON : GarageTexture.STAR_OFF, true,
@@ -151,6 +164,9 @@ final class WarehouseTabBuilder {
         if (storeButton != null) {
             storeButton.setEnabled(instance != null && GarageViewLogic.canStore(instance));
         }
+        if (tuningButton != null) {
+            tuningButton.setEnabled(isTuningAvailable(def, instance));
+        }
         if (favoriteButton != null && def != null) {
             favoriteButton.setTextureId(GarageViewLogic.isFavorite(screen.favorites(), def.id())
                     ? GarageTexture.STAR_ON : GarageTexture.STAR_OFF);
@@ -160,6 +176,11 @@ final class WarehouseTabBuilder {
             previewModelId = modelId.toString();
             preview.setModel(GarageGameObjectRenderer.handleFor(modelId));
         }
+    }
+
+    private static boolean isTuningAvailable(DefView def, InstView instance) {
+        return def != null && instance != null
+                && (def.tuningBounds().tunable() || def.tuningBounds().hasDrivetrain());
     }
 
     private OreIconButton addFloating(float y, String texture, boolean enabled, Runnable action) {
