@@ -53,6 +53,8 @@ final class VehicleGroundRuntime {
     private final VehicleRuntime runtime;
     private final BlockPos.MutableBlockPos terrainScanPos = new BlockPos.MutableBlockPos();
     private final GroundScan.SurfaceProbe terrainProbe = this::probeTerrainSurface;
+    private BlockState lastSupport;
+    private final BlockState[] wheelSupports = new BlockState[4];
     private final GroundScan.ColumnSurfaceProbe columnProbe = this::probeColumnTop;
     private final GroundStepResolver.Result stepResult = new GroundStepResolver.Result();
     private final GroundMoveResolver.Result groundMoveResult = new GroundMoveResolver.Result();
@@ -183,10 +185,12 @@ final class VehicleGroundRuntime {
         } else {
             groundSampleRecheck = 0;
         }
-        float friction = sampleSurfaceFriction(level);
+        BlockState center = centerSurface(level);
+        float friction = center.getBlock().getFriction();
         GroundTerrainSample sample;
         if (level.getNearestPlayer(runtime.proxy(), 96.0) == null) {
-            sample = GroundTerrainSample.singlePoint(friction, groundY, inWater);
+            sample = GroundTerrainSample.singlePoint(friction, groundY, inWater,
+                    stationary ? 0 : looseResistance(center));
         } else {
             sample = sampleFourWheelTerrain(level, config, friction, inWater, hasControl);
         }
@@ -211,32 +215,44 @@ final class VehicleGroundRuntime {
         // nose through it; +0.05 keeps 0.5 slabs (0.5 <= 0.55) and OFFROAD full blocks (1.0 <=
         // 1.05) climbable while 1.0 walls are invisible to a STREET wheel and every curb to a RACE.
         double maxRise = config.stepHeight() + 0.05;
+        float looseDrag = 0;
         float front = 0;
         float rear = 0;
-        // Per-tick tire block lookups are only meaningful while drifting, while an explicit tire
-        // preset is being driven, or while an unmanned vehicle is still coasting. A parked
-        // unmanned vehicle (DEFAULT or explicit preset) skips them; the 4 wheel-support heights
-        // are still sampled below for pose/step handling.
+        // Preserve the centre-friction path on ordinary hard roads. On loose surfaces
+        // DEFAULT uses the same per-wheel grip and resistance in both driving modes.
         double horizontalSpeed = Math.sqrt(solver.vx() * solver.vx() + solver.vz() * solver.vz());
         boolean sampleTires = runtime.controls().drift() || (config.tireType() != TireType.DEFAULT
                 && (hasControl || horizontalSpeed > 0.05));
-        float rain = runtime.controls().drift() && level.isRaining() ? level.getRainLevel(1f) : 0f;
         for (int index = 0; index < 4; index++) {
             GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
             double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
             double worldZ = solver.z() + wheel.x() * sin + wheel.z() * cos;
             wheelSampleHeights[index] = sampleColumnTop(level, worldX, worldZ, maxRise);
-            if (sampleTires) {
-                float height = wheelSampleHeights[index];
+            float height = wheelSampleHeights[index];
+            boolean supported = height > level.getMinY()
+                    && height >= solver.y() - config.suspensionTravel() - .1;
+            // Reuse the last successful height probe even on DEFAULT tyres. No extra
+            // world reads, and a parked vehicle skips material classification.
+            wheelSupports[index] = supported ? lastSupport : null;
+            if (horizontalSpeed > 1.0E-4 && wheelSupports[index] != null) {
+                looseDrag += looseResistance(wheelSupports[index]) * .25f;
+            }
+        }
+        if (sampleTires || looseDrag > 0) {
+            float rain = (looseDrag > 0 || runtime.controls().drift()) && level.isRaining()
+                    ? level.getRainLevel(1f) : 0f;
+            for (int index = 0; index < 4; index++) {
+                BlockState block = wheelSupports[index];
                 float grip = .1f;
-                if (height > level.getMinY()
-                        && height >= solver.y() - config.suspensionTravel() - .1) {
-                    var block = level.getBlockState(terrainScanPos.set(Mth.floor(worldX),
-                            Mth.floor(height - .001), Mth.floor(worldZ)));
+                if (block != null) {
                     grip = roadGrip(block, config.tireType());
-                    if (rain > 0 && level.isRainingAt(terrainScanPos.set(Mth.floor(worldX),
-                            Mth.floor(height - .001) + 1, Mth.floor(worldZ)))) {
-                        grip = AxleGrip.wetGrip(grip, rain);
+                    if (rain > 0) {
+                        var wheel = wheels.get(index);
+                        int x = Mth.floor(solver.x() + wheel.x() * cos - wheel.z() * sin);
+                        int z = Mth.floor(solver.z() + wheel.x() * sin + wheel.z() * cos);
+                        if (level.isRainingAt(terrainScanPos.set(x, Mth.floor(wheelSampleHeights[index] - .001) + 1, z))) {
+                            grip = AxleGrip.wetGrip(grip, rain);
+                        }
                     }
                 }
                 if (index < 2) {
@@ -245,14 +261,18 @@ final class VehicleGroundRuntime {
                     rear += grip * .5f;
                 }
             }
+        } else {
+            front = rear = GroundTerrainSample.defaultGrip(friction);
         }
-        if (sampleTires) {
-            return new GroundTerrainSample(friction, true, wheelSampleHeights[0],
-                    wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3],
-                    inWater, front, rear);
-        }
-        return GroundTerrainSample.fourWheel(friction, wheelSampleHeights[0],
-                wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3], inWater);
+        return new GroundTerrainSample(friction, true, wheelSampleHeights[0],
+                wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3],
+                inWater, front, rear, looseDrag);
+    }
+
+    private static float looseResistance(BlockState state) {
+        if (state.is(BlockTags.SAND)) return 1.5f;
+        if (state.is(Blocks.GRAVEL) || state.is(BlockTags.CONCRETE_POWDERS)) return 1f;
+        return 0f;
     }
 
     static float roadGrip(BlockState state, TireType tire) {
@@ -283,6 +303,7 @@ final class VehicleGroundRuntime {
     }
 
     private float sampleColumnTop(ServerLevel level, double worldX, double worldZ, double maxRise) {
+        lastSupport = null;
         VehiclePhysicsSolver solver = runtime.solver();
         int blockX = Mth.floor(worldX);
         int blockZ = Mth.floor(worldZ);
@@ -304,14 +325,12 @@ final class VehicleGroundRuntime {
                 terrainProbe, maxRise, true);
     }
 
-    private float sampleSurfaceFriction(ServerLevel level) {
+    private BlockState centerSurface(ServerLevel level) {
         VehiclePhysicsSolver solver = runtime.solver();
         int blockX = Mth.floor(solver.x());
         int blockZ = Mth.floor(solver.z());
         int blockY = Mth.floor(solver.y() - 0.05);
-        BlockState state = terrainStateAt(level, blockX, blockY, blockZ);
-        float friction = state.getBlock().getFriction();
-        return Float.isFinite(friction) ? friction : GroundTerrainSample.DEFAULT_SURFACE_FRICTION;
+        return terrainStateAt(level, blockX, blockY, blockZ);
     }
 
     /** Reusable probe: no per-tick lambda allocation for the step support lookup. */
@@ -385,6 +404,7 @@ final class VehicleGroundRuntime {
         if (shape.isEmpty()) {
             return Double.NaN;
         }
+        lastSupport = state;
         return blockY + shape.max(Direction.Axis.Y);
     }
 

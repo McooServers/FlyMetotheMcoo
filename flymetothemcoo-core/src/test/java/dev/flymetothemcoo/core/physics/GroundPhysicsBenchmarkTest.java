@@ -42,7 +42,19 @@ class GroundPhysicsBenchmarkTest {
         assertTrue(run.solvers().stream().anyMatch(solver -> solver.speedBlocksPerTick() > 0.01));
     }
 
+    @Test
+    @Tag("benchmark")
+    void hundredGroundSolversOnGravelStayUnderOneMillisecondPerTick() {
+        Run run = run(WARMUP_TICKS, SAMPLE_TICKS, true);
+        System.out.println(run.stats().format("GroundPhysicsSolver gravel x100"));
+        assertTrue(run.stats().avgMs() < 1.0);
+    }
+
     private static Run run(int warmupTicks, int sampleTicks) {
+        return run(warmupTicks, sampleTicks, false);
+    }
+
+    private static Run run(int warmupTicks, int sampleTicks, boolean gravel) {
         GroundPhysicsSolver[] solvers = new GroundPhysicsSolver[INSTANCES];
         GroundTerrainSample[] samples = new GroundTerrainSample[INSTANCES];
         GroundProfile[] profiles = {GroundProfile.STREET, GroundProfile.RACE, GroundProfile.OFFROAD};
@@ -50,8 +62,10 @@ class GroundPhysicsBenchmarkTest {
             GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(profiles[index % 3]);
             solvers[index] = new GroundPhysicsSolver(config, index * 4.0, 64.0, 0.0, 0f);
             float slope = (index % 5) * 0.05f;
-            samples[index] = GroundTerrainSample.fourWheel(0.8f, 64f + slope, 64f + slope,
-                    64f, 64f, false);
+            samples[index] = gravel
+                    ? new GroundTerrainSample(.6f, true, 64f + slope, 64f + slope, 64f, 64f,
+                            false, .72f, .72f, 1f)
+                    : GroundTerrainSample.fourWheel(.8f, 64f + slope, 64f + slope, 64f, 64f, false);
         }
         GroundStepResolver.Result stepResult = new GroundStepResolver.Result();
         SweptBlockCollision.BlockProbe freeProbe = (minX, minY, minZ, maxX, maxY, maxZ) -> true;
