@@ -31,6 +31,16 @@ public final class VehiclePoseBuffer {
      */
     public static final double DEADBAND_LOW = 0.5;
     public static final double DEADBAND_HIGH = 5.5;
+    /**
+     * Local-driver replay delay (70 ms). The vehicle is the local player's own authoritative ride,
+     * so the extra 80 ms of remote-view buffering only makes the wheel feel heavy. At the 2-tick
+     * 10 Hz stride the steady lead cycles through {@code [0.4, 2.4]}, inside the low-latency dead
+     * band below: the replay clock still advances by exactly {@code 1.0} per tick and a +-1 tick
+     * arrival jitter is either absorbed by the band or eased by the existing bounded PLL.
+     */
+    public static final double LOW_LATENCY_DELAY_TICKS = 1.4;
+    public static final double LOW_LATENCY_DEADBAND_LOW = 0.15;
+    public static final double LOW_LATENCY_DEADBAND_HIGH = 2.85;
     /** Maximum extrapolation beyond the newest snapshot when a packet is late. */
     public static final double MAX_EXTRAPOLATION_TICKS = 4.0;
     /** Instant teleport (6 blocks) resets the buffer instead of rubber-banding across the map. */
@@ -52,6 +62,12 @@ public final class VehiclePoseBuffer {
     private final float[] yaws = new float[CAPACITY];
     private final float[] pitches = new float[CAPACITY];
     private final float[] rolls = new float[CAPACITY];
+
+    /** True only for the local player's own ground vehicle; remote proxies never use this mode. */
+    private boolean lowLatency;
+    private double targetDelayTicks = TARGET_DELAY_TICKS;
+    private double deadbandLow = DEADBAND_LOW;
+    private double deadbandHigh = DEADBAND_HIGH;
 
     /** Index of the next write slot; the newest snapshot is {@code next - 1}. */
     private int next;
@@ -131,17 +147,17 @@ public final class VehiclePoseBuffer {
         double lead = latestTick - playbackTick;
         if (lead > LEAD_RESET_HIGH || lead < LEAD_RESET_LOW) {
             // Long freeze, pause/resume, or dimensional jump: re-anchor instead of crawling back.
-            playbackTick = latestTick - TARGET_DELAY_TICKS;
+            playbackTick = latestTick - targetDelayTicks;
             sample(playbackTick);
             copyCurrentToPrevious();
             snapped = true;
             return;
         }
         double step = 1.0;
-        if (lead > DEADBAND_HIGH) {
-            step += Math.min(PLL_MAX_ADJUST, (lead - TARGET_DELAY_TICKS) * PLL_GAIN);
-        } else if (lead < DEADBAND_LOW) {
-            step -= Math.min(PLL_MAX_ADJUST, (TARGET_DELAY_TICKS - lead) * PLL_GAIN);
+        if (lead > deadbandHigh) {
+            step += Math.min(PLL_MAX_ADJUST, (lead - targetDelayTicks) * PLL_GAIN);
+        } else if (lead < deadbandLow) {
+            step -= Math.min(PLL_MAX_ADJUST, (targetDelayTicks - lead) * PLL_GAIN);
         }
         previousPlaybackTick = playbackTick;
         playbackTick += step;
@@ -249,6 +265,34 @@ public final class VehiclePoseBuffer {
         return snapped;
     }
 
+    /**
+     * Switches the replay delay for the local player's own ground vehicle.
+     *
+     * <p>The default {@code false} mode keeps the historical 3.0-tick delay and
+     * {@code [0.5, 5.5]} dead band bit-for-bit, so remote proxies, aircraft and every existing
+     * regression test are untouched. {@code true} lowers the delay to 1.4 ticks with a
+     * {@code [0.15, 2.85]} band; the replay clock is never snapped, so a mode change is absorbed
+     * by the existing bounded PLL nudge over a few ticks instead of a visible pose jump.</p>
+     */
+    public void setLowLatency(boolean enabled) {
+        if (lowLatency == enabled) {
+            return;
+        }
+        lowLatency = enabled;
+        targetDelayTicks = enabled ? LOW_LATENCY_DELAY_TICKS : TARGET_DELAY_TICKS;
+        deadbandLow = enabled ? LOW_LATENCY_DEADBAND_LOW : DEADBAND_LOW;
+        deadbandHigh = enabled ? LOW_LATENCY_DEADBAND_HIGH : DEADBAND_HIGH;
+    }
+
+    public boolean isLowLatency() {
+        return lowLatency;
+    }
+
+    /** Replay delay currently in use (ticks); 3.0 unless {@link #setLowLatency(boolean)} is on. */
+    public double targetDelayTicks() {
+        return targetDelayTicks;
+    }
+
     public double posX() {
         return currX;
     }
@@ -313,7 +357,7 @@ public final class VehiclePoseBuffer {
         next = (next + 1) % CAPACITY;
         count = 1;
         initialized = true;
-        playbackTick = serverTick - TARGET_DELAY_TICKS;
+        playbackTick = serverTick - targetDelayTicks;
         // First packet is already at the dead-band centre: no start-up jump backwards.
         read(0);
         copyCurrentToPrevious();

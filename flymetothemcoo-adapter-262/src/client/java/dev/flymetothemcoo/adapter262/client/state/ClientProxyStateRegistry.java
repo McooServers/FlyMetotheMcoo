@@ -124,8 +124,8 @@ public final class ClientProxyStateRegistry {
         });
     }
 
-    /** Current client tick counter shared by freshness gates and ship-program animation. */
-    static int clientTick() {
+    /** Current client tick counter shared by freshness gates, local steering lead and animation. */
+    public static int clientTick() {
         return clientTick;
     }
 
@@ -498,6 +498,18 @@ public final class ClientProxyStateRegistry {
         public boolean groundProviderRevving;
         /** Latest forward throttle actually sent for this ground vehicle (native or provider). */
         public float localThrottle;
+        /**
+         * Latest steering request the local player sent for this proxy. Purely a visual
+         * feed-forward channel: it is never networked back and never touches authority.
+         */
+        public float localGroundSteer;
+        /** Client tick of the last {@link #localGroundSteer} write; stale after one tick. */
+        public int localGroundSteerTick = -1000;
+        /** Purely visual local rack position, sampled by the renderer for the local driver. */
+        public float visualLocalSteer;
+        public float prevVisualLocalSteer;
+        /** True while this proxy is the local player's own ground vehicle. */
+        public boolean localDriverActive;
         /** Automatic sports-car rev scheduler (launch / kickdown / drift exit / mid-range). */
         public final dev.flymetothemcoo.core.ia.GroundAutoRevLogic autoRev =
                 new dev.flymetothemcoo.core.ia.GroundAutoRevLogic();

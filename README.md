@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.69.136+26.2**
+当前版本 **26.69.137+26.2**
 
 配合 Aerobatics 1.6.1，特技直升机角落仪表显示总距、旋翼转速、负载和升降速度。正值为爬升，负值为下降。两端均需支持旋翼遥测。
 
@@ -102,7 +102,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.69.136+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.69.137+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

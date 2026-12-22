@@ -198,6 +198,7 @@ public final class VehicleInputSender {
                         VehicleKeyBindings.STEER_LEFT_KEY.isDown(),
                         VehicleKeyBindings.STEER_RIGHT_KEY.isDown(),
                         VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown());
+        recordLocalGroundSteer(state, controls.steer());
         sendGroundControls(state, controls.throttle(), controls.steer(), controls.brake(),
                 controls.handbrake(), controls.handbrake());
     }
@@ -223,6 +224,8 @@ public final class VehicleInputSender {
             return;
         }
         state.groundProviderRevving = sample.revving();
+        // A third-party provider owns the rack for this tick; the local visual lead would fight it.
+        clearLocalGroundSteer(state);
         if (sample.horn() && ClientPlayNetworking.canSend(VehicleNetworking.HornPayload.TYPE)) {
             ClientPlayNetworking.send(new VehicleNetworking.HornPayload(ROUTING.nextSequence()));
         }
@@ -236,6 +239,28 @@ public final class VehicleInputSender {
             sendGroundControls(state, sample.throttle(), sample.steer(), sample.brake(), sample.handbrake(),
                     false);
         }
+    }
+
+    /**
+     * Records the native keyboard steer request for this tick. It is a local visual feed-forward
+     * channel only: the authoritative server still receives the same control payload and decides
+     * the real rack, and a stale sample expires after one tick.
+     */
+    private static void recordLocalGroundSteer(ClientProxyState state, float steer) {
+        if (state == null) {
+            return;
+        }
+        state.localGroundSteer = Float.isFinite(steer) ? Math.max(-1f, Math.min(1f, steer)) : 0f;
+        state.localGroundSteerTick = ClientProxyStateRegistry.clientTick();
+    }
+
+    /** Third-party provider takeover: stop leading the visuals with a keyboard-era request. */
+    private static void clearLocalGroundSteer(ClientProxyState state) {
+        if (state == null) {
+            return;
+        }
+        state.localGroundSteer = 0f;
+        state.localGroundSteerTick = -1000;
     }
 
     private static void sendGroundControls(ClientProxyState state, float throttle, float steer,

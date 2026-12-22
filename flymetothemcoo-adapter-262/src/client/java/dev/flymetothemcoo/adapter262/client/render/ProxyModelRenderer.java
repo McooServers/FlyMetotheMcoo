@@ -409,10 +409,31 @@ public final class ProxyModelRenderer<T extends Entity>
         float tick = Float.isFinite(partialTick) ? Math.max(0f, Math.min(1f, partialTick)) : 0f;
         // The prepare tool binds front-wheel steering to `variable.wheel_steer * 28`, so the
         // normalized variable is the solver's ±28 degree wheel angle divided by 28.
-        BBAnimationVariables.set("wheel_steer",
-                telemetry.wheelSteerDeg(tick) / GROUND_WHEEL_STEER_DEGREES);
+        float wheelSteerNorm = telemetry.wheelSteerDeg(tick) / GROUND_WHEEL_STEER_DEGREES;
+        float steeringWheelNorm = telemetry.steeringWheelNorm(tick);
+        if (proxyState.localDriverActive
+                && ClientProxyStateRegistry.clientTick() - proxyState.localGroundSteerTick <= 1) {
+            // The local player's own rack must not wait for the 10 Hz telemetry round-trip: lead
+            // the pure visual variables with the request sampled this tick whenever it is ahead
+            // of the delayed server value. Remote proxies never enter this branch and authority
+            // (position/rotation/physics) is untouched.
+            float local = proxyState.prevVisualLocalSteer
+                    + (proxyState.visualLocalSteer - proxyState.prevVisualLocalSteer) * tick;
+            local = Math.max(-1f, Math.min(1f, local));
+            float request = Math.max(-1f, Math.min(1f, proxyState.localGroundSteer));
+            if (Math.abs(local - request) + 0.02f < Math.abs(steeringWheelNorm - request)) {
+                // Keep the server's normal-vs-full-lock gain (40/28 in wheel-steering mode).
+                float gain = Math.abs(steeringWheelNorm) > 0.05f
+                        ? Math.clamp(wheelSteerNorm / steeringWheelNorm, 1f,
+                                GROUND_WHEEL_FULL_LOCK_DEGREES / GROUND_WHEEL_STEER_DEGREES)
+                        : 1f;
+                wheelSteerNorm = local * gain;
+                steeringWheelNorm = local;
+            }
+        }
+        BBAnimationVariables.set("wheel_steer", wheelSteerNorm);
         BBAnimationVariables.set("wheel_spin", telemetry.wheelSpinDeg(tick));
-        BBAnimationVariables.set("steering_wheel", telemetry.steeringWheelNorm(tick));
+        BBAnimationVariables.set("steering_wheel", steeringWheelNorm);
         BBAnimationVariables.set("speed", Math.max(0f, telemetry.speedMps(tick)));
         BBAnimationVariables.set("forward_speed", telemetry.forwardSpeedMps(tick));
         BBAnimationVariables.set("brake", proxyState.groundBraking ? 1f : 0f);
@@ -440,6 +461,8 @@ public final class ProxyModelRenderer<T extends Entity>
 
     /** Must match {@code GroundPhysicsSolver.MAX_WHEEL_STEER_DEG} and the prepare tool's * 28. */
     private static final float GROUND_WHEEL_STEER_DEGREES = 28f;
+    /** Must match {@code WheelMotion.FULL_LOCK}: the wheel-steering mode's front axle lock. */
+    private static final float GROUND_WHEEL_FULL_LOCK_DEGREES = 40f;
 
     public static final class ProxyRenderState<T extends Entity> extends EntityRenderState {
         public T entity;

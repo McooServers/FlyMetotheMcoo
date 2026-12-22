@@ -77,6 +77,31 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
      */
     private static final float DRIVETRAIN_YAW_GAIN = 14.0f;
     private static final float DRIVETRAIN_MAX_YAW_RATE_DEG = 40.0f;
+    /**
+     * Turn-in bite: applying {@code 1-(1-x)^5} makes the first tick of a fresh steering input
+     * reach roughly 81-93% of the requested lock instead of the old cubic 63-80%, so the nose
+     * bites immediately at every profile and at any speed (including pulling away and braking
+     * into a corner). The drift rack keeps the historical cubic curve.
+     */
+    private static final int TURN_IN_BITE_POWER = 5;
+    private static final int SPORT_TURN_IN_POWER = 3;
+    /**
+     * Releasing the wheel keeps a single tick of rack inertia (50 ms of natural weight), then
+     * recentres hard. The old permanent {@code *0.70} damping dragged the rack for 6-10 ticks
+     * (300-500 ms) of mushy yaw after the key was already up.
+     */
+    private static final float RELEASE_INERTIA_RESPONSE = 0.10f;
+    private static final float RELEASE_RESPONSE_GAIN = 1.45f;
+    private static final float RELEASE_RESPONSE_MIN = 0.48f;
+    private static final float RELEASE_RESPONSE_MAX = 0.80f;
+    /**
+     * Countersteer unwind: a bounded per-tick rack step that still eats the tuned response, so
+     * "steering ratio" genuinely sharpens a left-to-right flick. The 0.62 cap keeps the second
+     * tick below the historical no-snap ceiling ({@code GroundPhysicsSolverTest#normalReversal…}).
+     */
+    private static final float UNWIND_RESPONSE_GAIN = 1.45f;
+    private static final float UNWIND_STEP_MIN = 0.50f;
+    private static final float UNWIND_STEP_MAX = 0.62f;
 
     private GroundPhysicsConfig config;
     /** Pre-computed advanced coefficients; {@link GroundEffectiveTuning#STOCK} for old packs. */
@@ -119,6 +144,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private final InterpolatedFloat pressingZ = new InterpolatedFloat(10.0f);
 
     private float smoothedSteer;
+    /** Consecutive released-wheel ticks; the first release tick keeps a natural rack inertia. */
+    private int releaseTicks;
     /** Set when the runtime collision guard clipped this tick's rotation (P6-13). */
     private boolean steeringClipped;
     private double lastForwardSpeedMps;
@@ -227,26 +254,31 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
         boolean sport = input.drift() && hasControl && onGround && !inWater && !input.inLava();
-        float response = clamp(config.steeringSmoothing() * tuning.steeringResponseScale(),
+        float baseResponse = clamp(config.steeringSmoothing() * tuning.steeringResponseScale(),
                 0.01f, 1f);
+        float response = baseResponse;
         boolean linearUnwind = false;
-        if (hasControl && onGround && !inWater && !input.inLava() && !reversing && throttle >= 0
-                && velocityX * velocityX + velocityZ * velocityZ > .04) {
+        boolean releasing = steerInput == 0f;
+        // The crisp rack curve must not vanish while braking into a corner (S pedal), pulling away
+        // from rest, or holding either pedal: only airborne/water/lava/reverse keep the old heavy
+        // rack. `sport` (drift) retains its historical entry curve.
+        if (hasControl && onGround && !inWater && !input.inLava() && !reversing) {
             if (sport) {
-                response = 1 - (1 - response) * (1 - response) * (1 - response);
+                response = turnInResponse(baseResponse, SPORT_TURN_IN_POWER);
+            } else if (releasing) {
+                response = releaseTicks == 0
+                        ? RELEASE_INERTIA_RESPONSE : releaseResponse(baseResponse);
+            } else if (steerInput * smoothedSteer < 0) {
+                // Unwind the rack at a bounded speed instead of jumping 2*response in one tick.
+                linearUnwind = true;
             } else {
-                if (steerInput == 0) {
-                    response *= .70f;
-                } else if (steerInput * smoothedSteer < 0) {
-                    // Unwind the rack at a bounded speed instead of jumping 2*response in one tick.
-                    linearUnwind = true;
-                } else {
-                    response = 1 - (1 - response) * (1 - response) * (1 - response);
-                }
+                response = turnInResponse(baseResponse, TURN_IN_BITE_POWER);
             }
         }
+        releaseTicks = releasing ? Math.min(releaseTicks + 1, 2) : 0;
         if (linearUnwind) {
-            float maxStep = clamp(config.steeringSmoothing() * 1.15f, .38f, .48f);
+            float maxStep = clamp(baseResponse * UNWIND_RESPONSE_GAIN,
+                    UNWIND_STEP_MIN, UNWIND_STEP_MAX);
             float delta = steerInput - smoothedSteer;
             smoothedSteer += Math.copySign(Math.min(Math.abs(delta), maxStep), delta);
         } else {
@@ -930,6 +962,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         launchCharge = 0f;
         turnSignalTicks = 0;
         steeringClipped = false;
+        releaseTicks = 0;
         resetDrift();
         suspension.reset();
         suspension.seedAttitude(pitch, roll);
@@ -1233,6 +1266,25 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     /** Current launch-control charge in {@code [0, 1]}; zero when no charge is active. */
     public float launchCharge() {
         return launchCharge;
+    }
+
+    /** Releases the wheel with a crisp, bounded recentre response. */
+    private static float releaseResponse(float baseResponse) {
+        return clamp(baseResponse * RELEASE_RESPONSE_GAIN,
+                RELEASE_RESPONSE_MIN, RELEASE_RESPONSE_MAX);
+    }
+
+    /**
+     * {@code 1-(1-x)^power} response curve: higher powers bite harder on the first tick while
+     * preserving the same asymptote, so the rack never overshoots the requested lock.
+     */
+    private static float turnInResponse(float response, int power) {
+        float remaining = 1f - clamp(response, 0.01f, 1f);
+        float result = 1f;
+        for (int i = 0; i < power; i++) {
+            result *= remaining;
+        }
+        return 1f - result;
     }
 
     private static float applyDeadzone(float steer, float deadzone) {

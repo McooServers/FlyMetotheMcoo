@@ -78,10 +78,12 @@ public final class GroundTuningMath {
         float bodyRollFactor = clamp(base.bodyRollFactor() * (1f - 0.45f * s), 0f, 2f);
 
         // 5. Steering ratio: highway (-1) calms high-speed steering; agile (+1) sharpens daily and
-        // high-speed response.
+        // high-speed response. The smoothing gain is deliberately larger than the top-speed gain:
+        // players perceive "steering sensitivity" as how fast the rack bites, not only as the
+        // steady-state yaw rate, so +1 must genuinely quicken the turn-in.
         float turnRateMax = clamp(base.turnRateMax() * (1f + 0.22f * t), 5f, 360f);
         float turnRateHighSpeedFactor = clamp(base.turnRateHighSpeedFactor() - 0.22f * t, 0f, 0.95f);
-        float steeringSmoothing = clamp(base.steeringSmoothing() * (1f + 0.35f * t), 0.01f, 1f);
+        float steeringSmoothing = clamp(base.steeringSmoothing() * (1f + 0.70f * t), 0.01f, 1f);
 
         return new GroundPhysicsConfig(
                 base.profile(), base.stepHeight(), maxForwardSpeed, maxReverseSpeed, acceleration,

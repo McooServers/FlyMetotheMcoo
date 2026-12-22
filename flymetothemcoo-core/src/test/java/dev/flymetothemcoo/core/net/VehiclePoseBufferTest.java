@@ -290,6 +290,153 @@ class VehiclePoseBufferTest {
         assertEquals(buffer.posX(), buffer.prevPosX(), 1.0E-9);
     }
 
+    @Test
+    void localLowLatencyModeKeepsTheDeadBandAndCutsTheReplayDelay() {
+        VehiclePoseBuffer standard = new VehiclePoseBuffer();
+        VehiclePoseBuffer local = new VehiclePoseBuffer();
+        local.setLowLatency(true);
+        assertTrue(local.isLowLatency());
+        assertEquals(VehiclePoseBuffer.LOW_LATENCY_DELAY_TICKS, local.targetDelayTicks(), EPSILON);
+
+        int serverTick = 100;
+        double serverX = 0.0;
+        float serverYaw = 0.0f;
+        push(standard, serverTick, serverX, serverYaw);
+        push(local, serverTick, serverX, serverYaw);
+
+        double previousStandard = standard.posX();
+        double previousLocal = local.posX();
+        double standardLeadSum = 0.0;
+        double localLeadSum = 0.0;
+        int measured = 0;
+        for (int tick = 1; tick <= 200; tick++) {
+            if (tick % 2 == 0) {
+                serverTick += 2;
+                serverX += BLOCKS_PER_TICK * 2.0;
+                serverYaw += DEGREES_PER_TICK * 2.0f;
+                push(standard, serverTick, serverX, serverYaw);
+                push(local, serverTick, serverX, serverYaw);
+            }
+            standard.stepClientTick();
+            local.stepClientTick();
+            double deltaStandard = standard.posX() - previousStandard;
+            double deltaLocal = local.posX() - previousLocal;
+            previousStandard = standard.posX();
+            previousLocal = local.posX();
+            if (tick <= 20) {
+                continue;
+            }
+            double standardLead = serverTick - standard.playbackTick();
+            double localLead = serverTick - local.playbackTick();
+            assertTrue(localLead >= VehiclePoseBuffer.LOW_LATENCY_DEADBAND_LOW
+                            && localLead <= VehiclePoseBuffer.LOW_LATENCY_DEADBAND_HIGH,
+                    "local lead must stay inside the low-latency dead band: " + localLead);
+            assertEquals(BLOCKS_PER_TICK, deltaLocal, EPSILON,
+                    "local per-tick motion must stay uniform at tick " + tick);
+            assertEquals(BLOCKS_PER_TICK, deltaStandard, EPSILON,
+                    "the default mode keeps its historical playback at tick " + tick);
+            standardLeadSum += standardLead;
+            localLeadSum += localLead;
+            measured++;
+        }
+        double reduction = (standardLeadSum - localLeadSum) / measured;
+        assertTrue(reduction > 1.4,
+                "local replay must be roughly 1.6 ticks closer to the server clock, got " + reduction);
+    }
+
+    @Test
+    void localLowLatencyModeStaysSmoothUnderTheObservedJitterPattern() {
+        VehiclePoseBuffer buffer = new VehiclePoseBuffer();
+        buffer.setLowLatency(true);
+        int serverTick = 100;
+        double serverX = 0.0;
+        float serverYaw = 0.0f;
+        push(buffer, serverTick, serverX, serverYaw);
+
+        int[] gaps = {2, 1, 3, 2};
+        int gapIndex = 0;
+        int nextArrival = gaps[0];
+        double previousX = buffer.posX();
+        for (int tick = 1; tick <= 300; tick++) {
+            if (tick == nextArrival) {
+                serverTick += 2;
+                serverX += BLOCKS_PER_TICK * 2.0;
+                serverYaw += DEGREES_PER_TICK * 2.0f;
+                push(buffer, serverTick, serverX, serverYaw);
+                gapIndex = (gapIndex + 1) % gaps.length;
+                nextArrival = tick + gaps[gapIndex];
+            }
+            buffer.stepClientTick();
+            double deltaX = buffer.posX() - previousX;
+            previousX = buffer.posX();
+            if (tick <= 60) {
+                continue;
+            }
+            assertTrue(deltaX > 0.0, "low-latency replay must never freeze at tick " + tick);
+            assertTrue(deltaX < BLOCKS_PER_TICK * 1.30,
+                    "the PLL must bound the replay sprint at tick " + tick + ", delta=" + deltaX);
+            assertTrue(deltaX > BLOCKS_PER_TICK * 0.70,
+                    "the replay must not crawl at tick " + tick + ", delta=" + deltaX);
+            assertFalse(buffer.wasSnapped(),
+                    "arrival jitter must be absorbed, not snapped, at tick " + tick);
+        }
+    }
+
+    @Test
+    void lowLatencySwitchIsAbsorbedByThePllInsteadOfSnapping() {
+        VehiclePoseBuffer buffer = new VehiclePoseBuffer();
+        int serverTick = 100;
+        double serverX = 0.0;
+        float serverYaw = 0.0f;
+        push(buffer, serverTick, serverX, serverYaw);
+        for (int tick = 1; tick <= 60; tick++) {
+            if (tick % 2 == 0) {
+                serverTick += 2;
+                serverX += BLOCKS_PER_TICK * 2.0;
+                serverYaw += DEGREES_PER_TICK * 2.0f;
+                push(buffer, serverTick, serverX, serverYaw);
+            }
+            buffer.stepClientTick();
+            assertFalse(buffer.wasSnapped(), "default warmup must never snap");
+        }
+
+        buffer.setLowLatency(true);
+        for (int tick = 61; tick <= 140; tick++) {
+            if (tick % 2 == 0) {
+                serverTick += 2;
+                serverX += BLOCKS_PER_TICK * 2.0;
+                serverYaw += DEGREES_PER_TICK * 2.0f;
+                push(buffer, serverTick, serverX, serverYaw);
+            }
+            double previous = buffer.playbackTick();
+            buffer.stepClientTick();
+            assertFalse(buffer.wasSnapped(), "entering low latency must not snap");
+            assertTrue(buffer.playbackTick() > previous,
+                    "the replay clock must keep advancing while it catches up");
+            if (tick > 66) {
+                double lead = serverTick - buffer.playbackTick();
+                assertTrue(lead >= VehiclePoseBuffer.LOW_LATENCY_DEADBAND_LOW
+                                && lead <= VehiclePoseBuffer.LOW_LATENCY_DEADBAND_HIGH,
+                        "PLL must settle inside the low-latency band, lead=" + lead);
+            }
+        }
+
+        buffer.setLowLatency(false);
+        assertEquals(VehiclePoseBuffer.TARGET_DELAY_TICKS, buffer.targetDelayTicks(), EPSILON);
+        for (int tick = 141; tick <= 200; tick++) {
+            if (tick % 2 == 0) {
+                serverTick += 2;
+                serverX += BLOCKS_PER_TICK * 2.0;
+                serverYaw += DEGREES_PER_TICK * 2.0f;
+                push(buffer, serverTick, serverX, serverYaw);
+            }
+            double previous = buffer.playbackTick();
+            buffer.stepClientTick();
+            assertFalse(buffer.wasSnapped(), "leaving low latency must not snap");
+            assertTrue(buffer.playbackTick() > previous, "the replay clock must keep advancing");
+        }
+    }
+
     private static void push(VehiclePoseBuffer buffer, int serverTick, double x, float yaw) {
         buffer.push(serverTick, x, 64.0, 0.0, (float) BLOCKS_PER_TICK, 0.0f, 0.0f,
                 yaw, 0.0f, 0.0f);

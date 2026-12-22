@@ -14,6 +14,9 @@ import net.minecraft.world.level.Level;
  * controller fan-out. Extracted from {@link ClientProxyStateRegistry} without changing tick order.
  */
 final class ClientProxyTickSupport {
+    /** Local-driver rack follow rate per 20 Hz tick; fast enough to lead the 10 Hz telemetry. */
+    private static final float VISUAL_LOCAL_STEER_ALPHA = 0.65f;
+
     private ClientProxyTickSupport() {
     }
 
@@ -48,6 +51,20 @@ final class ClientProxyTickSupport {
             state.missingTicks = 0;
             state.lightState.tick(client, entity);
             state.groundTelemetry.tick();
+
+            // Local driver fast lane: replay the player's own ground vehicle 80 ms closer to the
+            // server clock, and give the wheel/rack visuals one tick of local input lead. Remote
+            // proxies, spectators and aircraft keep the original 3-tick replay and pure telemetry.
+            boolean localGroundDriver = client.player != null && client.player.getVehicle() == entity
+                    && state.config != null && !state.config.airplane();
+            state.localDriverActive = localGroundDriver;
+            state.poseBuffer.setLowLatency(localGroundDriver);
+            state.prevVisualLocalSteer = state.visualLocalSteer;
+            boolean localSteerFresh = localGroundDriver
+                    && ClientProxyStateRegistry.clientTick() - state.localGroundSteerTick <= 1;
+            float visualTarget = localSteerFresh ? state.localGroundSteer : 0f;
+            state.visualLocalSteer += (visualTarget - state.visualLocalSteer)
+                    * VISUAL_LOCAL_STEER_ALPHA;
 
             if (state.config != null && !((EntityProxyAccess) entity).flyme$hasCustomDimensions()) {
                 ClientProxyPacketApplier.applyConfigToEntity(entity, state.config);

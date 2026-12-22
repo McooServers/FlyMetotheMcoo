@@ -73,7 +73,7 @@ class TuningResolverTest {
         assertEquals(base.turnRateMax() * (1f + 0.22f * 0.5f), steering.turnRateMax(), 1.0e-4f);
         assertEquals(base.turnRateHighSpeedFactor() - 0.22f * 0.5f,
                 steering.turnRateHighSpeedFactor(), 1.0e-4f);
-        assertEquals(base.steeringSmoothing() * (1f + 0.35f * 0.5f),
+        assertEquals(base.steeringSmoothing() * (1f + 0.70f * 0.5f),
                 steering.steeringSmoothing(), 1.0e-4f);
     }
 
