@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.29（2026-12-22）**（Phase 7 Step 2 地面物理 P0 扩充：胎压、多段扭矩带、外倾/束角、前后防倾杆、前后弹簧与压缩/回弹阻尼拆分、前后下压力、刹车偏置/力度与 LSD 预载；`VehicleTuning` 新增不可变 `GroundTuningAxes` 扩展槽并保持 8 轴构造器源码兼容；`TuningCodec` 默认 v2（`FMTM2:`）且兼容 v1/`FMTM1:`；`tuning` NBT 稀疏新增可选轴；`TuningTelemetrySimulator` 输出 stock/tuned 指标与 3 组 28 点曲线）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.30（2026-12-22）**（新增服务端展示策略配置 `config/flymetothemcoo/server.json`（`broadcastVehicleDestroyed` 默认 `true`，支持 `/flymetothemcoo reload` 热重载）与 `<包名>_v<version>.zip` 外部文件名规范；Phase 7 Step 2 地面物理 P0 扩充：胎压、多段扭矩带、外倾/束角、前后防倾杆、前后弹簧与压缩/回弹阻尼拆分、前后下压力、刹车偏置/力度与 LSD 预载；`VehicleTuning` 新增不可变 `GroundTuningAxes` 扩展槽并保持 8 轴构造器源码兼容；`TuningCodec` 默认 v2（`FMTM2:`）且兼容 v1/`FMTM1:`；`tuning` NBT 稀疏新增可选轴；`TuningTelemetrySimulator` 输出 stock/tuned 指标与 3 组 28 点曲线）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -57,6 +57,7 @@
 ### 2.1 部署与所有权
 
 - 唯一投放路径：服务端 `config/flymetothemcoo/packs/*.zip`。
+- 服务端展示策略配置：`config/flymetothemcoo/server.json`，首次启动自动生成，仅服主可编辑；字段与热重载契约见 §2.6。
 - **仅服主可手动投放**；平台不提供任何玩家 GUI 上传/删除/替换载具包的入口，也不接受客户端通过 payload 传输定义或资产。
 - 平台 jar **不内置任何第三方载具模型/纹理**；所有载具内容只来自服主投放的 `.zip` 包。
 - 客户端本地 `config/flymetothemcoo/cache/<serverKey>/` 只缓存当前服务器下发的资产，不是事实源，不与其他服务器复用。
@@ -64,7 +65,7 @@
 ### 2.2 严格目录布局
 
 ```text
-config/flymetothemcoo/packs/<pack>.zip
+config/flymetothemcoo/packs/<包名>_v<version>.zip
 ├─ manifest.json                 # 或 manifest.jsonc；二者必须恰好存在一个
 ├─ vehicle.jsonc                 # 或 manifest.entry 指向的 vehicle.json
 ├─ models/
@@ -80,6 +81,7 @@ config/flymetothemcoo/packs/<pack>.zip
 
 | 路径 | 必需 | 说明 |
 | :--- | :--- | :--- |
+| 压缩包外部文件名 | 是 | `<包名>_v<version>.zip`，版本号必须与 `manifest.version` 严格一致；规范见 §2.5 |
 | `manifest.json` / `manifest.jsonc` | 是（恰好一个） | 包清单；字段见 §3 |
 | `vehicle.jsonc` / `vehicle.json` | 是（由 `manifest.entry` 指定） | 载具定义；字段见 §4 |
 | `models/<model>.bbmodel` | 是 | 单模型；文件名须与 `model.file` 一致 |
@@ -113,13 +115,32 @@ config/flymetothemcoo/packs/<pack>.zip
 
 ### 2.5 加载顺序与重复 ID 判定
 
-1. 扫描 `packs/` 下外部文件名匹配 `^[\p{IsHan}a-z0-9_.-]+\.zip$` 的普通文件，按**文件名小写字典序升序**加载。新制载具包采用中文外部文件名，例如 `水滴.zip`，旧英文文件名仍可使用。包内文件命名和定义 ID 继续按各自规则校验。
+1. 扫描 `packs/` 下外部文件名匹配 `^[\p{IsHan}a-z0-9_.-]+\.zip$` 的普通文件，按**文件名小写字典序升序**加载。**新制与公开发布的载具包必须以 `<包名>_v<version>.zip` 命名**（如 `双翼机_v1.1.0.zip`、`福特野马65_v1.1.0.zip`、`水滴_v1.0.5.zip`），且文件名中的 `<version>` 必须与 `manifest.json` 的 `"version"` **严格一致**。运行时仍兼容旧式无版本号文件名（如 `水滴.zip`）以保护既有部署；但仓库 `载具包/`、公开发布附件与包构建/校验工具一律强制版本化命名。**更新同一 `pack_id` 的包时，先删除旧版本号 `.zip`，再放入新版本号 `.zip`**，避免两个归档声明同一 `definitionId` 触发重复 ID 隔离。
 2. 同一 `definitionId` 被多个包声明时：
    - 字典序最前的包获得该 ID；
    - 后续冲突包被**单包隔离**：若该包此前有有效快照则保留旧快照，否则跳过；
    - 输出结构化错误 `event=pack.reject reason=duplicate_definition_id id=<id> owner=<file> conflict=<file>`；
    - 不影响其他合法包。
 3. 符号链接 `.zip`、非普通文件、文件名不合规的归档一律拒绝并记录 `reason=unsafe_archive`。
+
+### 2.6 服务端配置文件 `server.json`
+
+首次启动时，服务端在 `config/flymetothemcoo/server.json` 自动生成格式化 JSON；文件缺失时立即补写默认值。
+
+```json
+{
+  "broadcastVehicleDestroyed": true
+}
+```
+
+| 字段 | 类型 | 默认 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `broadcastVehicleDestroyed` | boolean | `true` | 玩家驾驶的载具耐久从 `> 1%` 跌至 `≤ 1%`（含高速撞毁与地面载具入水瞬间归零 `0%`）时，向全服在线玩家（含纯原版客户端）播报一次 `<玩家名> 的载具 [<载具名>] 被摧毁了`；维修回 `> 1%` 后重置，单次边沿触发不刷屏。`false` 完全关闭播报。 |
+| `broadcast_vehicle_destroyed` | boolean | — | 兼容别名（旧拼写）；与驼峰键同时存在时**驼峰键优先**。 |
+
+- 修改该文件后执行 `/flymetothemcoo reload` 即可热重载，同时刷新载具包与 `server.json`，无需重启服务器。
+- JSON 损坏或字段类型非法时回退默认值并输出 `[server-config]` 警告，不中断服务器 tick。
+- 本文件只承载**服务端展示策略**；耐久、归属、燃料与经济仍以世界 `SavedData` 为唯一事实源，客户端不能通过任何 payload 修改该配置。
 
 ---
 
@@ -1755,7 +1776,7 @@ public interface VehiclePhysicsSolverFactory {
 - `flymetothemcoo-api` 1.3 新增 `GroundVehicleStatus`、`GroundVehicleParams`、`GroundControlContext`、`GroundInputSink` 与 `GroundControlProvider`；仅使用 JDK 标准库，保持 API 1.0–1.2 源码与二进制兼容。
 - 只读查询：`FlyMeApi.currentGroundStatus()`/`groundStatus(instanceId)` 返回本机驾驶或附近已追踪 `GROUND` 实例的轮速、轮转角、方向盘、滑移角、动态俯仰/横滚、四轮悬挂、`launchCharge`、信号/制动状态与有符号前向速度；`currentGroundParams()`/`groundParams(instanceId)` 返回 `v4/proxy_ground_config` 同步的剖面与包线。AIR、未知实例、旧服与未收到地面遥测时返回 `Optional.empty()`。
 - 地面控制：`GroundControlProvider.sample(context, sink)` 仅通过 `GroundInputSink.set(throttle, steer, brake, handbrake)` 提交归一化轴（油门正前进/负刹车倒车，转向正左/负右，平台限幅 `[-1,1]`、非有限归零）；`triggerHorn()` 与 `setRevving(boolean)` 仍受服务端 8 tick 喇叭冷却、驾驶位校验与包内 `sound.loop_profile.rev` 约束。
-- 采样与回退：客户端每 tick 在握手通过、本地驾驶受管 `GROUND` 且遥测新鲜时按注册顺序尝试 `isActive` → `sample`；返回 true 且至少一次 `sink.set(...)` 才采纳，异常/未写入/落选继续下一个 provider；全部失败无缝回退原生 `GroundControlMapper`（W/Space、S、A/D、Shift、W+Shift 弹射、Space 长按 rev、G、L、R 行为不变）。
+- 采样与回退：客户端每 tick 在握手通过、本地驾驶受管 `GROUND` 且遥测新鲜时按注册顺序尝试 `isActive` → `sample`；返回 true 且至少一次 `sink.set(...)` 才采纳，异常/未写入/落选继续下一个 provider；全部失败无缝回退原生 `GroundControlMapper`（`W` 油门、`Space` 专用脚刹、`S` 刹车/倒车、`A/D` 转向、`Left Shift` 专用漂移手刹、`W+Space`/`W+Shift` 弹射起步、`G` 喇叭、`L` 车灯、`R` 下车；包声明 `sound.loop_profile.rev` 时由 `GroundAutoRevLogic` 自动轰油门，`setRevving(true)` 仍优先）。
 - 控制权与镜头：赢家跨 tick 保持；换车、下机、断线、注销或本 tick 无赢家时对上一赢家精确调用一次 `onControlLost()`。`FlyMeApi.requestCameraOverride(...)` 可在 `sample` 期间申请临时 `CameraFollowOptions`，由 `McooFlightSimCompat` 的地面租约路径与飞行租约隔离管理，失权时先释放镜头再回调。
 - 兼容性：`ProxyGroundConfigPayload`/`ProxyGroundTelemetryPayload` 均为 `canSend` 门禁的可选通道，不改变既有 `proxy_config` 与 `proxy_telemetry` 线格式；无 Provider 注册时地面输入路径逐字节保持 P6-9 行为。
 
@@ -1767,7 +1788,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.28`（2026-12-20） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.30`（2026-12-22） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -1860,4 +1881,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.29（2026-12-22）*
+*v1.30（2026-12-22）*

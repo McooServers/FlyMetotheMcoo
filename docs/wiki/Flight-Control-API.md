@@ -1,6 +1,6 @@
 # 飞行附属开发指南 · API 1.9
 
-适用于 Fly Me to the Mcoo `26.65.133+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
+适用于 Fly Me to the Mcoo `26.70.137+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
 
 > API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文），API 1.9 新增 5 轴航空调教与 `AirTuningAddon` 外部编辑器（见下文）。
 
@@ -14,7 +14,7 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.65.133+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.70.137+26.2.jar')
 }
 ```
 
