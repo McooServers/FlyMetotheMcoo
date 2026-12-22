@@ -12,7 +12,6 @@ import dev.hiore.components.ControlSize;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreBox;
 import dev.hiore.components.OreButton;
-import dev.hiore.components.OreIconButton;
 import dev.hiore.components.OreItemSlot;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreWidget;
@@ -29,7 +28,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
-/** 320×224 maintenance modal: repair and refuel, plus the wrench shortcut to the L2 tuning editor. */
+/** 320×224 maintenance modal: repair the hull, then refuel with the pack's accepted fuels. */
 final class VehicleMaintenanceModal {
     static final float WIDTH = 320f;
     static final float HEIGHT = 224f;
@@ -75,7 +74,7 @@ final class VehicleMaintenanceModal {
         this.defId = def == null ? "" : def.id();
         this.instanceId = instance == null ? "" : instance.instanceId();
         this.content = new OreBox(context);
-        this.chrome = new MaintenanceChrome(context, this::onTuningClick);
+        this.chrome = new MaintenanceChrome(context);
         content.addChild(chrome);
         this.modal = new OreModal(context,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.title", "载具维护")),
@@ -151,23 +150,6 @@ final class VehicleMaintenanceModal {
         }
     }
 
-    /**
-     * Opens the L2 tuning stack. An external add-on that declared an override is evaluated once
-     * (never per tick) with full {@code Throwable} isolation; any failure falls back natively.
-     */
-    private void onTuningClick() {
-        if (def == null || instance == null) {
-            return;
-        }
-        if (!def.tuningBounds().tunable() && !def.tuningBounds().hasDrivetrain()) {
-            return;
-        }
-        if (screen.tryOpenTuningAddon(def, instance)) {
-            return;
-        }
-        screen.openTuning(def, instance);
-    }
-
     private void onRefuelClick() {
         boolean repeated = repeatedDuringHold;
         repeatedDuringHold = false;
@@ -235,7 +217,6 @@ final class VehicleMaintenanceModal {
         slotStacks.clear();
         if (def == null) {
             chrome.setData(null, null);
-            chrome.setTuningAvailable(false);
             repairButton.setEnabled(false);
             refuelButton.setEnabled(false);
             GaragePlacement.button(repairButton, 8f, REPAIR_BUTTON_TOP, 305f, 20f);
@@ -258,10 +239,6 @@ final class VehicleMaintenanceModal {
         }
         refuelButton.setEnabled(GarageViewLogic.canRefuel(instance, def));
         GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
-
-        boolean tuningAvailable = instance != null
-                && (def.tuningBounds().tunable() || def.tuningBounds().hasDrivetrain());
-        chrome.setTuningAvailable(tuningAvailable);
     }
 
     private void addSlot(MatView material, float x, float y) {
@@ -306,9 +283,8 @@ final class VehicleMaintenanceModal {
         private InstView instance;
         private final GarageBarWidget healthBar;
         private final GarageBarWidget fuelBar;
-        private final OreIconButton tuningIcon;
 
-        private MaintenanceChrome(ComponentContext context, Runnable onTuning) {
+        private MaintenanceChrome(ComponentContext context) {
             super(context);
             style().position(LayoutStyle.Position.ABSOLUTE)
                     .left(0f).top(0f).width(WIDTH).height(HEIGHT - 20f);
@@ -318,10 +294,6 @@ final class VehicleMaintenanceModal {
             fuelBar = new GarageBarWidget(context, 0xFFE0A020);
             place(fuelBar, 59f, 123f, 200f, 5f);
             addChild(fuelBar);
-            tuningIcon = new OreIconButton(context, GarageTexture.ACTION_MAINTENANCE, 12, onTuning);
-            tuningIcon.setHitPadding(2f);
-            tuningIcon.setHoverBackgroundVisible(false);
-            addChild(tuningIcon);
         }
 
         private void setData(DefView def, InstView instance) {
@@ -331,27 +303,6 @@ final class VehicleMaintenanceModal {
                     : GarageViewLogic.ratio(instance.health(), instance.maxHealth()));
             fuelBar.setRatio(instance == null ? 0f
                     : GarageViewLogic.ratio(instance.fuel(), instance.maxFuel()));
-            positionTuningIcon();
-        }
-
-        private void setTuningAvailable(boolean available) {
-            tuningIcon.setEnabled(available);
-            if (!available) {
-                tuningIcon.update(1f);
-            }
-        }
-
-        /**
-         * Places the 12×12 wrench right after the real rendered title width. Long names clamp to
-         * the modal's inner right edge instead of pushing the icon outside the card.
-         */
-        private void positionTuningIcon() {
-            String name = def == null
-                    ? GarageTexts.tr("flymetothemcoo.gui.stats.no_vehicle", "暂无载具")
-                    : ClientPackLangOverlay.resolve(def.nameKey(), def.name());
-            float x = 8f + titleWidth(name) + 6f;
-            float maxX = WIDTH - 8f - 12f;
-            place(tuningIcon, Math.min(x, maxX), 12f, 12f, 12f);
         }
 
         @Override
@@ -368,7 +319,6 @@ final class VehicleMaintenanceModal {
                         x + 8f, y + 8f, TEXT_PRIMARY);
                 return;
             }
-            super.renderBackground(ctx);
             title(ctx, ClientPackLangOverlay.resolve(def.nameKey(), def.name()), x + 8f, y + 8f,
                     TEXT_PRIMARY);
             float health = instance == null ? 0f : instance.health();
@@ -389,20 +339,6 @@ final class VehicleMaintenanceModal {
                     TypeRole.CAPTION, TEXT_SECONDARY);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.required_fuel",
                     "所需燃料："), x + 8f, y + 136f, TypeRole.LABEL, TEXT_SECONDARY);
-        }
-
-        @Override
-        public void renderForeground(IRenderContext ctx) {
-            if (tuningIcon.isEnabled() && tuningIcon.state() == ControlState.HOVER) {
-                String label = GarageTexts.tr("flymetothemcoo.gui.tuning.title", "高级调校");
-                float width = textWidth(label, TypeRole.CAPTION) + 8f;
-                float x = Math.min(tuningIcon.bounds().x(),
-                        bounds().x() + WIDTH - width - 4f);
-                float y = tuningIcon.bounds().bottom() + 2f;
-                rect(ctx, x, y, width, 14f, 0xF0101010);
-                text(ctx, label, x + 4f, y + 2f, TypeRole.CAPTION, TEXT_PRIMARY);
-            }
-            super.renderForeground(ctx);
         }
     }
 }

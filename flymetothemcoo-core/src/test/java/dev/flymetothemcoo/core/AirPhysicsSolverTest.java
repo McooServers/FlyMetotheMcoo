@@ -14,6 +14,7 @@ import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundScan;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
@@ -855,6 +856,40 @@ class AirPhysicsSolverTest {
         assertEquals(VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE,
                 definition("test:defaults", VehicleType.AIR, "AIRPLANE").collisionDamageScale(),
                 0.0001f);
+    }
+
+    /**
+     * BUG 1 aviation path: a parked aircraft covered by sand receives {@code groundY == feetY}
+     * from the buried-aware scan and must hold its height instead of dropping into the void.
+     */
+    @Test
+    void buriedAircraftHoldsItsFeetHeight() {
+        java.util.Map<Integer, Double> sand = java.util.Map.of(65, 66.0, 64, 65.0);
+        double support = GroundScan.findExactSupportTop(64.0, -64, 66,
+                y -> sand.getOrDefault(y, Double.NaN), 0.25, true);
+        assertEquals(64.0, support, 1.0E-9);
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                VehicleProperties.biplaneDefaults(), 1.5f, 64.0, support, 256.0,
+                AfterburnerConfig.DISABLED);
+        for (int tick = 0; tick < 200; tick++) {
+            step(solver, tick, 0f, 0f, 0f, false, support, false, 0f);
+            assertEquals(64.0, solver.y(), 1.0E-9,
+                    "a buried aircraft must stay on its support, tick=" + tick);
+        }
+        assertTrue(solver.onGround());
+    }
+
+    /** A genuine void/cliff still lets the aircraft fall; the fix must not hover it. */
+    @Test
+    void unsupportedVoidStillFalls() {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                VehicleProperties.biplaneDefaults(), 1.5f, 64.0, -64.0, 256.0,
+                AfterburnerConfig.DISABLED);
+        for (int tick = 0; tick < 100; tick++) {
+            step(solver, tick, 0f, 0f, 0f, false, -64.0, false, 0f);
+        }
+        assertTrue(solver.y() < 0.0, "the aircraft must fall through the empty column, y="
+                + solver.y());
     }
 
     private static AirPhysicsSolver airSolver(String profile, VehicleProperties properties,

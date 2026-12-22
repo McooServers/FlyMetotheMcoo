@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.28（2026-12-20）**（Phase 7C 航空载具性能调教：`physics.tuning_bounds` 可选解析、`AirTuningMath`/`EffectiveAirPhysics` 五轴气动权衡、`AirPhysicsSolver.reconfigure` 原地热切与 `ProxyFlightParamsPayload` 有效参数下发；`v4/apply_ground_tuning` 同通道服务 GROUND/AIR；Phase 7B Slice 2 的 L2 单列滚动调教 UI 与 API 1.8 外部附属协同保持）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.29（2026-12-22）**（Phase 7 Step 2 地面物理 P0 扩充：胎压、多段扭矩带、外倾/束角、前后防倾杆、前后弹簧与压缩/回弹阻尼拆分、前后下压力、刹车偏置/力度与 LSD 预载；`VehicleTuning` 新增不可变 `GroundTuningAxes` 扩展槽并保持 8 轴构造器源码兼容；`TuningCodec` 默认 v2（`FMTM2:`）且兼容 v1/`FMTM1:`；`tuning` NBT 稀疏新增可选轴；`TuningTelemetrySimulator` 输出 stock/tuned 指标与 3 组 28 点曲线）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1300,8 +1300,8 @@ reload 请求
 | S2C | `v4/proxy_flight_limits` | `ProxyFlightLimitsPayload` | 随配置 | 实体、实例、飞行包线 | 按通道能力发送，详见 §9.2 |
 | C2S | `v4/dismount` | `DismountPayload` | 事件驱动；按键触发 | `seq`（VarInt） | 服务端校验骑乘中的代理与 owner 后安全下机；无该通道的旧端走原版 Shift |
 | C2S | `v4/gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
-| C2S | `v4/apply_ground_tuning` | `ApplyGroundTuningPayload` | 事件驱动；专用令牌桶 6 burst / 2 Hz 补充 | `instanceId`、8 × 调教轴 float、`presetName`、`requestId` | GROUND 与 AIR 共用（通道名保留向后兼容）；全部轴必须有限且在 `[-1,1]`；AIR 的 3 个差速器轴自动归零；`presetName` ≤ 48、`requestId` 为正 VarInt；复用共享 30 s 去重窗口，独立于 20 Hz 驾驶输入桶；服务端复查 owner/停稳/接地/包 bounds/drivetrain 后持久化并回发 `gui_state` |
-| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`（含 `tuningBounds`：5 轴 min/max + drivetrain 原厂值 + `flightProfile`）、`instances[]`（含持久化 `VehicleTuning`）、`favoriteDefIds` | 只发玩家本人可见数据；字符串按 §6.2 上限校验；AIR 定义填充 5 轴航空 bounds（`hasDrivetrain=false`），旧定义回退为 `LOCKED`/`STOCK` |
+| C2S | `v4/apply_ground_tuning` | `ApplyGroundTuningPayload` | 事件驱动；专用令牌桶 6 burst / 2 Hz 补充 | `instanceId`、8 × 调教轴 float、`presetName`、`requestId`、可选尾随 21 × `GroundTuningAxes` 高级轴 float | GROUND 与 AIR 共用（通道名保留向后兼容）；全部轴必须有限且在 `[-1,1]`；尾随高级轴缺失时按 STOCK 解码，兼容旧客户端/旧 UI 调用点；AIR 的 3 个差速器轴与高级轴自动归零；`presetName` ≤ 48、`requestId` 为正 VarInt；复用共享 30 s 去重窗口，独立于 20 Hz 驾驶输入桶；服务端复查 owner/停稳/接地/包 bounds/drivetrain 后持久化并回发 `gui_state` |
+| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`（含 `tuningBounds`：5 轴 min/max + drivetrain 原厂值 + `flightProfile` + `stockValues`）、`instances[]`（含持久化 `VehicleTuning`：8 基础轴 + `presetName` + 21 高级轴）、`favoriteDefIds` | 只发玩家本人可见数据；字符串按 §6.2 上限校验；AIR 定义填充 5 轴航空 bounds（`hasDrivetrain=false`），旧定义回退为 `LOCKED`/`STOCK` |
 
 **位空间约定**：`ClientHelloPayload.capabilities` 使用 `CAPABILITY_*`（bit0 `HAS_HIORE`、bit1 `HAS_FLIGHT_SIM`、bit2 `HAS_GUI`、bit3 `HAS_HUD`、bit4 `CONTROL_AXES`、bit5 `BODY_AXES`、bit6 `ROTOR_AXES`、bit7 `SPACESHIP_AXES`）；`ServerHelloAckPayload.features` 使用 `FEATURE_*`（bit0 `ASSET_SYNC`、bit1 `GUI_OPS`、bit2 `AFTERBURNER`、bit3 `FLIGHT_SIM_HOOK`、bit4 `GROUND_PHYSICS`、bit5 `ACTUATORS`、bit6 `CONTROL_AXES`、bit7 `BODY_AXES`、bit8 `ROTOR_AXES`、bit9 `SPACESHIP_AXES`）。`ProxyGroundTelemetryPayload.flags` 低 13 位已分配（bit0–4：braking/reversing/handbraking/drifting/onGround；bit5–12：量化 `launchCharge`），**高 16 位空闲**，不得占用；所有未定义位接收端必须忽略。
 
@@ -1544,6 +1544,19 @@ root {
 | `diff_split` | float | 否 | `0` | AWD 前桥扭矩偏移，`[-1, 1]`；仅 `drivetrain.type=AWD` 生效 |
 | `diff_accel` | float | 否 | `0` | 加速限滑锁止偏移，`[-1, 1]`；无 `drivetrain` 时归零 |
 | `diff_coast` | float | 否 | `0` | 滑行限滑锁止偏移，`[-1, 1]`；无 `drivetrain` 时归零 |
+| `tire_pressure_front` / `tire_pressure_rear` | float | 否 | `0` | 前/后胎压偏移，`[-1, 1]`；显示 24~40 PSI，基准 32 PSI |
+| `low_end_torque_bias` | float | 否 | `0` | 低速扭矩带偏移，`[-1, 1]`；`+` 起步更猛、高速更绵 |
+| `camber_front` / `camber_rear` | float | 否 | `0` | 前/后外倾角偏移，`[-1, 1]`；显示 -5°~+1°，基准 -1° |
+| `toe_front` / `toe_rear` | float | 否 | `0` | 前/后束角偏移，`[-1, 1]`；显示 -1°~+1°，基准 0° |
+| `arb_front` / `arb_rear` | float | 否 | `0` | 前/后防倾杆硬度偏移，`[-1, 1]`；显示 1~65，基准 33 |
+| `spring_front` / `spring_rear` | float | 否 | `0` | 前/后弹簧刚度偏移，`[-1, 1]`；显示 20~120 N/mm |
+| `damping_bump_front` / `damping_bump_rear` | float | 否 | `0` | 前/后压缩阻尼偏移，`[-1, 1]` |
+| `damping_rebound_front` / `damping_rebound_rear` | float | 否 | `0` | 前/后回弹阻尼偏移，`[-1, 1]` |
+| `ride_height_offset` | float | 否 | `0` | 车高视觉/重心微调偏移，`[-1, 1]`；映射 ±0.08 格，绝不改碰撞箱/`stepHeight` |
+| `downforce_front` / `downforce_rear` | float | 否 | `0` | 前/后下压力，`[-1, 1]`；负值视为 0，仅正向增大下压力与风阻 |
+| `brake_front_bias` | float | 否 | `0` | 前轴刹车占比偏移，`[-1, 1]`；显示 40%~70%，基准 55% |
+| `brake_pressure` | float | 否 | `0` | 制动力度偏移，`[-1, 1]`；显示 65%~135%，基准 100% |
+| `lsd_preload` | float | 否 | `0` | 差速器预载，`[-1, 1]`；`0~100%`，无 `drivetrain` 时归零 |
 | `preset_name` | string | 否 | 空 | 人类可读预设名；去控制字符并限长 48 字符 |
 
 - 加载时逐轴 `finite`、`[-1, 1]` 宽容修复：单个非法/越界字段归零或钳制，不丢弃整个实例。
@@ -1758,7 +1771,7 @@ public interface VehiclePhysicsSolverFactory {
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
-| SavedData | `3` | `schema_version=3`；实例 toggles/stats/actuatorFlags、玩家收藏/提交集合 |
+| SavedData | `3` | `schema_version=3`；实例 toggles/stats/actuatorFlags、`tuning`（含稀疏高级轴）、玩家收藏/提交集合 |
 | IA 基线 | 26.2（`.research/ia-262-src/ImmersiveAircraft-26.2`） | 类映射表与真实字段一致 |
 | 许可 | 平台 GPL-3.0-only；包数据独立许可 | manifest `author`/`license` 强校验 |
 
@@ -1847,4 +1860,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.28（2026-12-20）*
+*v1.29（2026-12-22）*

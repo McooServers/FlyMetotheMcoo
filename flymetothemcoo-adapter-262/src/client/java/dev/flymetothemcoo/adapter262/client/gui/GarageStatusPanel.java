@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
@@ -7,6 +8,7 @@ import dev.flymetothemcoo.core.net.VehicleViews.InstView;
 import dev.flymetothemcoo.core.VehicleToggle;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
@@ -25,15 +27,27 @@ final class GarageStatusPanel extends GarageWidget {
     static final float Y = 6f;
     static final float WIDTH = 205f;
     static final float HEIGHT = 373f;
+    static final float TITLE_MAX_WIDTH = 202f;
+    static final float MARQUEE_SPEED_PX_PER_SEC = 18.0f;
+    static final float MARQUEE_PAUSE_SECONDS = 1.6f;
+    static final float MARQUEE_GAP_PX = 36.0f;
     private static final float TRACK_WIDTH = 202f;
     private static final float TRACK_HEIGHT = 5f;
+    private static final float TITLE_CLIP_TOP_OFFSET = 2f;
+    private static final float TITLE_CLIP_HEIGHT = 30f;
 
+    private final GarageGameObjectRenderer nativeScissors;
+    private final Rect2f titleClip = new Rect2f();
     private DefView def;
     private InstView instance;
     private List<ToggleRow> rows = List.of();
+    private String lastTitleText = "";
+    private long marqueeStartNanos = System.nanoTime();
 
     GarageStatusPanel(ComponentContext context) {
         super(context);
+        this.nativeScissors = context.gameObjectRenderer()
+                instanceof GarageGameObjectRenderer renderer ? renderer : null;
         style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(X).top(Y).width(WIDTH).height(HEIGHT);
     }
@@ -79,7 +93,7 @@ final class GarageStatusPanel extends GarageWidget {
                     "暂无可管理的载具"), x, y, TEXT_DISABLED);
             return;
         }
-        title(ctx, ClientPackLangOverlay.resolve(def.nameKey(), def.name()), x, y + 5f, TEXT_PRIMARY);
+        renderTitle(ctx, ClientPackLangOverlay.resolve(def.nameKey(), def.name()), x, y);
 
         String description = ClientPackLangOverlay.resolve(def.description());
         if (description == null || description.isBlank()) {
@@ -152,6 +166,62 @@ final class GarageStatusPanel extends GarageWidget {
             fit++;
         }
         return fit;
+    }
+
+    private void renderTitle(IRenderContext ctx, String name, float x, float y) {
+        if (name == null || name.isEmpty()) {
+            return;
+        }
+        if (!name.equals(lastTitleText)) {
+            lastTitleText = name;
+            marqueeStartNanos = System.nanoTime();
+        }
+        float width = titleWidth(name);
+        if (width <= TITLE_MAX_WIDTH) {
+            title(ctx, name, x, y + 5f, TEXT_PRIMARY);
+            return;
+        }
+        float elapsedSeconds = Math.max(0f, (System.nanoTime() - marqueeStartNanos) * 1.0E-9f);
+        float offset = marqueeOffset(width, TITLE_MAX_WIDTH, elapsedSeconds);
+        float cycle = width + MARQUEE_GAP_PX;
+        titleClip.set(x, y + TITLE_CLIP_TOP_OFFSET, TITLE_MAX_WIDTH, TITLE_CLIP_HEIGHT);
+        boolean nativeScissor = nativeScissors != null
+                && nativeScissors.pushNativeScissor(titleClip);
+        if (!nativeScissor) {
+            ctx.pushClip(titleClip);
+        }
+        try {
+            title(ctx, name, x - offset, y + 5f, TEXT_PRIMARY);
+            if (x - offset + cycle < x + TITLE_MAX_WIDTH) {
+                title(ctx, name, x - offset + cycle, y + 5f, TEXT_PRIMARY);
+            }
+        } finally {
+            if (nativeScissor) {
+                nativeScissors.popNativeScissor();
+            } else {
+                ctx.popClip();
+            }
+        }
+    }
+
+    /**
+     * Pure marquee offset for oversized vehicle titles: pauses briefly at the start so the head of
+     * the name is easy to read, then scrolls smoothly at a slow constant speed and loops cleanly.
+     */
+    static float marqueeOffset(float textWidth, float viewportWidth, float elapsedSeconds) {
+        if (!Float.isFinite(textWidth) || !Float.isFinite(viewportWidth)
+                || !Float.isFinite(elapsedSeconds) || textWidth <= viewportWidth
+                || elapsedSeconds <= 0f) {
+            return 0f;
+        }
+        float cycle = textWidth + MARQUEE_GAP_PX;
+        float moveSeconds = cycle / MARQUEE_SPEED_PX_PER_SEC;
+        float totalSeconds = MARQUEE_PAUSE_SECONDS + moveSeconds;
+        float phase = elapsedSeconds % totalSeconds;
+        if (phase <= MARQUEE_PAUSE_SECONDS) {
+            return 0f;
+        }
+        return (phase - MARQUEE_PAUSE_SECONDS) * MARQUEE_SPEED_PX_PER_SEC;
     }
 
     record ToggleRow(VehicleToggle toggle, String label, float y) {

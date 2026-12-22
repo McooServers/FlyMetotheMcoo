@@ -72,6 +72,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private static final float DRIVETRAIN_MAX_YAW_RATE_DEG = 40.0f;
 
     private GroundPhysicsConfig config;
+    /** Pre-computed advanced coefficients; {@link GroundEffectiveTuning#STOCK} for old packs. */
+    private GroundEffectiveTuning effective;
     private final WheelMotion wheels = new WheelMotion();
     private final DriftDynamics drift = new DriftDynamics();
     /** Reused every tick; no allocation on the opt-in drivetrain hot path. */
@@ -155,6 +157,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             throw new IllegalArgumentException("GROUND_INVALID: config must not be null");
         }
         this.config = config;
+        this.effective = config.derived() == null ? GroundEffectiveTuning.STOCK : config.derived();
         var positions = config.wheelPositions();
         frontX = (positions.get(0).x() + positions.get(1).x()) * .5;
         frontZ = (positions.get(0).z() + positions.get(1).z()) * .5;
@@ -205,6 +208,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         GroundTerrainSample sample = input.groundSample();
         float surfaceFriction = sample.surfaceFriction();
         boolean inWater = input.inWater() || sample.inWater();
+        GroundEffectiveTuning tuning = effective;
 
         boolean powered = isPowered();
         boolean linear = input.drift() && hasControl;
@@ -214,7 +218,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
         boolean sport = input.drift() && hasControl && onGround && !inWater && !input.inLava();
-        float response = config.steeringSmoothing();
+        float response = clamp(config.steeringSmoothing() * tuning.steeringResponseScale(),
+                0.01f, 1f);
         boolean linearUnwind = false;
         if (hasControl && onGround && !inWater && !input.inLava() && !reversing && throttle >= 0
                 && velocityX * velocityX + velocityZ * velocityZ > .04) {
@@ -257,10 +262,19 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double lateralSpeed = (velocityX * rightX + velocityZ * rightZ) * TICKS_PER_SECOND;
 
         boolean customTires = config.tireType() != TireType.DEFAULT && onGround && !inWater && !input.inLava();
-        double frontSurface = clamp(1 - (1 - sample.frontGrip()) * config.surfaceFrictionSensitivity(), .12, 1.1);
-        double rearSurface = clamp(1 - (1 - sample.rearGrip()) * config.surfaceFrictionSensitivity(), .12, 1.1);
-        double surfaceGripMultiplier = sport || customTires ? (frontSurface + rearSurface) * .5 : surfaceGripMultiplier(surfaceFriction);
-        double tractionScale = Math.max(0.35, surfaceGripMultiplier) * (inWater ? 0.6 : 1.0);
+        double frontSurface = clamp((1 - (1 - sample.frontGrip()) * config.surfaceFrictionSensitivity())
+                * tuning.frontGripScale(), .12, 1.3);
+        double rearSurface = clamp((1 - (1 - sample.rearGrip()) * config.surfaceFrictionSensitivity())
+                * tuning.rearGripScale(), .12, 1.3);
+        double advancedGripAverage = (tuning.frontGripScale() + tuning.rearGripScale()) * 0.5;
+        double surfaceGripMultiplier = clamp(
+                sport || customTires ? (frontSurface + rearSurface) * .5
+                        : surfaceGripMultiplier(surfaceFriction) * advancedGripAverage,
+                .15, 1.3);
+        double aeroSpeedFactor = tuning.downforceSpeedFactor(forwardSpeed);
+        double aeroGripScale = 1.0 + tuning.downforceTotal() * aeroSpeedFactor * 0.30;
+        double tractionScale = Math.max(0.35, surfaceGripMultiplier) * (inWater ? 0.6 : 1.0)
+                * (1.0 + tuning.downforceTotal() * aeroSpeedFactor * 0.15);
         double pressure = linear && Float.isFinite(input.brakePressure()) ? clamp(input.brakePressure(), 0, 1) : 0;
         // Estimate lock from the available adhesion. Wheel spin telemetry is cosmetic.
         boolean locked = pressure >= clamp(.55 + .43 * surfaceGripMultiplier, .65, .98);
@@ -335,7 +349,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                         forwardSpeed = cruise(forwardSpeed, throttle, config.maxForwardSpeed(), tractionScale);
                     } else {
                         forwardSpeed += config.acceleration() * throttle * Math.max(0.15, effectivePower)
-                                * SECONDS_PER_TICK * tractionScale;
+                                * SECONDS_PER_TICK * tractionScale
+                                * tuning.torqueCurveFactor(speedRatio(forwardSpeed));
                     }
                 }
             } else if (throttle < -0.05f) {
@@ -348,7 +363,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                         forwardSpeed = -cruise(-forwardSpeed, -throttle, config.maxReverseSpeed(), .65 * tractionScale);
                     } else {
                         forwardSpeed -= config.acceleration() * (-throttle) * 0.65 * Math.max(0.15, effectivePower)
-                                * SECONDS_PER_TICK * tractionScale;
+                                * SECONDS_PER_TICK * tractionScale
+                                * tuning.torqueCurveFactor(speedRatio(forwardSpeed));
                     }
                 }
             }
@@ -395,8 +411,14 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean driftCondition = handbrakePedal && onGround
                 && Math.abs(forwardSpeed) > DRIFT_MIN_SPEED_MPS
                 && Math.abs(rawSteer) > config.steeringDeadzone();
+        double brakePedalAmount = brakePedal ? 1.0 : pressure;
         double lateralGrip = (handbrakePedal ? config.driftGrip() : config.grip())
-                * surfaceGripMultiplier;
+                * surfaceGripMultiplier * aeroGripScale;
+        if (brakePedalAmount > 0.70 && Math.abs(rawSteer) > 0.05) {
+            // Over-pressure braking eats lateral capacity: the tyres are busy locking up, so a
+            // simultaneous steering input slides instead of carving.
+            lateralGrip *= tuning.brakeSlipScale();
+        }
         boolean dynamic = sport && forwardSpeed > 0 && !launchRequest;
         if (!dynamic) {
             drift.reset();
@@ -412,7 +434,17 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double directionSign = forwardSpeed < -REVERSE_STOP_EPSILON_MPS ? -1.0 : 1.0;
         double yawRateDeg = -smoothedSteer * config.turnRateMax() * lowSpeedFactor
                 * highSpeedFactor * (drifting ? config.driftYawGain() : 1.0) * directionSign;
-        yawRateDeg += drivetrainYawRateDeg;
+        // Advanced handling extras: rear-biased braking rotates the nose into the corner, and a
+        // front-biased aero package sharpens high-speed turn-in. Both are exactly zero at stock.
+        double handlingYawRateDeg = 0.0;
+        if (brakePedalAmount > 0.01 && Math.abs(forwardSpeed) > 2.0
+                && Math.abs(smoothedSteer) > 0.02) {
+            handlingYawRateDeg -= tuning.brakeYawGain() * brakePedalAmount * speedRatio
+                    * smoothedSteer;
+        }
+        handlingYawRateDeg -= tuning.aeroYawGain() * speedRatio * speedRatio
+                * smoothedSteer * 0.5;
+        yawRateDeg += drivetrainYawRateDeg + handlingYawRateDeg;
         boolean wheelMode = sport || input.wheelSteering() && hasControl && onGround && !inWater && !input.inLava();
         boolean rolling = wheelMode && !drifting && !dynamic;
         wheelSteerDeg = smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
@@ -420,7 +452,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, forwardDrive ? throttle : 0,
                     handbrakePedal, frontSurface, rearSurface, highSpeedFactor,
                     Math.max(footDecel, -throttle * config.braking() * tractionScale), handDecel);
-            yawRateDeg = drift.rate + drivetrainYawRateDeg;
+            yawRateDeg = drift.rate + drivetrainYawRateDeg + handlingYawRateDeg;
             wheels.advance(yaw, drift.forward / TICKS_PER_SECOND, rearX, rearZ, yawRateDeg);
             yaw = wrapDegrees((float)(yaw + yawRateDeg / 20));
             double end = Math.toRadians(yaw);
@@ -444,7 +476,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             yaw = wheels.yaw;
             // The wheel solver owns the Ackermann pose; append the small differential yaw only
             // after its own integration so the LSD can bias the nose without breaking geometry.
-            yaw = wrapDegrees((float) (yaw + drivetrainYawRateDeg * SECONDS_PER_TICK));
+            yaw = wrapDegrees((float) (yaw
+                    + (drivetrainYawRateDeg + handlingYawRateDeg) * SECONDS_PER_TICK));
             lateralSpeed = 0;
         } else {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
@@ -499,11 +532,17 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private double cruise(double speed, double pedal, double maximum, double traction) {
         double target = maximum * pedal * (1.5 - .5 * pedal);
         if (speed <= target) {
-            return Math.min(target, speed + config.acceleration() * pedal * traction * SECONDS_PER_TICK);
+            return Math.min(target, speed + config.acceleration() * pedal * traction
+                    * SECONDS_PER_TICK * effective.torqueCurveFactor(speedRatio(speed)));
         }
         double resistance = config.engineBraking() + config.rollingResistance() * 9.81
                 + config.dragCoefficient() * speed * speed * .0022;
         return Math.max(target, speed - Math.max(.1, resistance) * SECONDS_PER_TICK);
+    }
+
+    /** Absolute forward speed normalized to the configured top speed. */
+    private double speedRatio(double speed) {
+        return clamp(Math.abs(speed) / Math.max(1.0E-3, config.maxForwardSpeed()), 0.0, 1.0);
     }
 
     private void updateEngine(boolean hasControl, boolean powered, float throttle, boolean linear) {
@@ -564,7 +603,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             demand = 0f;
         }
         driveForces.resolve(config.drivetrain(), config, sample, (float) y, (float) forwardSpeed,
-                0f, demand, (float) Math.max(0.0, footDecel), handbrakePedal, 0f);
+                0f, demand, (float) Math.max(0.0, footDecel), handbrakePedal,
+                effective.downforceFront(), effective.downforceRear(), effective.lsdPreload());
         if (!driveForces.valid()) {
             return forwardSpeed;
         }
@@ -600,7 +640,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         float bodyRollTarget = clamp((float) (lateralAcceleration
                 * config.bodyRollFactor() * 0.35), -MAX_BODY_ROLL_DEG, MAX_BODY_ROLL_DEG);
         // Softer profiles let the load transfer settle over more ticks; RACE stays tight.
-        float bodyAlpha = 0.12f + 0.18f * config.suspensionStiffness();
+        float bodyAlpha = 0.12f + 0.18f * config.suspensionStiffness()
+                * effective.springAverageScale();
         bodyPitchDynDeg += (bodyPitchTarget - bodyPitchDynDeg) * bodyAlpha;
         bodyRollDynDeg += (bodyRollTarget - bodyRollDynDeg) * bodyAlpha;
     }
@@ -1102,6 +1143,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             return;
         }
         this.config = config;
+        this.effective = config.derived() == null ? GroundEffectiveTuning.STOCK : config.derived();
         suspension.reconfigure(config);
     }
 

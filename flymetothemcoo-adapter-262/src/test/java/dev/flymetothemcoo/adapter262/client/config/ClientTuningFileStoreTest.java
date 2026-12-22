@@ -45,7 +45,7 @@ class ClientTuningFileStoreTest {
         assertTrue(Files.isRegularFile(dir.resolve(first)));
         assertTrue(Files.isRegularFile(dir.resolve(second)));
         String exported = Files.readString(dir.resolve(first), StandardCharsets.UTF_8);
-        assertTrue(exported.contains("tuning.gear_ratio=0.2"));
+        assertTrue(exported.contains("gearing.final_drive_offset=0.2"));
         assertTrue(exported.contains("vehicle_id=fmtm:mustang65"));
     }
 

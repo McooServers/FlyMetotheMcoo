@@ -10,6 +10,7 @@ import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleInstanceStats;
 import dev.flymetothemcoo.core.VehicleInstanceToggles;
+import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
@@ -91,6 +92,57 @@ class VehicleStoreTuningTest {
         assertEquals(0.6f, tuning.getFloatOr("diff_split", 0f), 0f);
         assertEquals(0.7f, tuning.getFloatOr("diff_accel", 0f), 0f);
         assertEquals(0.8f, tuning.getFloatOr("diff_coast", 0f), 0f);
+    }
+
+    @Test
+    void advancedTuningAxesRoundTripAndUseSparseOptionalKeys() {
+        GroundTuningAxes advanced = GroundTuningAxes.STOCK
+                .withAxis(0, 0.2f).withAxis(8, -0.3f).withAxis(15, 0.05f)
+                .withAxis(16, 0.6f).withAxis(20, 0.55f);
+        VehicleTuning tuning = new VehicleTuning(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, "Workshop",
+                advanced);
+        VehicleInstance instance = new VehicleInstance(UUID.randomUUID(), "example:mustang",
+                UUID.randomUUID(), 100f, 50f, "minecraft:overworld", 1.0, 64.0, -2.0, 0f, 0f,
+                InstanceState.STORED, new VehicleInstanceToggles(), new VehicleInstanceStats(),
+                0L, 0, tuning);
+        VehicleStore store = new VehicleStore();
+        store.put(instance);
+
+        Tag saved = VehicleStore.CODEC.encodeStart(NbtOps.INSTANCE, store).getOrThrow();
+        CompoundTag root = (CompoundTag) saved;
+        CompoundTag tuningTag = root.getListOrEmpty("instances").getCompoundOrEmpty(0)
+                .getCompoundOrEmpty("tuning");
+        assertEquals(0.2f, tuningTag.getFloatOr("tire_pressure_front", 0f), 0f);
+        assertEquals(-0.3f, tuningTag.getFloatOr("arb_rear", 0f), 0f);
+        assertEquals(0.6f, tuningTag.getFloatOr("downforce_front", 0f), 0f);
+        assertEquals(0.55f, tuningTag.getFloatOr("lsd_preload", 0f), 0f);
+        assertNull(tuningTag.get("camber_front"),
+                "untouched advanced axes must stay sparse");
+
+        VehicleStore loaded = VehicleStore.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow();
+        assertEquals(tuning, loaded.instance(instance.instanceId()).orElseThrow().tuning());
+    }
+
+    @Test
+    void legacyTuningTagWithoutAdvancedKeysReadsThemAsStock() {
+        UUID owner = UUID.randomUUID();
+        UUID instanceId = UUID.randomUUID();
+        CompoundTag root = new CompoundTag();
+        root.putInt("schema_version", 3);
+        ListTag instances = new ListTag();
+        CompoundTag legacy = legacyInstance(instanceId, owner, "example:legacy");
+        CompoundTag tuning = new CompoundTag();
+        tuning.putFloat("gear_ratio", 0.25f);
+        legacy.put("tuning", tuning);
+        instances.add(instances.size(), legacy);
+        root.put("instances", instances);
+        root.put("profiles", new ListTag());
+
+        VehicleStore loaded = new VehicleStore(root);
+        VehicleTuning restored = loaded.instance(instanceId).orElseThrow().tuning();
+        assertEquals(0.25f, restored.gearRatio(), 0f);
+        assertTrue(restored.advanced().isStock(),
+                "old saves must smoothly read missing advanced keys as 0");
     }
 
     @Test

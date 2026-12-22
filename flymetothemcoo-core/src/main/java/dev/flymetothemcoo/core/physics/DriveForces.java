@@ -52,6 +52,21 @@ public final class DriveForces {
     public void resolve(DriveLayout setup, GroundPhysicsConfig config, GroundTerrainSample terrain,
                         float feetY, float speed, float yawRateRadians, float demand, float brake,
                         boolean handbrake, float downforce) {
+        resolve(setup, config, terrain, feetY, speed, yawRateRadians, demand, brake, handbrake,
+                downforce, 0f, 0f);
+    }
+
+    /**
+     * Advanced variant carrying independent front/rear downforce and a clutch preload.
+     *
+     * <p>The preload is a low-load baseline lock that exists even when the driver is neither on
+     * power nor coasting. Front/rear downforce shifts the axle load split but never increases the
+     * total normal load coefficient beyond the configured friction envelope.</p>
+     */
+    public void resolve(DriveLayout setup, GroundPhysicsConfig config, GroundTerrainSample terrain,
+                        float feetY, float speed, float yawRateRadians, float demand, float brake,
+                        boolean handbrake, float downforceFront, float downforceRear,
+                        float preload) {
         if (setup == null || config == null || terrain == null) {
             throw new IllegalArgumentException("GROUND_INVALID: drivetrain inputs must not be null");
         }
@@ -60,16 +75,21 @@ public final class DriveForces {
         float safeYawRate = finiteOrZero(yawRateRadians);
         float safeDemand = finiteOrZero(demand);
         float safeBrake = Math.max(0f, finiteOrZero(brake));
-        float safeDownforce = Math.max(0f, finiteOrZero(downforce));
+        float safeDownforceFront = Math.max(0f, finiteOrZero(downforceFront));
+        float safeDownforceRear = Math.max(0f, finiteOrZero(downforceRear));
+        float safePreload = (float) clamp(finiteOrZero(preload), 0f, 1f);
+        float speedFactor = (float) Math.min(2.5, safeSpeed * safeSpeed / 900.0);
 
-        lock = Math.abs(safeDemand) > 0.01f ? setup.lsdAccel() : setup.lsdCoast();
+        float baseLock = Math.abs(safeDemand) > 0.01f ? setup.lsdAccel() : setup.lsdCoast();
+        lock = Math.max(baseLock, safePreload);
 
         double loadFront = clamp(0.5
-                - 0.18 * (safeDemand - Math.signum(safeSpeed) * safeBrake) / GRAVITY, 0.3, 0.7);
+                - 0.18 * (safeDemand - Math.signum(safeSpeed) * safeBrake) / GRAVITY
+                + 0.10 * (safeDownforceFront - safeDownforceRear) * speedFactor, 0.3, 0.7);
         double loadOutside = clamp(
                 0.5 + 0.25 * safeSpeed * safeYawRate / GRAVITY, 0.08, 0.92);
         double mu = config.grip() * 1.18
-                + safeDownforce * Math.min(2.5, safeSpeed * safeSpeed / 900.0);
+                + (safeDownforceFront + safeDownforceRear) * speedFactor;
 
         double weightSum = 0.0;
         for (int wheel = 0; wheel < WHEEL_COUNT; wheel++) {

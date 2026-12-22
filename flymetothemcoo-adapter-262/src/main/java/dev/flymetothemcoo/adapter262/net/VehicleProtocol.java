@@ -14,6 +14,7 @@ import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -526,13 +527,30 @@ public final class VehicleProtocol {
         buffer.writeFloat(value.diffAccel());
         buffer.writeFloat(value.diffCoast());
         buffer.writeUtf(value.presetName(), VehicleTuning.MAX_PRESET_NAME_CHARS);
+        GroundTuningAxes advanced = value.advanced() == null
+                ? GroundTuningAxes.STOCK : value.advanced();
+        for (int axis = 0; axis < GroundTuningAxes.AXIS_COUNT; axis++) {
+            buffer.writeFloat(advanced.axis(axis));
+        }
     }
 
     private static VehicleTuning readTuning(RegistryFriendlyByteBuf buffer) {
-        return VehicleTuning.sanitize(
-                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
-                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
-                ProtocolStrings.readBounded(buffer, VehicleTuning.MAX_PRESET_NAME_CHARS));
+        float gearRatio = buffer.readFloat();
+        float driftBalance = buffer.readFloat();
+        float brakeBias = buffer.readFloat();
+        float suspension = buffer.readFloat();
+        float steeringRatio = buffer.readFloat();
+        float diffSplit = buffer.readFloat();
+        float diffAccel = buffer.readFloat();
+        float diffCoast = buffer.readFloat();
+        String name = ProtocolStrings.readBounded(buffer, VehicleTuning.MAX_PRESET_NAME_CHARS);
+        float[] advanced = new float[GroundTuningAxes.AXIS_COUNT];
+        for (int axis = 0; axis < GroundTuningAxes.AXIS_COUNT; axis++) {
+            advanced[axis] = buffer.readFloat();
+        }
+        return VehicleTuning.sanitize(gearRatio, driftBalance, brakeBias, suspension,
+                steeringRatio, diffSplit, diffAccel, diffCoast, name,
+                GroundTuningAxes.fromArray(advanced, 0));
     }
 
     /**

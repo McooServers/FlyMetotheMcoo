@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class GroundPhysicsSolverTest {
@@ -735,6 +736,43 @@ class GroundPhysicsSolverTest {
                         < free.groundState().steeringWheelNorm() - 0.2f,
                 "clipped=" + clipped.groundState().steeringWheelNorm()
                         + " free=" + free.groundState().steeringWheelNorm());
+    }
+
+    /**
+     * BUG 1 regression: three layers of fallen sand cover the feet. The pre-fix scan returned
+     * {@code -64} (void) and gravity pulled the car through the terrain; the buried-aware scan
+     * must hold the exact feet height indefinitely.
+     */
+    @Test
+    void buriedVehicleHoldsItsFeetAndNeverFallsThroughTheWorld() {
+        Map<Integer, Double> sand = Map.of(66, 67.0, 65, 66.0, 64, 65.0);
+        double support = GroundScan.findExactSupportTop(GROUND_Y, -64, 67,
+                y -> sand.getOrDefault(y, Double.NaN), 0.25, true);
+        assertEquals(GROUND_Y, support, 1.0E-9);
+        GroundTerrainSample buried = GroundTerrainSample.fourWheel(0.6f,
+                (float) support, (float) support, (float) support, (float) support, false);
+
+        GroundPhysicsSolver car = solver(GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), 0f);
+        for (int tick = 0; tick < 200; tick++) {
+            car.step(input(0f, 0f, false, false, buried));
+            assertEquals(GROUND_Y, car.y(), 1.0E-9,
+                    "a buried car must not sink through the block, tick=" + tick);
+        }
+        assertEquals(0.0, car.vy(), 1.0E-9);
+        assertTrue(car.onGround());
+    }
+
+    /** A genuine cliff still uses real gravity; the BUG 1 fix must not freeze airborne cars. */
+    @Test
+    void realCliffStillFallsNaturally() {
+        GroundTerrainSample voidColumn = GroundTerrainSample.fourWheel(0.6f,
+                -64f, -64f, -64f, -64f, false);
+        GroundPhysicsSolver car = solver(GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), 0f);
+        for (int tick = 0; tick < 80; tick++) {
+            car.step(input(0f, 0f, false, false, voidColumn));
+        }
+        assertFalse(car.onGround(), "an unsupported column must remain airborne");
+        assertTrue(car.y() < GROUND_Y - 1.0, "a real cliff must keep falling, y=" + car.y());
     }
 
     private static GroundPhysicsConfig withoutLaunch(GroundPhysicsConfig d) {

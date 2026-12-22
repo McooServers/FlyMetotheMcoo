@@ -13,6 +13,8 @@ import dev.flymetothemcoo.core.ia.LoopSoundProfile;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.physics.GroundTuningAxes;
+import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.render.PropellerBlurConfig;
 import dev.flymetothemcoo.core.render.RenderConfig;
 import java.util.ArrayList;
@@ -206,8 +208,19 @@ public final class VehicleNetworking {
     public record ApplyGroundTuningPayload(String instanceId, float gearRatio, float driftBalance,
                                            float brakeBias, float suspension, float steeringRatio,
                                            float diffSplit, float diffAccel, float diffCoast,
-                                           String presetName, int requestId)
+                                           String presetName, int requestId,
+                                           GroundTuningAxes advanced)
             implements CustomPacketPayload {
+
+        /** Legacy constructor: advanced axes default to stock, so old UI code compiles unchanged. */
+        public ApplyGroundTuningPayload(String instanceId, float gearRatio, float driftBalance,
+                                        float brakeBias, float suspension, float steeringRatio,
+                                        float diffSplit, float diffAccel, float diffCoast,
+                                        String presetName, int requestId) {
+            this(instanceId, gearRatio, driftBalance, brakeBias, suspension, steeringRatio,
+                    diffSplit, diffAccel, diffCoast, presetName, requestId,
+                    GroundTuningAxes.STOCK);
+        }
         public static final Type<ApplyGroundTuningPayload> TYPE =
                 new Type<>(VehicleProtocol.v4("apply_ground_tuning"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ApplyGroundTuningPayload> CODEC =
@@ -224,30 +237,57 @@ public final class VehicleNetworking {
                             buffer.writeFloat(payload.diffAccel());
                             buffer.writeFloat(payload.diffCoast());
                             buffer.writeUtf(nullToEmpty(payload.presetName()),
-                                    dev.flymetothemcoo.core.physics.VehicleTuning.MAX_PRESET_NAME_CHARS);
+                                    VehicleTuning.MAX_PRESET_NAME_CHARS);
                             buffer.writeVarInt(payload.requestId());
+                            GroundTuningAxes advanced = payload.advanced() == null
+                                    ? GroundTuningAxes.STOCK : payload.advanced();
+                            for (int axis = 0; axis < GroundTuningAxes.AXIS_COUNT; axis++) {
+                                buffer.writeFloat(advanced.axis(axis));
+                            }
                         },
-                        buffer -> new ApplyGroundTuningPayload(
-                                dev.flymetothemcoo.adapter262.net.ProtocolStrings.readBounded(buffer,
-                                        VehicleProtocol.MAX_INSTANCE_ID_CHARS),
-                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
-                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
-                                buffer.readFloat(), buffer.readFloat(),
-                                dev.flymetothemcoo.adapter262.net.ProtocolStrings.readBounded(buffer,
-                                        dev.flymetothemcoo.core.physics.VehicleTuning
-                                                .MAX_PRESET_NAME_CHARS),
-                                buffer.readVarInt()));
+                        buffer -> {
+                            String instanceId = dev.flymetothemcoo.adapter262.net.ProtocolStrings
+                                    .readBounded(buffer, VehicleProtocol.MAX_INSTANCE_ID_CHARS);
+                            float gearRatio = buffer.readFloat();
+                            float driftBalance = buffer.readFloat();
+                            float brakeBias = buffer.readFloat();
+                            float suspension = buffer.readFloat();
+                            float steeringRatio = buffer.readFloat();
+                            float diffSplit = buffer.readFloat();
+                            float diffAccel = buffer.readFloat();
+                            float diffCoast = buffer.readFloat();
+                            String presetName = dev.flymetothemcoo.adapter262.net.ProtocolStrings
+                                    .readBounded(buffer, VehicleTuning.MAX_PRESET_NAME_CHARS);
+                            int requestId = buffer.readVarInt();
+                            float[] advanced = new float[GroundTuningAxes.AXIS_COUNT];
+                            if (buffer.isReadable(GroundTuningAxes.AXIS_COUNT * Float.BYTES)) {
+                                for (int axis = 0; axis < GroundTuningAxes.AXIS_COUNT; axis++) {
+                                    advanced[axis] = buffer.readFloat();
+                                }
+                            }
+                            return new ApplyGroundTuningPayload(instanceId, gearRatio, driftBalance,
+                                    brakeBias, suspension, steeringRatio, diffSplit, diffAccel,
+                                    diffCoast, presetName, requestId,
+                                    GroundTuningAxes.fromArray(advanced, 0));
+                        });
 
         public ApplyGroundTuningPayload {
             instanceId = instanceId == null ? "" : instanceId;
             presetName = presetName == null ? "" : presetName;
+            advanced = advanced == null ? GroundTuningAxes.STOCK : advanced;
         }
 
-        /** {@return true when all eight axes are finite and inside the global [-1, 1] spectrum} */
+        /** {@return true when every legacy and advanced axis is finite and inside [-1, 1]} */
         public boolean hasValidAxes() {
             return validAxis(gearRatio) && validAxis(driftBalance) && validAxis(brakeBias)
                     && validAxis(suspension) && validAxis(steeringRatio) && validAxis(diffSplit)
-                    && validAxis(diffAccel) && validAxis(diffCoast);
+                    && validAxis(diffAccel) && validAxis(diffCoast) && advanced.hasValidAxes();
+        }
+
+        /** Builds the server-side immutable tuning request from this wire payload. */
+        public VehicleTuning toTuning() {
+            return new VehicleTuning(gearRatio, driftBalance, brakeBias, suspension,
+                    steeringRatio, diffSplit, diffAccel, diffCoast, presetName, advanced);
         }
 
         private static boolean validAxis(float value) {

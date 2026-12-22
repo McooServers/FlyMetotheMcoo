@@ -15,6 +15,7 @@ import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
 import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
+import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -115,6 +116,39 @@ class GroundTuningProtocolTest {
                 0f, 0f, "", 1).hasValidAxes());
         assertFalse(new ApplyGroundTuningPayload(INSTANCE_ID, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
                 1.01f, "", 1).hasValidAxes());
+    }
+
+    @Test
+    void guiStateRoundTripsEveryAdvancedTuningAxis() {
+        GroundTuningAxes advanced = GroundTuningAxes.STOCK
+                .withAxis(0, 0.25f).withAxis(1, -0.15f).withAxis(2, 0.4f)
+                .withAxis(3, -0.5f).withAxis(6, 0.1f).withAxis(7, 0.6f)
+                .withAxis(8, -0.35f).withAxis(11, 0.2f).withAxis(14, -0.45f)
+                .withAxis(16, 0.55f).withAxis(18, -0.6f).withAxis(19, 0.3f)
+                .withAxis(20, 0.7f);
+        VehicleTuning tuning = new VehicleTuning(0.25f, -0.5f, 0.1f, 0.2f, -0.3f,
+                0.4f, -0.2f, 0.1f, "Workshop", advanced);
+        InstView instance = new InstView(INSTANCE_ID, "p:car", "Car", "vehicle.car.name",
+                100f, 100f, 50f, 60f, "STORED", new ToggleView(false, false, false, false),
+                new StatsView(0, 0, 0L, 0, 0, 0), 0L, tuning);
+        GuiStatePayload decoded = roundTrip(GuiStatePayload.CODEC,
+                new GuiStatePayload("req", 0, ResultCode.OK, "", List.of(), List.of(instance),
+                        List.of()));
+        assertEquals(tuning, decoded.instances().get(0).tuning());
+    }
+
+    @Test
+    void applyGroundTuningPayloadRoundTripsAdvancedAxes() {
+        GroundTuningAxes advanced = GroundTuningAxes.STOCK
+                .withAxis(0, 0.2f).withAxis(8, -0.3f).withAxis(15, 0.05f)
+                .withAxis(16, 0.6f).withAxis(20, 0.55f);
+        ApplyGroundTuningPayload payload = new ApplyGroundTuningPayload(INSTANCE_ID,
+                0.1f, -0.2f, 0.3f, -0.4f, 0.5f, -0.6f, 0.7f, -0.8f, "Preset", 41, advanced);
+        ApplyGroundTuningPayload decoded = roundTrip(ApplyGroundTuningPayload.CODEC, payload);
+        assertEquals(payload, decoded);
+        assertTrue(decoded.hasValidAxes());
+        assertEquals(new VehicleTuning(0.1f, -0.2f, 0.3f, -0.4f, 0.5f, -0.6f, 0.7f,
+                -0.8f, "Preset", advanced), decoded.toTuning());
     }
 
     @Test

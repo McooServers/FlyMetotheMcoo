@@ -48,24 +48,24 @@ public final class TuningResolver {
         if (tuning == null || tuning.isStock()) {
             return base;
         }
-        VehicleTuning clamped = tuning.clampTo(base.tuningBounds(), base.drivetrain());
+        VehicleTuning clamped = tuning.clampTo(base.tuningBounds(), base.advancedTuning(),
+                base.drivetrain());
         GroundPhysicsConfig resolved = GroundTuningMath.apply(base, clamped.gearRatio(),
                 clamped.driftBalance(), clamped.brakeBias(), clamped.suspension(),
                 clamped.steeringRatio());
         DriveLayout drivetrain = base.drivetrain();
-        if (drivetrain == null) {
-            return resolved;
+        if (drivetrain != null && (clamped.diffSplit() != 0f || clamped.diffAccel() != 0f
+                || clamped.diffCoast() != 0f)) {
+            DriveLayout tunedDrivetrain = drivetrain.tune(clamped.diffSplit(),
+                    clamped.diffAccel(), clamped.diffCoast());
+            if (!tunedDrivetrain.equals(drivetrain)) {
+                resolved = withDrivetrain(resolved, tunedDrivetrain);
+            }
         }
-        if (clamped.diffSplit() == 0f && clamped.diffAccel() == 0f
-                && clamped.diffCoast() == 0f) {
-            return resolved;
+        if (!clamped.advanced().isStock()) {
+            resolved = GroundAdvancedTuningMath.apply(resolved, clamped.advanced());
         }
-        DriveLayout tunedDrivetrain = drivetrain.tune(clamped.diffSplit(), clamped.diffAccel(),
-                clamped.diffCoast());
-        if (tunedDrivetrain.equals(drivetrain)) {
-            return resolved;
-        }
-        return withDrivetrain(resolved, tunedDrivetrain);
+        return resolved;
     }
 
     /**
@@ -79,7 +79,9 @@ public final class TuningResolver {
         if (definition == null || definition.isGround()) {
             return null;
         }
-        return AirTuningMath.apply(definition, tuning);
+        // Advanced axes are ground-only; strip them so a ground preset cannot force the air
+        // projection out of its zero-allocation stock fast path.
+        return AirTuningMath.apply(definition, tuning == null ? null : tuning.withoutAdvanced());
     }
 
     /** Copies {@code config} and swaps only the drivetrain, keeping the authored tuning bounds. */
@@ -97,6 +99,7 @@ public final class TuningResolver {
                 config.climbSpeed(), config.wheelRadius(), config.wheelbase(), config.trackWidth(),
                 config.maxPitchDeg(), config.maxRollDeg(), config.wheelPositions(),
                 config.bodyLength(), config.launchControlEnabled(), config.launchChargeSeconds(),
-                config.launchSpeedRatio(), config.tireType(), config.tuningBounds(), drivetrain);
+                config.launchSpeedRatio(), config.tireType(), config.tuningBounds(), drivetrain,
+                config.derived(), config.advancedTuning());
     }
 }

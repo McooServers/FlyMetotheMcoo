@@ -81,7 +81,7 @@ public final class GroundScan {
      */
     public static double findSupportTop(double feetY, int minY, int columnTopY,
                                         SurfaceProbe probe) {
-        return findSupportTop(feetY, minY, columnTopY, probe, OVERHEAD_MARGIN);
+        return findSupportTop(feetY, minY, columnTopY, probe, OVERHEAD_MARGIN, false);
     }
 
     /**
@@ -96,6 +96,21 @@ public final class GroundScan {
      */
 public static double findSupportTop(double feetY, int minY, int columnTopY,
                                         SurfaceProbe probe, double maxRise) {
+        return findSupportTop(feetY, minY, columnTopY, probe, maxRise, false);
+    }
+
+    /**
+     * Buried-aware support scan.
+     *
+     * <p>{@code buriedSupport} distinguishes a solid block that <b>contains the vehicle's feet</b>
+     * from a wall whose bottom starts above the feet. The former (sand/concrete powder that fell
+     * onto a parked vehicle) must report {@code feetY} as the support so gravity never mistakes the
+     * vehicle for being 128 blocks in the air; the latter (a two-block wall in front of a wheel)
+     * still reports {@code minY}, preserving the P6-14 anti-climb contract.</p>
+     */
+    public static double findSupportTop(double feetY, int minY, int columnTopY,
+                                        SurfaceProbe probe, double maxRise,
+                                        boolean buriedSupport) {
         if (!Double.isFinite(feetY) || !Double.isFinite(maxRise)) {
             return minY;
         }
@@ -121,6 +136,11 @@ public static double findSupportTop(double feetY, int minY, int columnTopY,
             if (y > ceiling) {
                 continue;
             }
+            if (buriedSupport && coversFeet(y, top, feetY)) {
+                // The feet are inside this solid block (a fallen sand column or a vehicle parked
+                // in a filled trench). Keep the current feet height: no gravity, no upward snap.
+                return feetY;
+            }
             return minY;
         }
         return minY;
@@ -138,6 +158,20 @@ public static double findSupportTop(double feetY, int minY, int columnTopY,
      */
     public static double findExactSupportTop(double feetY, int minY, int columnTopY,
                                               SurfaceProbe probe, double maxRise) {
+        return findExactSupportTop(feetY, minY, columnTopY, probe, maxRise, false);
+    }
+
+    /**
+     * Exact buried-aware variant used by the server terrain/wheel probes.
+     *
+     * <p>When the first solid block of a column contains {@code feetY}, it is a covering block
+     * (fallen sand, powder or backfill) rather than a wall: returning {@code minY} there was the
+     * root cause of buried vehicles falling through the world. A block whose bottom is above the
+     * feet is still a wall and never a support surface.</p>
+     */
+    public static double findExactSupportTop(double feetY, int minY, int columnTopY,
+                                              SurfaceProbe probe, double maxRise,
+                                              boolean buriedSupport) {
         if (!Double.isFinite(feetY) || !Double.isFinite(maxRise)) {
             return minY;
         }
@@ -162,8 +196,21 @@ public static double findSupportTop(double feetY, int minY, int columnTopY,
             if (y > ceiling) {
                 continue;
             }
+            if (buriedSupport && coversFeet(y, solidTop, feetY)) {
+                // Feet inside the block: hold the current height. This is the BUG 1 fix; it can
+                // never lift the vehicle because the returned support is exactly {@code feetY}.
+                return feetY;
+            }
             return minY;
         }
         return minY;
+    }
+
+    /**
+     * {@return true when the solid block at {@code blockY} starts at or below the feet but its
+     * collision top rises above them, i.e. the feet are embedded in that block}
+     */
+    private static boolean coversFeet(int blockY, double solidTop, double feetY) {
+        return blockY <= feetY && solidTop > feetY;
     }
 }

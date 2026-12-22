@@ -159,4 +159,22 @@ class GarageLayoutTest {
                         .shouldRebuildWarehousePage(false, 0, false),
                 "the first warehouse build must always create the page");
     }
+
+    @Test
+    void oversizedGarageTitleScrollsSlowlyAndLoopsCleanly() {
+        assertEquals(0f, GarageStatusPanel.marqueeOffset(180f, GarageStatusPanel.TITLE_MAX_WIDTH, 5f),
+                "titles that fit inside the right column must never scroll");
+        assertEquals(0f, GarageStatusPanel.marqueeOffset(260f, GarageStatusPanel.TITLE_MAX_WIDTH, 1.0f),
+                "long titles pause briefly at the beginning for readability");
+        float afterTwoSeconds = GarageStatusPanel.marqueeOffset(
+                260f, GarageStatusPanel.TITLE_MAX_WIDTH, GarageStatusPanel.MARQUEE_PAUSE_SECONDS + 2.0f);
+        assertEquals(2.0f * GarageStatusPanel.MARQUEE_SPEED_PX_PER_SEC, afterTwoSeconds, 1.0E-3f,
+                "after the pause the title advances at the configured slow reading speed");
+        float cycle = 260f + GarageStatusPanel.MARQUEE_GAP_PX;
+        float fullLoop = GarageStatusPanel.MARQUEE_PAUSE_SECONDS
+                + cycle / GarageStatusPanel.MARQUEE_SPEED_PX_PER_SEC;
+        assertEquals(0f, GarageStatusPanel.marqueeOffset(
+                260f, GarageStatusPanel.TITLE_MAX_WIDTH, fullLoop + 0.5f), 1.0E-3f,
+                "after completing a cycle the marquee loops cleanly back into the initial pause");
+    }
 }

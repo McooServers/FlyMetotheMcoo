@@ -48,8 +48,12 @@ public final class GroundSuspensionDynamics {
 
     private final float travel;
     private float stiffness;
-    private float wheelOmega;
-    private float wheelZeta;
+    /** Per-wheel natural frequency: FL/FR use the front spring, RL/RR the rear spring. */
+    private final float[] wheelOmega = new float[WHEEL_COUNT];
+    /** Per-wheel compression damping (offset velocity positive). */
+    private final float[] wheelZetaBump = new float[WHEEL_COUNT];
+    /** Per-wheel rebound damping (offset velocity negative). */
+    private final float[] wheelZetaRebound = new float[WHEEL_COUNT];
     private float attitudeOmega;
     private float attitudeZeta;
     private final double[] offsets = new double[WHEEL_COUNT];
@@ -85,9 +89,23 @@ public final class GroundSuspensionDynamics {
         float damping = (float) clamp(config.suspensionDamping(), 0f, 1f);
         // Stiffness raises the natural frequency; damping sets the damping ratio. The wheel
         // springs are a little faster than the attitude springs so the wheels absorb a step before
-        // the chassis pitches over it.
-        this.wheelOmega = 0.50f + 0.60f * stiffness;
-        this.wheelZeta = 0.62f + 0.38f * damping;
+        // the chassis pitches over it. Advanced tuning supplies independent front/rear spring and
+        // bump/rebound damping scales; a null effective record is exactly the historical global
+        // behaviour because every scale is 1.
+        GroundEffectiveTuning effective = config.derived() == null
+                ? GroundEffectiveTuning.STOCK : config.derived();
+        float frontStiffness = (float) clamp(stiffness * effective.springFrontScale(), 0f, 1f);
+        float rearStiffness = (float) clamp(stiffness * effective.springRearScale(), 0f, 1f);
+        float frontBump = (float) clamp(damping * effective.bumpFrontScale(), 0f, 1f);
+        float rearBump = (float) clamp(damping * effective.bumpRearScale(), 0f, 1f);
+        float frontRebound = (float) clamp(damping * effective.reboundFrontScale(), 0f, 1f);
+        float rearRebound = (float) clamp(damping * effective.reboundRearScale(), 0f, 1f);
+        for (int wheel = 0; wheel < WHEEL_COUNT; wheel++) {
+            float wheelStiffness = wheel < 2 ? frontStiffness : rearStiffness;
+            wheelOmega[wheel] = 0.50f + 0.60f * wheelStiffness;
+            wheelZetaBump[wheel] = 0.62f + 0.38f * (wheel < 2 ? frontBump : rearBump);
+            wheelZetaRebound[wheel] = 0.62f + 0.38f * (wheel < 2 ? frontRebound : rearRebound);
+        }
         this.attitudeOmega = 0.25f + 0.85f * stiffness;
         this.attitudeZeta = 0.58f + 0.42f * damping;
     }
@@ -177,6 +195,21 @@ public final class GroundSuspensionDynamics {
         rollDeg = integrateAttitude(rollDeg, false, targetRollDeg, maxRollDeg);
     }
 
+    /** Natural frequency of wheel {@code index} after the latest reconfigure (tests/telemetry). */
+    public float wheelOmega(int index) {
+        return index >= 0 && index < WHEEL_COUNT ? wheelOmega[index] : 0f;
+    }
+
+    /** Compression damping ratio of wheel {@code index} (tests/telemetry). */
+    public float wheelBumpDamping(int index) {
+        return index >= 0 && index < WHEEL_COUNT ? wheelZetaBump[index] : 0f;
+    }
+
+    /** Rebound damping ratio of wheel {@code index} (tests/telemetry). */
+    public float wheelReboundDamping(int index) {
+        return index >= 0 && index < WHEEL_COUNT ? wheelZetaRebound[index] : 0f;
+    }
+
     /** Current spring travel of wheel {@code index} (positive = wheel above its body mount). */
     public double offset(int index) {
         if (index < 0 || index >= WHEEL_COUNT) {
@@ -212,9 +245,13 @@ public final class GroundSuspensionDynamics {
 
     private void integrateWheel(int index, double target) {
         double dt = 1.0 / SUBSTEPS;
+        float omega = wheelOmega[index];
         for (int step = 0; step < SUBSTEPS; step++) {
-            double acceleration = wheelOmega * wheelOmega * (target - offsets[index])
-                    - 2.0 * wheelZeta * wheelOmega * velocities[index];
+            // Compression and rebound are separate damper circuits: an increasing offset is the
+            // bump stroke, a decreasing one the rebound stroke.
+            float zeta = velocities[index] >= 0.0 ? wheelZetaBump[index] : wheelZetaRebound[index];
+            double acceleration = omega * omega * (target - offsets[index])
+                    - 2.0 * zeta * omega * velocities[index];
             velocities[index] += acceleration * dt;
             offsets[index] += velocities[index] * dt;
         }

@@ -140,6 +140,41 @@ class GroundScanTest {
                 1.0E-9, "a 1.5 fence exceeds step_height=1.0");
     }
 
+    @Test
+    void coveringSandColumnsHoldTheFeetInsteadOfReportingVoid() {
+        // One, two and three layers of fallen sand covering the feet at y=64.
+        Map<Integer, Double> oneLayer = Map.of(64, 65.0);
+        Map<Integer, Double> twoLayers = Map.of(65, 66.0, 64, 65.0);
+        Map<Integer, Double> threeLayers = Map.of(66, 67.0, 65, 66.0, 64, 65.0);
+        for (Map<Integer, Double> column : java.util.List.of(oneLayer, twoLayers, threeLayers)) {
+            int columnTop = column.keySet().stream().max(Integer::compareTo).orElse(0) + 2;
+            assertEquals(64.0, GroundScan.findExactSupportTop(64.0, -64, columnTop,
+                            y -> column.getOrDefault(y, Double.NaN), 0.25, true),
+                    1.0E-9, "buried sand must hold the current feet height");
+            assertEquals(64.0, GroundScan.findSupportTop(64.0, -64, columnTop,
+                            y -> column.getOrDefault(y, Double.NaN), 0.25, true),
+                    1.0E-9);
+        }
+    }
+
+    @Test
+    void buriedAwareScanStillReportsVoidOverARealCliff() {
+        assertEquals(-64.0, GroundScan.findExactSupportTop(64.0, -64, 65,
+                y -> Double.NaN, 0.25, true), 1.0E-9);
+        assertEquals(-64.0, GroundScan.findSupportTop(64.0, -64, 65,
+                y -> Double.NaN, 0.25, true), 1.0E-9);
+    }
+
+    @Test
+    void buriedAwareScanStillNeverTurnsAWallIntoAStep() {
+        Map<Integer, Double> twoBlocks = Map.of(1, 2.0, 0, 1.0);
+        assertEquals(-64.0, GroundScan.findExactSupportTop(0.0, -64, 3,
+                y -> twoBlocks.getOrDefault(y, Double.NaN), 1.05, true), 1.0E-9,
+                "a wall whose bottom starts above the feet stays unsupported");
+        assertEquals(-64.0, GroundScan.findSupportTop(0.0, -64, 3,
+                y -> twoBlocks.getOrDefault(y, Double.NaN), 1.05, true), 1.0E-9);
+    }
+
     private static long columnKey(int x, int y, int z) {
         return ((long) x << 40) ^ ((long) (y + 1024) << 20) ^ (z + 1024);
     }

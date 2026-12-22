@@ -1,0 +1,381 @@
+package dev.flymetothemcoo.core.physics;
+
+import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.CurveSeries;
+import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.Metrics;
+import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.WheelBalanceSummary;
+
+/**
+ * Pure-Java, side-effect-free telemetry simulator for the professional tuning workshop.
+ *
+ * <p>It resolves the pack's stock configuration and the player's effective tuning through the same
+ * {@link TuningResolver} the server uses, then samples a small analytic model into fixed-size
+ * arrays. The GUI only reads the cached snapshot; no solver history is replayed per frame and no
+ * Minecraft/Fabric/Gson type is referenced.</p>
+ *
+ * <p>All metric formulas are deterministic and bounded: a missing/broken value becomes a finite
+ * zero, and curves always contain exactly {@link #CURVE_POINTS} points so a renderer can allocate
+ * its vertex buffers once.</p>
+ */
+public final class TuningTelemetrySimulator {
+
+    /** Number of samples in every line chart. */
+    public static final int CURVE_POINTS = 28;
+
+    /** 100 km/h in m/s. */
+    public static final float ZERO_TO_100_MPS = 100f / 3.6f;
+
+    /** Floor reported when 0-100 km/h cannot be reached within the integration window. */
+    public static final float MAX_ZERO_TO_100_SECONDS = 30.0f;
+
+    private static final float TICK_SECONDS = 0.05f;
+    private static final float GRAVITY = 9.81f;
+
+    private TuningTelemetrySimulator() {
+    }
+
+    /**
+     * Builds the complete immutable snapshot for {@code definition} and {@code tuning}.
+     *
+     * @throws IllegalArgumentException when {@code definition} is null
+     */
+    public static TuningTelemetrySnapshot simulate(VehicleDefinition definition,
+                                                   VehicleTuning tuning) {
+        if (definition == null) {
+            throw new IllegalArgumentException("TUNING_INVALID: definition must not be null");
+        }
+        return definition.isGround() ? simulateGround(definition, tuning)
+                : simulateAir(definition, tuning);
+    }
+
+    // ------------------------------------------------------------------ ground
+
+    private static TuningTelemetrySnapshot simulateGround(VehicleDefinition definition,
+                                                          VehicleTuning tuning) {
+        GroundPhysicsConfig stock = definition.groundPhysics() == null
+                ? GroundPhysicsConfig.defaultsFor(GroundProfile.STREET)
+                : definition.groundPhysics();
+        GroundPhysicsConfig tuned = TuningResolver.resolveGround(stock, tuning);
+        if (tuned == null) {
+            tuned = stock;
+        }
+        GroundTuningAxes stockAxes = GroundTuningAxes.STOCK;
+        GroundTuningAxes tunedAxes = tuning == null || tuning.advanced() == null
+                ? GroundTuningAxes.STOCK : tuning.advanced();
+        Metrics stockMetrics = groundMetrics(stock, stockAxes);
+        Metrics tunedMetrics = groundMetrics(tuned, tunedAxes);
+        return new TuningTelemetrySnapshot(definition.id(), true, stockMetrics, tunedMetrics,
+                groundPowerCurve(stock, tuned), groundSuspensionCurve(stock, tuned),
+                groundCorneringCurve(stock, tuned), wheelBalance(definition, tuning));
+    }
+
+    private static Metrics groundMetrics(GroundPhysicsConfig config, GroundTuningAxes axes) {
+        GroundEffectiveTuning effective = effectiveOf(config);
+        float topSpeed = solveTopSpeed(config, effective);
+        float zeroTo100 = zeroTo100(config, effective);
+        float brakeDistance = brakeDistance(config, topSpeed);
+        float lateralG = maxLateralG(config, effective);
+        return new Metrics(topSpeed, zeroTo100, brakeDistance, lateralG,
+                handlingBalance(axes), 0f, 0f, 0f, 0f, 0f);
+    }
+
+    /**
+     * Normalized cornering balance: positive = oversteer (loose rear), negative = understeer
+     * (pushed nose). Each professional module contributes a bounded amount so no single slider can
+     * dominate the whole balance.
+     */
+    private static float handlingBalance(GroundTuningAxes axes) {
+        if (axes == null || axes.isStock()) {
+            return 0f;
+        }
+        float arb = clamp(axes.arbRear() - axes.arbFront(), -1f, 1f) * 0.35f;
+        float camber = clamp(axes.camberRear() - axes.camberFront(), -1f, 1f) * 0.15f;
+        float toe = (-axes.toeFront() - axes.toeRear() * 0.8f) * 0.10f;
+        float aero = clamp(axes.downforceFront() - axes.downforceRear(), -1f, 1f) * 0.20f;
+        return clamp(arb + camber + toe + aero, -1f, 1f);
+    }
+
+    private static CurveSeries groundPowerCurve(GroundPhysicsConfig stock,
+                                                GroundPhysicsConfig tuned) {
+        GroundEffectiveTuning stockEffective = effectiveOf(stock);
+        GroundEffectiveTuning tunedEffective = effectiveOf(tuned);
+        float xMax = Math.max(1f, Math.max(solveTopSpeed(stock, stockEffective),
+                solveTopSpeed(tuned, tunedEffective)));
+        float[] stockY = new float[CURVE_POINTS];
+        float[] tunedY = new float[CURVE_POINTS];
+        for (int index = 0; index < CURVE_POINTS; index++) {
+            float speed = xMax * index / (CURVE_POINTS - 1f);
+            stockY[index] = accelAt(speed, stock, stockEffective);
+            tunedY[index] = accelAt(speed, tuned, tunedEffective);
+        }
+        return curve("m/s", "m/s\u00B2", 0f, xMax, stockY, tunedY);
+    }
+
+    private static CurveSeries groundSuspensionCurve(GroundPhysicsConfig stock,
+                                                     GroundPhysicsConfig tuned) {
+        return curve("s", "blocks", 0f, 2.0f,
+                suspensionStepResponse(stock), suspensionStepResponse(tuned));
+    }
+
+    private static CurveSeries groundCorneringCurve(GroundPhysicsConfig stock,
+                                                     GroundPhysicsConfig tuned) {
+        GroundEffectiveTuning stockEffective = effectiveOf(stock);
+        GroundEffectiveTuning tunedEffective = effectiveOf(tuned);
+        float xMax = Math.max(1f, Math.max(stock.maxForwardSpeed(), tuned.maxForwardSpeed()));
+        float[] stockY = new float[CURVE_POINTS];
+        float[] tunedY = new float[CURVE_POINTS];
+        for (int index = 0; index < CURVE_POINTS; index++) {
+            float speed = xMax * index / (CURVE_POINTS - 1f);
+            stockY[index] = lateralGAt(speed, stock, stockEffective);
+            tunedY[index] = lateralGAt(speed, tuned, tunedEffective);
+        }
+        return curve("m/s", "G", 0f, xMax, stockY, tunedY);
+    }
+
+    private static WheelBalanceSummary wheelBalance(VehicleDefinition definition,
+                                                     VehicleTuning tuning) {
+        GroundTuningAxes axes = tuning == null || tuning.advanced() == null
+                ? GroundTuningAxes.STOCK : tuning.advanced();
+        DriveLayout layout = definition.groundPhysics() == null
+                ? null : definition.groundPhysics().drivetrain();
+        float frontDrive = layout == null ? 50f : switch (layout.type()) {
+            case FWD -> 100f;
+            case RWD -> 0f;
+            case AWD -> layout.frontTorqueRatio() * 100f;
+        };
+        float frontBrake = TuningReadouts.brakeFrontPercent(axes.brakeFrontBias());
+        return new WheelBalanceSummary(frontDrive, 100f - frontDrive, frontBrake,
+                100f - frontBrake, TuningReadouts.camberDegrees(axes.camberFront()),
+                TuningReadouts.camberDegrees(axes.camberRear()),
+                TuningReadouts.arbStiffness(axes.arbFront()),
+                TuningReadouts.arbStiffness(axes.arbRear()));
+    }
+
+    private static float[] suspensionStepResponse(GroundPhysicsConfig config) {
+        // Drive the real production suspension integrator with a 0.25-block bump so the chart
+        // matches the solver's front/rear springs and bump/rebound split exactly.
+        GroundSuspensionDynamics dynamics = new GroundSuspensionDynamics(config);
+        var wheels = config.wheelPositions();
+        dynamics.seed(new double[] {0.0, 0.0, 0.0, 0.0}, 0.0, wheels);
+        float[] ticks = new float[40];
+        double[] bump = {0.25, 0.25, 0.25, 0.25};
+        for (int tick = 0; tick < ticks.length; tick++) {
+            ticks[tick] = (float) dynamics.offset(0);
+            dynamics.updateWheels(bump, 0.0, wheels);
+        }
+        return resample(ticks);
+    }
+
+    private static float accelAt(float speed, GroundPhysicsConfig config,
+                                 GroundEffectiveTuning effective) {
+        double ratio = clamp(speed / Math.max(1.0E-3f, config.maxForwardSpeed()), 0f, 1f);
+        double drive = config.acceleration() * effective.torqueCurveFactor(ratio);
+        double resistance = config.engineBraking() + config.rollingResistance() * GRAVITY
+                + config.dragCoefficient() * speed * speed * 0.0022;
+        return finite(drive - resistance);
+    }
+
+    private static float solveTopSpeed(GroundPhysicsConfig config,
+                                       GroundEffectiveTuning effective) {
+        double maximum = Math.max(0.1f, config.maxForwardSpeed());
+        if (accelAt((float) maximum, config, effective) >= 0f) {
+            return (float) maximum;
+        }
+        double low = 0.0;
+        double high = maximum;
+        for (int iteration = 0; iteration < 24; iteration++) {
+            double middle = (low + high) * 0.5;
+            if (accelAt((float) middle, config, effective) >= 0f) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        return (float) Math.max(1.0, low);
+    }
+
+    private static float zeroTo100(GroundPhysicsConfig config,
+                                   GroundEffectiveTuning effective) {
+        double speed = 0.0;
+        double time = 0.0;
+        while (speed < ZERO_TO_100_MPS && time < MAX_ZERO_TO_100_SECONDS) {
+            float acceleration = accelAt((float) speed, config, effective);
+            if (acceleration <= 0f) {
+                break;
+            }
+            speed += acceleration * TICK_SECONDS;
+            time += TICK_SECONDS;
+        }
+        return speed >= ZERO_TO_100_MPS ? (float) time : MAX_ZERO_TO_100_SECONDS;
+    }
+
+    private static float brakeDistance(GroundPhysicsConfig config, float topSpeed) {
+        double speed = Math.min(ZERO_TO_100_MPS, Math.max(0.0f, topSpeed));
+        double deceleration = Math.max(0.5, config.braking());
+        return (float) (speed * speed / (2.0 * deceleration));
+    }
+
+    private static float maxLateralG(GroundPhysicsConfig config,
+                                     GroundEffectiveTuning effective) {
+        return lateralGAt(20f, config, effective);
+    }
+
+    private static float lateralGAt(float speed, GroundPhysicsConfig config,
+                                    GroundEffectiveTuning effective) {
+        double averageGrip = (effective.frontGripScale() + effective.rearGripScale()) * 0.5;
+        double aero = effective.downforceTotal() * effective.downforceSpeedFactor(speed) * 0.5;
+        return (float) Math.max(0.0, Math.min(2.5, config.grip() * averageGrip + aero));
+    }
+
+    // --------------------------------------------------------------------- air
+
+    private static TuningTelemetrySnapshot simulateAir(VehicleDefinition definition,
+                                                       VehicleTuning tuning) {
+        EffectiveAirPhysics stock = TuningResolver.resolveAir(definition, null);
+        EffectiveAirPhysics tuned = TuningResolver.resolveAir(definition, tuning);
+        if (stock == null) {
+            stock = new EffectiveAirPhysics(definition.iaProperties(), definition.fuelConsumption(),
+                    definition.engineReactionSpeed());
+        }
+        if (tuned == null) {
+            tuned = stock;
+        }
+        return new TuningTelemetrySnapshot(definition.id(), false,
+                airMetrics(definition, stock), airMetrics(definition, tuned),
+                airPowerCurve(definition, stock, tuned),
+                airAttitudeCurve(stock, tuned), airEnvelopeCurve(definition, stock, tuned),
+                WheelBalanceSummary.EMPTY);
+    }
+
+    private static Metrics airMetrics(VehicleDefinition definition,
+                                      EffectiveAirPhysics effective) {
+        VehicleProperties properties = effective.properties();
+        String profile = AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile());
+        float cruise;
+        float climb;
+        if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(profile)) {
+            cruise = properties.get(VehicleStat.SPACESHIP_FORWARD_SPEED);
+            climb = properties.get(VehicleStat.SPACESHIP_VERTICAL_SPEED);
+        } else if (VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(profile)
+                || VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT.equals(profile)
+                || VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER.equals(profile)) {
+            cruise = Math.max(5f, properties.get(VehicleStat.HELICOPTER_FORWARD_BOOST) * 10f);
+            climb = properties.get(VehicleStat.HELICOPTER_CLIMB_SPEED);
+        } else {
+            cruise = Math.max(5f, properties.get(VehicleStat.ENGINE_SPEED) * 500f);
+            climb = properties.get(VehicleStat.LIFT) * 100f;
+        }
+        float fuelEfficiency = 1f / (1f + Math.max(0f, effective.fuelConsumption()));
+        return new Metrics(0f, 0f, 0f, 0f, 0f, cruise, climb,
+                properties.get(VehicleStat.ROLL_FACTOR),
+                properties.get(VehicleStat.PITCH_SPEED), fuelEfficiency);
+    }
+
+    private static CurveSeries airPowerCurve(VehicleDefinition definition,
+                                             EffectiveAirPhysics stock,
+                                             EffectiveAirPhysics tuned) {
+        float xMax = Math.max(5f, airMetrics(definition, stock).cruiseSpeedMps());
+        float[] stockY = new float[CURVE_POINTS];
+        float[] tunedY = new float[CURVE_POINTS];
+        for (int index = 0; index < CURVE_POINTS; index++) {
+            float ratio = index / (CURVE_POINTS - 1f);
+            stockY[index] = airThrustAt(stock, ratio);
+            tunedY[index] = airThrustAt(tuned, ratio);
+        }
+        return curve("m/s", "index", 0f, xMax, stockY, tunedY);
+    }
+
+    private static float airThrustAt(EffectiveAirPhysics effective, float speedRatio) {
+        VehicleProperties properties = effective.properties();
+        double engine = properties.get(VehicleStat.ENGINE_SPEED) * 500.0;
+        double acceleration = Math.max(0.05, properties.get(VehicleStat.ACCELERATION));
+        return finite((engine + properties.get(VehicleStat.LIFT) * 10.0)
+                * acceleration * (1.0 - speedRatio));
+    }
+
+    private static CurveSeries airAttitudeCurve(EffectiveAirPhysics stock,
+                                                EffectiveAirPhysics tuned) {
+        return curve("s", "normalized", 0f, 2.0f,
+                attitudeResponse(stock), attitudeResponse(tuned));
+    }
+
+    private static float[] attitudeResponse(EffectiveAirPhysics effective) {
+        float decay = clamp(effective.properties().get(VehicleStat.ROTATION_DECAY), 0.80f, 0.998f);
+        float[] ticks = new float[40];
+        double value = 1.0;
+        for (int tick = 0; tick < ticks.length; tick++) {
+            ticks[tick] = (float) value;
+            value *= decay;
+        }
+        return resample(ticks);
+    }
+
+    private static CurveSeries airEnvelopeCurve(VehicleDefinition definition,
+                                                EffectiveAirPhysics stock,
+                                                EffectiveAirPhysics tuned) {
+        float xMax = Math.max(5f, airMetrics(definition, stock).cruiseSpeedMps());
+        float[] stockY = new float[CURVE_POINTS];
+        float[] tunedY = new float[CURVE_POINTS];
+        for (int index = 0; index < CURVE_POINTS; index++) {
+            float ratio = index / (CURVE_POINTS - 1f);
+            stockY[index] = airLiftEnvelope(stock, ratio);
+            tunedY[index] = airLiftEnvelope(tuned, ratio);
+        }
+        return curve("m/s", "lift", 0f, xMax, stockY, tunedY);
+    }
+
+    private static float airLiftEnvelope(EffectiveAirPhysics effective, float speedRatio) {
+        VehicleProperties properties = effective.properties();
+        double lift = properties.get(VehicleStat.LIFT) * 10.0
+                + properties.get(VehicleStat.ROLL_FACTOR) * 0.35 * speedRatio
+                + properties.get(VehicleStat.STABILIZER) * 5.0;
+        return finite(lift);
+    }
+
+    // ----------------------------------------------------------------- helpers
+
+    private static GroundEffectiveTuning effectiveOf(GroundPhysicsConfig config) {
+        return config.derived() == null ? GroundEffectiveTuning.STOCK : config.derived();
+    }
+
+    private static CurveSeries curve(String xUnit, String yUnit, float xMin, float xMax,
+                                     float[] stockY, float[] tunedY) {
+        float yMin = Float.POSITIVE_INFINITY;
+        float yMax = Float.NEGATIVE_INFINITY;
+        for (int index = 0; index < stockY.length && index < tunedY.length; index++) {
+            yMin = Math.min(yMin, Math.min(stockY[index], tunedY[index]));
+            yMax = Math.max(yMax, Math.max(stockY[index], tunedY[index]));
+        }
+        if (!Float.isFinite(yMin)) {
+            yMin = 0f;
+        }
+        if (!Float.isFinite(yMax)) {
+            yMax = 1f;
+        }
+        if (yMax <= yMin) {
+            yMax = yMin + 1f;
+        }
+        return new CurveSeries(xUnit, yUnit, xMin, xMax, yMin, yMax, stockY, tunedY);
+    }
+
+    /** Linearly resamples a 40-tick trace down to exactly {@link #CURVE_POINTS} points. */
+    private static float[] resample(float[] ticks) {
+        float[] result = new float[CURVE_POINTS];
+        int last = Math.max(1, ticks.length - 1);
+        for (int index = 0; index < CURVE_POINTS; index++) {
+            int source = Math.round(index * last / (CURVE_POINTS - 1f));
+            result[index] = ticks[Math.min(last, Math.max(0, source))];
+        }
+        return result;
+    }
+
+    private static float finite(double value) {
+        return Float.isFinite((float) value) ? (float) value : 0f;
+    }
+
+    private static float clamp(float value, float min, float max) {
+        return Float.isFinite(value) ? Math.max(min, Math.min(max, value)) : min;
+    }
+}

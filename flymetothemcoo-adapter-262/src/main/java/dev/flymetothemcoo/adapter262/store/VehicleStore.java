@@ -7,6 +7,7 @@ import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleInstanceStats;
 import dev.flymetothemcoo.core.VehicleInstanceToggles;
+import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -299,6 +300,14 @@ public final class VehicleStore extends SavedData {
         return tag;
     }
 
+    private static final String[] ADVANCED_TUNING_KEYS = {
+            "tire_pressure_front", "tire_pressure_rear", "low_end_torque_bias",
+            "camber_front", "camber_rear", "toe_front", "toe_rear", "arb_front", "arb_rear",
+            "spring_front", "spring_rear", "damping_bump_front", "damping_bump_rear",
+            "damping_rebound_front", "damping_rebound_rear", "ride_height_offset",
+            "downforce_front", "downforce_rear", "brake_front_bias", "brake_pressure",
+            "lsd_preload"};
+
     private static CompoundTag tuningToTag(VehicleTuning tuning) {
         CompoundTag tag = new CompoundTag();
         tag.putFloat("gear_ratio", tuning.gearRatio());
@@ -309,6 +318,15 @@ public final class VehicleStore extends SavedData {
         tag.putFloat("diff_split", tuning.diffSplit());
         tag.putFloat("diff_accel", tuning.diffAccel());
         tag.putFloat("diff_coast", tuning.diffCoast());
+        GroundTuningAxes advanced = tuning.advanced() == null
+                ? GroundTuningAxes.STOCK : tuning.advanced();
+        float[] axes = advanced.toArray();
+        for (int index = 0; index < ADVANCED_TUNING_KEYS.length; index++) {
+            if (axes[index] != 0f) {
+                // Sparse by axis: an untouched advanced module adds no NBT bytes at all.
+                tag.putFloat(ADVANCED_TUNING_KEYS[index], axes[index]);
+            }
+        }
         if (!tuning.presetName().isEmpty()) {
             tag.putString("preset_name", tuning.presetName());
         }
@@ -325,6 +343,11 @@ public final class VehicleStore extends SavedData {
             return VehicleTuning.STOCK;
         }
         try {
+            float[] advancedAxes = new float[ADVANCED_TUNING_KEYS.length];
+            for (int index = 0; index < ADVANCED_TUNING_KEYS.length; index++) {
+                // Old saves simply lack the key and smoothly read as stock 0.
+                advancedAxes[index] = tag.getFloatOr(ADVANCED_TUNING_KEYS[index], 0f);
+            }
             return VehicleTuning.sanitize(
                     tag.getFloatOr("gear_ratio", 0f),
                     tag.getFloatOr("drift_balance", 0f),
@@ -334,7 +357,8 @@ public final class VehicleStore extends SavedData {
                     tag.getFloatOr("diff_split", 0f),
                     tag.getFloatOr("diff_accel", 0f),
                     tag.getFloatOr("diff_coast", 0f),
-                    tag.getStringOr("preset_name", ""));
+                    tag.getStringOr("preset_name", ""),
+                    GroundTuningAxes.fromArray(advancedAxes, 0));
         } catch (RuntimeException exception) {
             return VehicleTuning.STOCK;
         }

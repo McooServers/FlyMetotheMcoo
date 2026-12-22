@@ -172,10 +172,7 @@ public final class VehicleService {
                     messageKey = "flymetothemcoo.gui.tuning.error.invalid";
                     message = "调教数值无效";
                 } else {
-                    VehicleTuning tuning = new VehicleTuning(payload.gearRatio(),
-                            payload.driftBalance(), payload.brakeBias(), payload.suspension(),
-                            payload.steeringRatio(), payload.diffSplit(), payload.diffAccel(),
-                            payload.diffCoast(), payload.presetName());
+                    VehicleTuning tuning = payload.toTuning();
                     TuningApplyResult result = applyGroundTuning(player, payload.instanceId(),
                             tuning);
                     if (result.ok()) {

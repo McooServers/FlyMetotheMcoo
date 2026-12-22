@@ -124,7 +124,7 @@ final class VehicleGroundRuntime {
         terrainScanZ = blockZ;
         terrainScanLevel = level;
         double top = GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop,
-                terrainProbe, GroundScan.OVERHEAD_MARGIN);
+                terrainProbe, GroundScan.OVERHEAD_MARGIN, true);
         // findExactSupportTop falls back to level.getMinY() when nothing solid supports the ship.
         return top <= level.getMinY() ? Double.NaN : top;
     }
@@ -150,7 +150,7 @@ final class VehicleGroundRuntime {
         terrainScanZ = blockZ;
         terrainScanLevel = level;
         return GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop, terrainProbe,
-                GroundScan.OVERHEAD_MARGIN);
+                GroundScan.OVERHEAD_MARGIN, true);
     }
 
     /**
@@ -301,7 +301,7 @@ final class VehicleGroundRuntime {
         terrainScanChunkX = blockX >> 4;
         terrainScanChunkZ = blockZ >> 4;
         return (float) GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop,
-                terrainProbe, maxRise);
+                terrainProbe, maxRise, true);
     }
 
     private float sampleSurfaceFriction(ServerLevel level) {

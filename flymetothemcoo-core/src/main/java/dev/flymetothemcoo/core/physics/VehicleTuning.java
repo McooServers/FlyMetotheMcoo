@@ -3,12 +3,13 @@ package dev.flymetothemcoo.core.physics;
 /**
  * Immutable per-instance ground vehicle tuning (Phase 7B / FR-16).
  *
- * <p>Eight zero-sum axes live inside the global {@code [-1, 1]} spectrum. The five base axes
- * reshape the stock handling envelope through {@link GroundTuningMath}; the three optional
+ * <p>The eight legacy zero-sum axes live inside the global {@code [-1, 1]} spectrum. The five base
+ * axes reshape the stock handling envelope through {@link GroundTuningMath}; the three optional
  * differential axes only apply when the pack declares an opt-in {@link DriveLayout} drivetrain.
- * All values are validated strictly: non-finite values and out-of-range numbers are rejected by
- * the canonical constructor, while {@link #sanitize} offers a lossy repair path for persisted or
- * imported data.</p>
+ * Phase 7 Step 2 adds an immutable {@link GroundTuningAxes} extension carrying the advanced
+ * module axes. All values are validated strictly: non-finite values and out-of-range numbers are
+ * rejected by the canonical constructor, while {@link #sanitize} offers a lossy repair path for
+ * persisted or imported data.</p>
  *
  * <p>{@code -0.0f} is normalized to {@code +0.0f} in every constructor so record equality and
  * NBT sparse storage never treat two visually identical stock values as different.</p>
@@ -22,6 +23,7 @@ package dev.flymetothemcoo.core.physics;
  * @param diffAccel     power-on LSD lock offset (any declared drivetrain)
  * @param diffCoast     coast LSD lock offset (any declared drivetrain)
  * @param presetName    optional human-readable preset name (control characters stripped)
+ * @param advanced      Phase 7 Step 2 advanced axes; {@link GroundTuningAxes#STOCK} for legacy data
  */
 public record VehicleTuning(
         float gearRatio,
@@ -32,14 +34,26 @@ public record VehicleTuning(
         float diffSplit,
         float diffAccel,
         float diffCoast,
-        String presetName) {
+        String presetName,
+        GroundTuningAxes advanced) {
 
     /** Longest persisted display name, in characters. */
     public static final int MAX_PRESET_NAME_CHARS = 48;
 
-    /** All eight axes at the stock value and an empty name. */
+    /** All eight base axes and every advanced axis at the stock value with an empty name. */
     public static final VehicleTuning STOCK =
-            new VehicleTuning(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, "");
+            new VehicleTuning(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, "", GroundTuningAxes.STOCK);
+
+    /**
+     * Legacy eight-axis constructor kept bit-for-bit source compatible with every Phase 7B/7C
+     * caller. The advanced axes default to stock.
+     */
+    public VehicleTuning(float gearRatio, float driftBalance, float brakeBias, float suspension,
+                         float steeringRatio, float diffSplit, float diffAccel, float diffCoast,
+                         String presetName) {
+        this(gearRatio, driftBalance, brakeBias, suspension, steeringRatio, diffSplit, diffAccel,
+                diffCoast, presetName, GroundTuningAxes.STOCK);
+    }
 
     public VehicleTuning {
         gearRatio = requireAxis("gear_ratio", gearRatio);
@@ -51,6 +65,7 @@ public record VehicleTuning(
         diffAccel = requireAxis("diff_accel", diffAccel);
         diffCoast = requireAxis("diff_coast", diffCoast);
         presetName = normalizeName(presetName);
+        advanced = advanced == null ? GroundTuningAxes.STOCK : advanced;
     }
 
     /**
@@ -67,17 +82,46 @@ public record VehicleTuning(
                 sanitizeAxis(diffAccel), sanitizeAxis(diffCoast), presetName);
     }
 
-    /** {@return true when every axis is finite and inside the global {@code [-1, 1]} spectrum} */
+    /** Repairs the legacy eight axes plus a pre-built advanced axis set. */
+    public static VehicleTuning sanitize(float gearRatio, float driftBalance, float brakeBias,
+                                         float suspension, float steeringRatio, float diffSplit,
+                                         float diffAccel, float diffCoast, String presetName,
+                                         GroundTuningAxes advanced) {
+        return new VehicleTuning(
+                sanitizeAxis(gearRatio), sanitizeAxis(driftBalance), sanitizeAxis(brakeBias),
+                sanitizeAxis(suspension), sanitizeAxis(steeringRatio), sanitizeAxis(diffSplit),
+                sanitizeAxis(diffAccel), sanitizeAxis(diffCoast), presetName, advanced);
+    }
+
+    /** {@return true when every base and advanced axis is finite and inside {@code [-1, 1]}} */
     public boolean hasValidAxes() {
         return validAxis(gearRatio) && validAxis(driftBalance) && validAxis(brakeBias)
                 && validAxis(suspension) && validAxis(steeringRatio) && validAxis(diffSplit)
-                && validAxis(diffAccel) && validAxis(diffCoast);
+                && validAxis(diffAccel) && validAxis(diffCoast)
+                && (advanced == null || advanced.hasValidAxes());
     }
 
-    /** {@return true when all eight numeric axes are zero (the preset name is ignored)} */
+    /** {@return true when all legacy and advanced numeric axes are zero (preset name ignored)} */
     public boolean isStock() {
+        return baseIsStock() && (advanced == null || advanced.isStock());
+    }
+
+    /** {@return true when only the legacy eight axes are zero} */
+    public boolean baseIsStock() {
         return gearRatio == 0f && driftBalance == 0f && brakeBias == 0f && suspension == 0f
                 && steeringRatio == 0f && diffSplit == 0f && diffAccel == 0f && diffCoast == 0f;
+    }
+
+    /** {@return a copy with the advanced axes replaced; stock when {@code axes} is null} */
+    public VehicleTuning withAdvanced(GroundTuningAxes axes) {
+        GroundTuningAxes effective = axes == null ? GroundTuningAxes.STOCK : axes;
+        return new VehicleTuning(gearRatio, driftBalance, brakeBias, suspension, steeringRatio,
+                diffSplit, diffAccel, diffCoast, presetName, effective);
+    }
+
+    /** {@return a copy carrying only the legacy eight axes (advanced reset to stock)} */
+    public VehicleTuning withoutAdvanced() {
+        return advanced == null || advanced.isStock() ? this : withAdvanced(GroundTuningAxes.STOCK);
     }
 
     /**
@@ -88,6 +132,18 @@ public record VehicleTuning(
      * @return the normalized tuning; {@code this} when nothing changed
      */
     public VehicleTuning clampTo(GroundTuningBounds bounds, DriveLayout drivetrain) {
+        return clampTo(bounds, GroundAdvancedTuningSpec.FULL, drivetrain);
+    }
+
+    /**
+     * Full clamp used by the server resolver: legacy bounds, the pack's advanced window and the
+     * drivetrain capability invariants. A vehicle without a declared drivetrain cannot keep a
+     * preload or differential offset because those fields would be silently ignored by the solver.
+     *
+     * @return the normalized tuning; {@code this} when nothing changed
+     */
+    public VehicleTuning clampTo(GroundTuningBounds bounds, GroundAdvancedTuningSpec advancedSpec,
+                                 DriveLayout drivetrain) {
         GroundTuningBounds effectiveBounds = bounds == null ? GroundTuningBounds.FULL : bounds;
         float g = effectiveBounds.clampGear(gearRatio);
         float d = effectiveBounds.clampDrift(driftBalance);
@@ -100,12 +156,18 @@ public record VehicleTuning(
         if (drivetrain == null || drivetrain.type() != DriveLayout.Type.AWD) {
             split = 0f;
         }
+        GroundTuningAxes originalAdvanced = advanced == null ? GroundTuningAxes.STOCK : advanced;
+        GroundTuningAxes clampedAdvanced = originalAdvanced.clampTo(advancedSpec);
+        if (drivetrain == null) {
+            clampedAdvanced = clampedAdvanced.withAxis(20, 0f);
+        }
         if (g == gearRatio && d == driftBalance && b == brakeBias && s == suspension
                 && t == steeringRatio && split == diffSplit && accel == diffAccel
-                && coast == diffCoast) {
+                && coast == diffCoast && clampedAdvanced.equals(originalAdvanced)) {
             return this;
         }
-        return new VehicleTuning(g, d, b, s, t, split, accel, coast, presetName);
+        return new VehicleTuning(g, d, b, s, t, split, accel, coast, presetName,
+                clampedAdvanced);
     }
 
     /**

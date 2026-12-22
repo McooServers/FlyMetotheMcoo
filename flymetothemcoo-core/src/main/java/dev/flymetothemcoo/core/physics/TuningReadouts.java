@@ -103,6 +103,74 @@ public final class TuningReadouts {
         };
     }
 
+    // ------------------------------------------------------------ advanced units
+
+    /** Baseline front/rear tire pressure shown at stock, in PSI. */
+    public static final float STOCK_TIRE_PRESSURE_PSI = 32.0f;
+    /** Baseline camber at stock, in degrees. */
+    public static final float STOCK_CAMBER_DEGREES = -1.0f;
+    /** Baseline anti-roll bar stiffness shown at stock. */
+    public static final float STOCK_ARB_STIFFNESS = 33.0f;
+    /** Baseline spring rate shown at stock, in N/mm. */
+    public static final float STOCK_SPRING_RATE_N_PER_MM = 70.0f;
+    /** Baseline damper rate shown at stock, in kN·s/m. */
+    public static final float STOCK_DAMPING_KN_S_PER_M = 4.5f;
+
+    /** Maps a normalized tire-pressure axis to the displayed PSI (24..40, baseline 32). */
+    public static float tirePressurePsi(float axis) {
+        return STOCK_TIRE_PRESSURE_PSI + 8f * clamp(axis, -1f, 1f);
+    }
+
+    /**
+     * Maps a normalized camber axis to degrees: {@code -5°..+1°} with the stock {@code -1°}.
+     * Negative half-travel is wider so the realistic negative-camber range fits.
+     */
+    public static float camberDegrees(float axis) {
+        float v = clamp(axis, -1f, 1f);
+        return v >= 0f ? STOCK_CAMBER_DEGREES + 2f * v
+                : STOCK_CAMBER_DEGREES + 4f * v;
+    }
+
+    /** Maps a normalized toe axis to degrees ({@code -1°..+1°}, baseline {@code 0°}). */
+    public static float toeDegrees(float axis) {
+        return clamp(axis, -1f, 1f);
+    }
+
+    /** Maps a normalized anti-roll-bar axis to its displayed stiffness (1..65). */
+    public static float arbStiffness(float axis) {
+        return STOCK_ARB_STIFFNESS + 32f * clamp(axis, -1f, 1f);
+    }
+
+    /** Maps a normalized spring axis to N/mm (20..120). */
+    public static float springRateNPerMm(float axis) {
+        return STOCK_SPRING_RATE_N_PER_MM + 50f * clamp(axis, -1f, 1f);
+    }
+
+    /** Maps a normalized damper axis to kN·s/m (1..8). */
+    public static float dampingKnSPerM(float axis) {
+        return STOCK_DAMPING_KN_S_PER_M + 3.5f * clamp(axis, -1f, 1f);
+    }
+
+    /** Maps a non-negative downforce axis to a display-only kgf figure at 30 m/s. */
+    public static float downforceKgf(float axis) {
+        return Math.max(0f, clamp(axis, -1f, 1f)) * 120f;
+    }
+
+    /** Maps a normalized brake-bias axis to the front axle share percentage (40..70). */
+    public static float brakeFrontPercent(float axis) {
+        return 55f + 15f * clamp(axis, -1f, 1f);
+    }
+
+    /** Maps a normalized brake-pressure axis to the displayed percentage (65..135). */
+    public static float brakePressurePercent(float axis) {
+        return 100f + 35f * clamp(axis, -1f, 1f);
+    }
+
+    /** Maps a non-negative LSD-preload axis to the displayed percentage (0..100). */
+    public static float lsdPreloadPercent(float axis) {
+        return Math.max(0f, clamp(axis, -1f, 1f)) * 100f;
+    }
+
     private static String format(String pattern, float value) {
         return String.format(Locale.ROOT, pattern, value);
     }

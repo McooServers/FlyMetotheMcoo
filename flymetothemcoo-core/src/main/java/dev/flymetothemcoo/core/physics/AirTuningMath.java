@@ -92,10 +92,11 @@ public final class AirTuningMath {
         VehicleProperties base = definition.iaProperties();
         float fuel = definition.fuelConsumption();
         float reaction = definition.engineReactionSpeed();
-        if (tuning == null || tuning.isStock()) {
+        VehicleTuning baseTuning = tuning == null ? null : tuning.withoutAdvanced();
+        if (baseTuning == null || baseTuning.isStock()) {
             return new EffectiveAirPhysics(base, fuel, reaction);
         }
-        VehicleTuning clamped = tuning.clampTo(definition.airTuningBounds(), null);
+        VehicleTuning clamped = baseTuning.clampTo(definition.airTuningBounds(), null);
         if (clamped.isStock()) {
             return new EffectiveAirPhysics(base, fuel, reaction);
         }
