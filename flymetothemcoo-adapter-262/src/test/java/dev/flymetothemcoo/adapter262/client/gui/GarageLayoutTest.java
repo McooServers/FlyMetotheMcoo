@@ -1,8 +1,14 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.core.net.VehicleViews.DefView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
+import java.lang.reflect.Field;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -36,7 +42,10 @@ class GarageLayoutTest {
     }
 
     @Test
-    void tenMaintenanceMaterialAndFuelSlotsStayAboveTheirButtons() {
+    void maintenanceModalRestoresOriginalSizeAndUsesAnIconEntry() {
+        assertEquals(320f, VehicleMaintenanceModal.WIDTH);
+        assertEquals(224f, VehicleMaintenanceModal.HEIGHT);
+        assertEquals(204f, VehicleMaintenanceModal.contentBottom());
         assertEquals(10, VehicleMaintenanceModal.MAX_SINGLE_ROW_MATERIALS);
         float tenthSlotRight = VehicleMaintenanceModal.SLOT_LEFT
                 + 9 * VehicleMaintenanceModal.SLOT_PITCH + VehicleMaintenanceModal.SLOT_SIZE;
@@ -52,27 +61,63 @@ class GarageLayoutTest {
                 "fuel slots must not be covered by the refuel button");
         assertTrue(VehicleMaintenanceModal.REFUEL_BUTTON_TOP + 20f
                         <= VehicleMaintenanceModal.contentBottom(),
-                "refuel button must stay inside the taller maintenance modal");
-        assertTrue(VehicleMaintenanceModal.TUNING_BUTTON_TOP > VehicleMaintenanceModal.REFUEL_BUTTON_TOP,
-                "the tuning entry must sit below the refuel button");
-        assertTrue(VehicleMaintenanceModal.TUNING_BUTTON_TOP + 20f
-                        <= VehicleMaintenanceModal.contentBottom(),
-                "the tuning entry must stay inside the maintenance modal");
+                "refuel button must stay inside the restored 320x224 modal");
+        for (Field field : VehicleMaintenanceModal.class.getDeclaredFields()) {
+            assertFalse(field.getName().equals("tuningButton"),
+                    "the temporary third tuning button must be removed");
+        }
     }
 
     @Test
-    void tuningModalScrollRowsAndFixedActionBarDoNotOverlap() {
+    void tuningModalUsesCompactRealValueLayoutWithoutOreScrollPane() {
         assertEquals(320f, VehicleTuningModal.WIDTH);
-        assertEquals(260f, VehicleTuningModal.HEIGHT);
+        assertEquals(224f, VehicleTuningModal.HEIGHT);
         assertTrue(VehicleTuningModal.SCROLL_TOP + VehicleTuningModal.SCROLL_HEIGHT
                         <= VehicleTuningModal.ACTION_BUTTON_TOP,
                 "the scrolling area must end above the fixed action bar");
         assertTrue(VehicleTuningModal.ACTION_BUTTON_TOP + VehicleTuningModal.ACTION_BUTTON_HEIGHT
                         <= VehicleTuningModal.HEIGHT - 20f,
-                "the action bar must stay inside the modal content area");
+                "all four action buttons must stay inside the 204px content area");
+        assertTrue(VehicleTuningModal.actionButtonRight(3) <= 320f - 8f,
+                "the fourth action button must stay inside the modal");
+        assertTrue(VehicleTuningModal.SLIDER_LEFT + VehicleTuningModal.SLIDER_WIDTH
+                        <= VehicleTuningModal.VALUE_LEFT,
+                "the wider slider must not overlap the value column");
         assertTrue(VehicleTuningModal.VALUE_LEFT + VehicleTuningModal.VALUE_WIDTH
                         <= VehicleTuningModal.CONTENT_WIDTH,
                 "the live value column must stay inside the scroll content");
+        assertNoOreScrollPane(VehicleTuningModal.class);
+        assertNoOreScrollPane(VehicleTuningImportModal.class);
+
+        TuningStockView groundStock = new TuningStockView(
+                28f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);
+        DefView ground = defView("GROUND", "GROUND_BASIC", groundStock);
+        assertEquals("28.0 m/s", VehicleTuningModal.axisValueText(ground, 0, 0f, false));
+        assertEquals("0.90 G", VehicleTuningModal.axisValueText(ground, 1, 0f, false));
+        assertEquals("14.0 m/s\u00B2", VehicleTuningModal.axisValueText(ground, 2, 0f, false));
+        assertEquals("55%", VehicleTuningModal.axisValueText(ground, 3, 0f, false));
+        assertEquals("90\u00B0/s", VehicleTuningModal.axisValueText(ground, 4, 0f, false));
+        assertFalse(VehicleTuningModal.axisValueText(ground, 0, 0f, false).contains("原厂"),
+                "the stock readout must be a real physical value");
+
+        TuningStockView airStock = new TuningStockView(
+                120f, 1f, 0f, 3.5f, 0.97f, 30f, 0.02f, 0f);
+        DefView air = defView("AIR", "AIRPLANE", airStock);
+        assertEquals("30\u00B0/s", VehicleTuningModal.axisValueText(air, 1, 0f, false));
+        assertEquals("0.97", VehicleTuningModal.axisValueText(air, 3, 0f, false));
+    }
+
+    private static DefView defView(String type, String flightProfile, TuningStockView stock) {
+        return new DefView("p:car", "Car", "vehicle.car.name", type, 0, true, false,
+                List.of(), List.of(), List.of(), false, "", 30f, 0, 100f, 1, false, 100f,
+                TuningBoundsView.LOCKED, flightProfile, stock);
+    }
+
+    private static void assertNoOreScrollPane(Class<?> type) {
+        for (Field field : type.getDeclaredFields()) {
+            assertFalse(field.getType().getName().contains("OreScrollPane"),
+                    type.getSimpleName() + " must not use OreScrollPane");
+        }
     }
 
     @Test

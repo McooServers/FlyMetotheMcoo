@@ -163,12 +163,63 @@ public final class VehicleViews {
         }
     }
 
+    /**
+     * Server-authored stock physical baseline for the L2 tuning readouts.
+     *
+     * <p>Ground vehicles fill the six real physics values straight from their
+     * {@code GroundPhysicsConfig}; air vehicles map the profile-specific IA stats onto the same
+     * slots so the client can render real units without inventing numbers. {@link #EMPTY} keeps
+     * old constructors and old cached snapshots binary-compatible.</p>
+     *
+     * @param maxForwardSpeedMps      ground top speed or the profile cruise/climb basis (m/s)
+     * @param accelerationMps2        ground acceleration or air throttle acceleration
+     * @param gripG                   ground mechanical grip in G (air keeps zero)
+     * @param brakingMps2             ground braking or the profile pitch/brake basis
+     * @param suspensionStiffness     ground spring stiffness or air damping retention (0..1)
+     * @param turnRateMaxDegPerSec    ground steering rate or air yaw/roll authority (°/s)
+     * @param fuelConsumption         authored fuel consumption basis
+     * @param auxiliary               profile extra (rotor tilt response / spaceship vertical speed)
+     */
+    public record TuningStockView(float maxForwardSpeedMps, float accelerationMps2, float gripG,
+                                  float brakingMps2, float suspensionStiffness,
+                                  float turnRateMaxDegPerSec, float fuelConsumption,
+                                  float auxiliary) {
+        public static final TuningStockView EMPTY =
+                new TuningStockView(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+
+        public TuningStockView {
+            maxForwardSpeedMps = nonNegative(maxForwardSpeedMps);
+            accelerationMps2 = nonNegative(accelerationMps2);
+            gripG = nonNegative(gripG);
+            brakingMps2 = nonNegative(brakingMps2);
+            suspensionStiffness = unit(suspensionStiffness);
+            turnRateMaxDegPerSec = nonNegative(turnRateMaxDegPerSec);
+            fuelConsumption = nonNegative(fuelConsumption);
+            auxiliary = nonNegative(auxiliary);
+        }
+
+        public boolean isEmpty() {
+            return maxForwardSpeedMps == 0f && accelerationMps2 == 0f && gripG == 0f
+                    && brakingMps2 == 0f && suspensionStiffness == 0f
+                    && turnRateMaxDegPerSec == 0f && fuelConsumption == 0f && auxiliary == 0f;
+        }
+
+        private static float nonNegative(float value) {
+            return Float.isFinite(value) ? Math.max(0f, value) : 0f;
+        }
+
+        private static float unit(float value) {
+            return Float.isFinite(value) ? Math.max(0f, Math.min(1f, value)) : 0f;
+        }
+    }
+
     public record DefView(String id, String name, String nameKey, String type, int researchLevels,
                           boolean unlocked, boolean submitted, List<MatView> craftMaterials,
                           List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
                           String description, float maxSpeed, int maxAltitude, float maxHealth,
                           int maxOwned, boolean hasAfterburner, float fuelCapacity,
-                          TuningBoundsView tuningBounds, String flightProfile) {
+                          TuningBoundsView tuningBounds, String flightProfile,
+                          TuningStockView stockValues) {
         public DefView {
             name = name == null ? "" : name;
             nameKey = nameKey == null ? "" : nameKey;
@@ -183,6 +234,20 @@ public final class VehicleViews {
             maxOwned = maxOwned <= 0 ? 1 : maxOwned;
             fuelCapacity = Float.isFinite(fuelCapacity) && fuelCapacity > 0f ? fuelCapacity : 100f;
             tuningBounds = tuningBounds == null ? TuningBoundsView.LOCKED : tuningBounds;
+            stockValues = stockValues == null ? TuningStockView.EMPTY : stockValues;
+        }
+
+        /** Compatibility constructor for callers that do not carry stock physical values. */
+        public DefView(String id, String name, String nameKey, String type, int researchLevels,
+                       boolean unlocked, boolean submitted, List<MatView> craftMaterials,
+                       List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
+                       String description, float maxSpeed, int maxAltitude, float maxHealth,
+                       int maxOwned, boolean hasAfterburner, float fuelCapacity,
+                       TuningBoundsView tuningBounds, String flightProfile) {
+            this(id, name, nameKey, type, researchLevels, unlocked, submitted, craftMaterials,
+                    repairMaterials, fuels, craftable, description, maxSpeed, maxAltitude,
+                    maxHealth, maxOwned, hasAfterburner, fuelCapacity, tuningBounds, flightProfile,
+                    TuningStockView.EMPTY);
         }
 
         /** Compatibility constructor for callers that do not carry a flight profile. */

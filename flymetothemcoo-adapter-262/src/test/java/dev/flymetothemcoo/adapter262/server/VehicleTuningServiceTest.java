@@ -13,6 +13,7 @@ import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.gui.TuningDraftSyncLogic;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
@@ -23,11 +24,16 @@ import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import dev.flymetothemcoo.core.physics.TuningResolver;
+import dev.flymetothemcoo.core.net.VehicleViews.InstView;
+import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
+import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.render.RenderConfig;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import org.junit.jupiter.api.Test;
 
 /** Server-authoritative tuning application, timing gate, reload healing and payload wiring. */
@@ -197,6 +203,34 @@ class VehicleTuningServiceTest {
         assertNull(VehicleRuntimePayloads.buildGroundConfigPayload(42, airDefinition(),
                 effective), "AIR vehicles never build a ground config payload");
         assertNull(VehicleRuntimePayloads.buildGroundConfigPayload(42, definition, null));
+    }
+
+    @Test
+    void appliedTuningSurvivesStoreReloadAndGuiReopen() {
+        UUID owner = UUID.randomUUID();
+        VehicleDefinition ground = groundDefinition(defaultConfig());
+        VehicleInstance instance = storedInstance(owner, "example:ground");
+        VehicleStore store = new VehicleStore();
+        store.put(instance);
+
+        VehicleService.TuningApplyResult result = apply(store, ground, owner,
+                instance.instanceId().toString(), tuning(), false, true, 0.0);
+        assertTrue(result.ok(), result.detail());
+        VehicleTuning applied = instance.tuning();
+
+        Tag saved = VehicleStore.CODEC.encodeStart(NbtOps.INSTANCE, store).getOrThrow();
+        VehicleStore reloaded = VehicleStore.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow();
+        VehicleInstance persisted = reloaded.ownedBy(owner).get(0);
+        assertEquals(applied, persisted.tuning(),
+                "the SavedData codec must persist all eight tuning axes");
+
+        InstView echo = new InstView(persisted.instanceId().toString(),
+                persisted.definitionId(), "Test", "", persisted.health(), 100f, persisted.fuel(),
+                50f, persisted.state().name(), new ToggleView(false, false, false, false),
+                new StatsView(0, 0, 0L, 0, 0, 0), persisted.lastUsedAt(), persisted.tuning());
+        assertEquals(applied, echo.tuning());
+        assertEquals(applied, TuningDraftSyncLogic.initialDraft(echo),
+                "reopening the editor after save/reload must keep the applied axes");
     }
 
     private static VehicleService.TuningApplyResult apply(VehicleStore store,

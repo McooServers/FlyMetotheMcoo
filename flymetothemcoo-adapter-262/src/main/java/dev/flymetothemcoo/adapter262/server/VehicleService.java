@@ -18,6 +18,7 @@ import dev.flymetothemcoo.core.net.VehicleViews.MatView;
 import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
 import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
@@ -786,7 +787,8 @@ public final class VehicleService {
                         craftPreview, repairPreview, fuels, craftable, description,
                         maxSpeed, maxAltitude, definition.maxHealth(), definition.maxOwned(),
                         hasAfterburner, definition.fuelCapacity(),
-                        tuningBoundsView(definition), definition.flightProfile()));
+                        tuningBoundsView(definition), definition.flightProfile(),
+                        tuningStockView(definition)));
             }
             for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
                 VehicleDefinition definition = DefinitionManager.current()
@@ -850,6 +852,63 @@ public final class VehicleService {
                 drivetrain == null ? 0f : drivetrain.frontTorqueRatio(),
                 drivetrain == null ? 0f : drivetrain.lsdAccel(),
                 drivetrain == null ? 0f : drivetrain.lsdCoast());
+    }
+
+    /**
+     * Projects the authored stock physical baseline used by the L2 real-value readouts.
+     *
+     * <p>Ground definitions read the immutable {@link GroundPhysicsConfig}; air definitions map
+     * the profile-specific IA stats onto the same eight slots, matching the exact fields the
+     * client-side {@code TuningReadouts} formulas consume.</p>
+     */
+    private static TuningStockView tuningStockView(VehicleDefinition definition) {
+        if (definition == null) {
+            return TuningStockView.EMPTY;
+        }
+        if (definition.isGround()) {
+            GroundPhysicsConfig physics = definition.groundPhysics();
+            if (physics == null) {
+                return TuningStockView.EMPTY;
+            }
+            return new TuningStockView(
+                    physics.maxForwardSpeed(), physics.acceleration(), physics.grip(),
+                    physics.braking(), physics.suspensionStiffness(), physics.turnRateMax(),
+                    0f, 0f);
+        }
+        if (definition.type() != VehicleType.AIR) {
+            return TuningStockView.EMPTY;
+        }
+        String profile = AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile());
+        float speed;
+        float braking;
+        float stiffness;
+        float turnRate;
+        float auxiliary;
+        if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(profile)) {
+            speed = definition.iaProperties().get(VehicleStat.SPACESHIP_FORWARD_SPEED);
+            braking = definition.iaProperties().get(VehicleStat.SPACESHIP_BRAKING);
+            stiffness = definition.iaProperties().get(VehicleStat.ROTATION_DECAY);
+            turnRate = definition.iaProperties().get(VehicleStat.YAW_SPEED);
+            auxiliary = definition.iaProperties().get(VehicleStat.SPACESHIP_VERTICAL_SPEED);
+        } else if (VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(profile)
+                || VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT.equals(profile)
+                || VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER.equals(profile)) {
+            speed = definition.iaProperties().get(VehicleStat.HELICOPTER_CLIMB_SPEED);
+            braking = definition.iaProperties().get(VehicleStat.HELICOPTER_STRAFE_SPEED);
+            stiffness = definition.iaProperties().get(VehicleStat.HELICOPTER_ATTITUDE_DAMPING);
+            turnRate = definition.iaProperties().get(VehicleStat.YAW_SPEED);
+            auxiliary = definition.iaProperties().get(VehicleStat.HELICOPTER_TILT_RESPONSE);
+        } else {
+            speed = definition.iaProperties().get(VehicleStat.ENGINE_SPEED)
+                    * AirPhysicsSolver.ENGINE_SPEED_TO_MAX_SPEED;
+            braking = definition.iaProperties().get(VehicleStat.PITCH_SPEED);
+            stiffness = definition.iaProperties().get(VehicleStat.ROTATION_DECAY);
+            turnRate = definition.iaProperties().get(VehicleStat.ROLL_FACTOR);
+            auxiliary = 0f;
+        }
+        return new TuningStockView(speed,
+                definition.iaProperties().get(VehicleStat.ACCELERATION), 0f, braking, stiffness,
+                turnRate, definition.fuelConsumption(), auxiliary);
     }
 
     private static List<MatView> craftPreview(ServerPlayer player, PlayerProfile profile,

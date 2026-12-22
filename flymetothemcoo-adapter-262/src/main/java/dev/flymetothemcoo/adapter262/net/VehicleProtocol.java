@@ -10,6 +10,7 @@ import dev.flymetothemcoo.core.net.VehicleViews.MatView;
 import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
 import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
@@ -288,6 +289,7 @@ public final class VehicleProtocol {
                             buffer.writeFloat(fuel.fuelValue());
                         }
                         writeTuningBounds(buffer, def.tuningBounds());
+                        writeTuningStock(buffer, def.stockValues());
                     }
                     buffer.writeVarInt(payload.instances.size());
                     for (InstView inst : payload.instances) {
@@ -349,10 +351,11 @@ public final class VehicleProtocol {
                                     buffer.readVarInt(), buffer.readVarInt(), buffer.readFloat()));
                         }
                         TuningBoundsView tuningBounds = readTuningBounds(buffer);
+                        TuningStockView stockValues = readTuningStock(buffer);
                         defs.add(new DefView(id, name, nameKey, type, researchLevels, unlocked, submitted,
                                 craftMaterials, repairMaterials, fuels, craftable, description,
                                 maxSpeed, maxAltitude, maxHealth, maxOwned, hasAfterburner,
-                                fuelCapacity, tuningBounds, flightProfile));
+                                fuelCapacity, tuningBounds, flightProfile, stockValues));
                     }
                     int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);
@@ -492,6 +495,24 @@ public final class VehicleProtocol {
                 buffer.readFloat(), buffer.readFloat(),
                 buffer.readBoolean(), ProtocolStrings.readBounded(buffer, 16),
                 buffer.readFloat(), buffer.readFloat(), buffer.readFloat());
+    }
+
+    private static void writeTuningStock(RegistryFriendlyByteBuf buffer, TuningStockView stock) {
+        TuningStockView value = stock == null ? TuningStockView.EMPTY : stock;
+        buffer.writeFloat(value.maxForwardSpeedMps());
+        buffer.writeFloat(value.accelerationMps2());
+        buffer.writeFloat(value.gripG());
+        buffer.writeFloat(value.brakingMps2());
+        buffer.writeFloat(value.suspensionStiffness());
+        buffer.writeFloat(value.turnRateMaxDegPerSec());
+        buffer.writeFloat(value.fuelConsumption());
+        buffer.writeFloat(value.auxiliary());
+    }
+
+    private static TuningStockView readTuningStock(RegistryFriendlyByteBuf buffer) {
+        return new TuningStockView(
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(), buffer.readFloat());
     }
 
     private static void writeTuning(RegistryFriendlyByteBuf buffer, VehicleTuning tuning) {

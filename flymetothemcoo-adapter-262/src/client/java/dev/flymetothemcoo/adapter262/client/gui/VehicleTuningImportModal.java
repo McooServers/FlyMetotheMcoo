@@ -11,12 +11,8 @@ import dev.hiore.components.OreBox;
 import dev.hiore.components.OreButton;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
-import dev.hiore.components.OreScrollPane;
-import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
-import dev.hiore.components.ScrollBarPolicy;
 import dev.hiore.components.platform.IRenderContext;
-import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
 import dev.hiore.theme.TypeRole;
 import java.util.List;
@@ -79,30 +75,24 @@ final class VehicleTuningImportModal {
         GaragePlacement.place(heading, 8f, 32f, 304f, 12f);
         content.addChild(heading);
 
-        OreBox listContent = new OreBox(context);
-        listContent.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(0f).top(0f).width(292f)
-                .height(Math.max(LIST_HEIGHT - 6f, files.size() * 22f));
+        GarageScrollViewport listViewport = new GarageScrollViewport(context);
+        GaragePlacement.place(listViewport, 8f, LIST_TOP, 304f, LIST_HEIGHT);
         if (files.isEmpty()) {
             OreLabel empty = new OreLabel(context, new LiteralText(GarageTexts.tr(
                     "flymetothemcoo.gui.tuning.import.empty", "未找到本地调教文件")),
-                    TypeRole.CAPTION, LabelOverflow.ELLIPSIS, 292);
-            GaragePlacement.place(empty, 0f, 2f, 292f, 12f);
-            listContent.addChild(empty);
+                    TypeRole.CAPTION, LabelOverflow.ELLIPSIS, 296);
+            listViewport.addEntry(empty, 0f, 2f, 296f, 12f);
         } else {
             for (int index = 0; index < files.size(); index++) {
                 String fileName = files.get(index);
                 OreButton fileButton = new OreButton(context, ButtonVariant.GHOST,
                         ControlSize.MD, new LiteralText(fileName),
                         () -> importFile(fileName));
-                GaragePlacement.button(fileButton, 0f, index * 22f, 292f, 18f);
-                listContent.addChild(fileButton);
+                listViewport.addEntry(fileButton, 0f, index * 22f, 296f, 18f);
             }
         }
-        OreScrollPane listScroll = new OreScrollPane(context, listContent,
-                ScrollBarPolicy.AUTO);
-        GaragePlacement.place(listScroll, 8f, LIST_TOP, 304f, LIST_HEIGHT);
-        content.addChild(listScroll);
+        listViewport.setContentHeight(Math.max(LIST_HEIGHT - 6f, files.size() * 22f));
+        content.addChild(listViewport);
 
         status = new ImportStatusLabel(context);
         GaragePlacement.place(status, 8f, STATUS_TOP, 304f, 14f);

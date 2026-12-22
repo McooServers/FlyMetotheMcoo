@@ -8,11 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ApplyGroundTuningPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.core.ResultCode;
+import dev.flymetothemcoo.core.gui.TuningDraftSyncLogic;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
 import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
 import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -51,6 +53,45 @@ class GroundTuningProtocolTest {
         assertEquals(0.2f, decodedBounds.stockLsdAccel());
         assertEquals(0.1f, decodedBounds.stockLsdCoast());
         assertEquals(tuning, decoded.instances().get(0).tuning());
+    }
+
+    @Test
+    void guiStateRoundTripsTuningStockView() {
+        TuningStockView stock = new TuningStockView(28f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);
+        TuningBoundsView bounds = new TuningBoundsView(
+                -0.7f, 0.7f, -0.6f, 0.65f, -0.7f, 0.7f, -0.75f, 0.7f, -0.7f, 0.7f,
+                true, "AWD", 0.4f, 0.2f, 0.1f);
+        DefView def = new DefView("p:car", "Car", "vehicle.car.name", "GROUND", 0, true, false,
+                List.of(), List.of(), List.of(), false, "", 30f, 0, 100f, 1, false, 100f,
+                bounds, "GROUND_BASIC", stock);
+        GuiStatePayload decoded = roundTrip(GuiStatePayload.CODEC,
+                new GuiStatePayload("req", 0, ResultCode.OK, "", List.of(def), List.of(),
+                        List.of()));
+        assertEquals(stock, decoded.defs().get(0).stockValues());
+    }
+
+    @Test
+    void appliedTuningEchoesAfterGuiStateRoundTripAndReopenUsesServerValue() {
+        TuningStockView stock = new TuningStockView(28f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);
+        TuningBoundsView bounds = new TuningBoundsView(
+                -0.7f, 0.7f, -0.6f, 0.65f, -0.7f, 0.7f, -0.75f, 0.7f, -0.7f, 0.7f,
+                true, "AWD", 0.4f, 0.2f, 0.1f);
+        DefView def = new DefView("p:car", "Car", "vehicle.car.name", "GROUND", 0, true, false,
+                List.of(), List.of(), List.of(), false, "", 30f, 0, 100f, 1, false, 100f,
+                bounds, "GROUND_BASIC", stock);
+        VehicleTuning saved = new VehicleTuning(
+                0.31f, -0.22f, 0.13f, 0.44f, -0.35f, 0.2f, -0.1f, 0.05f, "Hill");
+        InstView instance = new InstView(INSTANCE_ID, "p:car", "Car", "vehicle.car.name",
+                100f, 100f, 50f, 60f, "STORED", new ToggleView(false, false, false, false),
+                new StatsView(0, 0, 0L, 0, 0, 0), 0L, saved);
+        GuiStatePayload decoded = roundTrip(GuiStatePayload.CODEC,
+                new GuiStatePayload("req", 0, ResultCode.OK, "", List.of(def), List.of(instance),
+                        List.of()));
+        VehicleTuning echoed = decoded.instances().get(0).tuning();
+        assertEquals(saved, echoed, "the saved axes must survive the GuiStatePayload echo");
+        assertEquals(saved, TuningDraftSyncLogic.initialDraft(decoded.instances().get(0)),
+                "reopening the editor must seed the draft from the server snapshot");
+        assertFalse(echoed.isStock(), "the reopened draft must not reset to stock");
     }
 
     @Test
