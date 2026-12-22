@@ -232,14 +232,17 @@ final class VehicleGroundRuntime {
             boolean supported = height > level.getMinY()
                     && height >= solver.y() - config.suspensionTravel() - .1;
             // Reuse the last successful height probe even on DEFAULT tyres. No extra
-            // world reads, and a parked vehicle skips material classification.
+            // world reads. A manned vehicle classifies loose material from the first tick so the
+            // DEFAULT tyre reaches the ROAD four-wheel grip baseline immediately; a coasting
+            // vehicle still does too. Unmanned parked vehicles are skipped by the dormant cache
+            // above, so the extra classification never reaches a stationary parking tick.
             wheelSupports[index] = supported ? lastSupport : null;
-            if (horizontalSpeed > 1.0E-4 && wheelSupports[index] != null) {
+            if ((hasControl || horizontalSpeed > 1.0E-4) && wheelSupports[index] != null) {
                 looseDrag += looseResistance(wheelSupports[index]) * .25f;
             }
         }
         if (sampleTires || looseDrag > 0) {
-            float rain = (looseDrag > 0 || runtime.controls().drift()) && level.isRaining()
+            float rain = runtime.controls().drift() && level.isRaining()
                     ? level.getRainLevel(1f) : 0f;
             for (int index = 0; index < 4; index++) {
                 BlockState block = wheelSupports[index];
@@ -269,7 +272,7 @@ final class VehicleGroundRuntime {
                 inWater, front, rear, looseDrag);
     }
 
-    private static float looseResistance(BlockState state) {
+    static float looseResistance(BlockState state) {
         if (state.is(BlockTags.SAND)) return 1.5f;
         if (state.is(Blocks.GRAVEL) || state.is(BlockTags.CONCRETE_POWDERS)) return 1f;
         return 0f;

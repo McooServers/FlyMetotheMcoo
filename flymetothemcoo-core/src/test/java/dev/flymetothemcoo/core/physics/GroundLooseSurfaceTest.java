@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.core.physics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.core.VehicleInput;
@@ -12,14 +13,35 @@ class GroundLooseSurfaceTest {
     }
 
     private static GroundPhysicsSolver moving(double speed) {
+        return moving(speed, 0);
+    }
+
+    private static GroundPhysicsSolver moving(double forwardSpeed, double lateralSpeed) {
         var solver = new GroundPhysicsSolver(GroundPhysicsConfig.defaultsFor(GroundProfile.STREET),
                 0, 64, 0, 0);
         var s = solver.state();
-        solver.restore(new VehiclePhysicsState(s.x(), s.y(), s.z(), 0, 0, speed / 20,
+        solver.restore(new VehiclePhysicsState(s.x(), s.y(), s.z(), lateralSpeed / 20, 0,
+                forwardSpeed / 20,
                 s.yaw(), s.pitch(), s.roll(), s.enginePower(), s.engineTarget(), s.engineRotation(),
                 s.fuel(), s.maxFuel(), s.health(), s.maxHealth(), true, true, false,
                 s.pressingX(), s.pressingY(), s.pressingZ()));
         return solver;
+    }
+
+    private static GroundPhysicsSolver airborne(double speed) {
+        var solver = new GroundPhysicsSolver(GroundPhysicsConfig.defaultsFor(GroundProfile.STREET),
+                0, 80, 0, 0);
+        var s = solver.state();
+        solver.restore(new VehiclePhysicsState(s.x(), s.y(), s.z(), 0, 0, speed / 20,
+                s.yaw(), s.pitch(), s.roll(), s.enginePower(), s.engineTarget(), s.engineRotation(),
+                s.fuel(), s.maxFuel(), s.health(), s.maxHealth(), false, true, false,
+                s.pressingX(), s.pressingY(), s.pressingZ()));
+        return solver;
+    }
+
+    private static VehiclePhysicsInput frame(float throttle, float drag, boolean inLava) {
+        return new VehiclePhysicsInput(new VehicleInput(0, throttle, 0f, 0f, false, false),
+                true, false, inLava, 64, false, 0f, surface(drag), false, false, 0f);
     }
 
     private static float drive(double speed, float throttle, boolean drift, float drag, int ticks) {
@@ -68,5 +90,46 @@ class GroundLooseSurfaceTest {
         assertEquals(0, new GroundTerrainSample(.6f, true, 64, 64, 64, 64, false, .2f, .2f).looseDrag());
         assertEquals(0, surface(Float.NaN).looseDrag());
         assertEquals(0, surface(-1).looseDrag());
+    }
+
+    @Test
+    void looseSurfaceScalesLateralSpeedWithoutSignFlip() {
+        var hard = moving(20, 8);
+        var loose = moving(20, 8);
+        hard.step(frame(0, 0, false));
+        loose.step(frame(0, 1, false));
+        float hardLateral = (float) (hard.vx() * 20);
+        float looseLateral = (float) (loose.vx() * 20);
+        assertTrue(hardLateral > 0);
+        assertTrue(looseLateral < hardLateral - .05f);
+        assertTrue(looseLateral > 0);
+        assertTrue(loose.groundState().forwardSpeedMps() < hard.groundState().forwardSpeedMps());
+    }
+
+    @Test
+    void airborneVehicleSkipsLooseResistance() {
+        var hard = airborne(20);
+        var loose = airborne(20);
+        for (int i = 0; i < 10; i++) {
+            hard.step(frame(0, 0, false));
+            loose.step(frame(0, 1.5f, false));
+        }
+        assertFalse(hard.onGround());
+        assertFalse(loose.onGround());
+        assertEquals(hard.vx(), loose.vx(), 1e-12);
+        assertEquals(hard.vz(), loose.vz(), 1e-12);
+        assertEquals(hard.vy(), loose.vy(), 1e-12);
+    }
+
+    @Test
+    void lavaVehicleSkipsLooseResistance() {
+        var hard = moving(20);
+        var loose = moving(20);
+        for (int i = 0; i < 10; i++) {
+            hard.step(frame(0, 0, true));
+            loose.step(frame(0, 1.5f, true));
+        }
+        assertEquals(hard.vx(), loose.vx(), 1e-12);
+        assertEquals(hard.vz(), loose.vz(), 1e-12);
     }
 }
