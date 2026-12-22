@@ -1,0 +1,152 @@
+package dev.flymetothemcoo.adapter262.server;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.fabricmc.loader.api.FabricLoader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Server-owner configuration persisted to {@code config/flymetothemcoo/server.json}.
+ *
+ * <p>Only server-side presentation policy lives here; vehicle economy, ownership and durability
+ * remain authoritative in the world store and are never controlled by this class. The file is
+ * created with defaults on first boot, tolerates the legacy {@code broadcast_vehicle_destroyed}
+ * spelling, and is reloaded together with the vehicle packs by
+ * {@code /flymetothemcoo reload}.</p>
+ */
+public final class ServerConfig {
+    private static final Logger LOGGER = LoggerFactory.getLogger(
+            FlyMeToTheMcoo.MOD_ID + "/server-config");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    public static final String FILE_NAME = "server.json";
+    static final String KEY_BROADCAST_VEHICLE_DESTROYED = "broadcastVehicleDestroyed";
+    static final String LEGACY_KEY_BROADCAST_VEHICLE_DESTROYED = "broadcast_vehicle_destroyed";
+
+    private static volatile ServerConfig instance;
+
+    private boolean broadcastVehicleDestroyed = true;
+
+    private ServerConfig() {
+    }
+
+    /** Loads the configuration once at startup, writing the default file when it is missing. */
+    public static ServerConfig load() {
+        ServerConfig loaded = loadFrom(configFile());
+        instance = loaded;
+        return loaded;
+    }
+
+    /** Hot-reload entry used by {@code /flymetothemcoo reload}; never throws. */
+    public static ServerConfig reload() {
+        ServerConfig loaded = loadFrom(configFile());
+        instance = loaded;
+        LOGGER.info("[server-config] reloaded {} (broadcastVehicleDestroyed={})",
+                configFile(), loaded.broadcastVehicleDestroyed);
+        return loaded;
+    }
+
+    public static ServerConfig get() {
+        ServerConfig current = instance;
+        return current == null ? load() : current;
+    }
+
+    /**
+     * Reads one file into a fresh instance. Missing files are created with defaults; corrupt
+     * files are left untouched and fall back to defaults so a typo never crashes the server.
+     */
+    static ServerConfig loadFrom(Path file) {
+        ServerConfig settings = new ServerConfig();
+        if (Files.isRegularFile(file)) {
+            try {
+                String raw = Files.readString(file, StandardCharsets.UTF_8);
+                settings.read(JsonParser.parseString(raw).getAsJsonObject());
+            } catch (RuntimeException | IOException exception) {
+                LOGGER.warn("[server-config] ignoring corrupt {} (using defaults): {}",
+                        file, exception.toString());
+            }
+        } else {
+            settings.write(file);
+            LOGGER.info("[server-config] created default {}", file);
+        }
+        return settings;
+    }
+
+    /** Persists the current values with pretty printing so the file stays easy to edit. */
+    public void save() {
+        write(configFile());
+    }
+
+    private void write(Path file) {
+        try {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, toJsonPretty(), StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            LOGGER.warn("[server-config] could not persist {}: {}", file, exception.toString());
+        }
+    }
+
+    /** Disk-free parser used by unit tests. */
+    static ServerConfig fromJsonForTest(String raw) {
+        ServerConfig settings = new ServerConfig();
+        try {
+            settings.read(JsonParser.parseString(raw).getAsJsonObject());
+        } catch (RuntimeException exception) {
+            LOGGER.warn("[server-config] ignoring corrupt server.json: {}", exception.toString());
+        }
+        return settings;
+    }
+
+    /** Disk-free serialiser used by unit tests. */
+    String toJsonForTest() {
+        return toJsonPretty();
+    }
+
+    private String toJsonPretty() {
+        return GSON.toJson(toJson());
+    }
+
+    private JsonObject toJson() {
+        JsonObject json = new JsonObject();
+        json.addProperty(KEY_BROADCAST_VEHICLE_DESTROYED, broadcastVehicleDestroyed);
+        return json;
+    }
+
+    private void read(JsonObject json) {
+        if (json.has(KEY_BROADCAST_VEHICLE_DESTROYED)) {
+            broadcastVehicleDestroyed = optBoolean(json, KEY_BROADCAST_VEHICLE_DESTROYED, true);
+        } else if (json.has(LEGACY_KEY_BROADCAST_VEHICLE_DESTROYED)) {
+            broadcastVehicleDestroyed = optBoolean(json, LEGACY_KEY_BROADCAST_VEHICLE_DESTROYED, true);
+        }
+    }
+
+    private static boolean optBoolean(JsonObject json, String key, boolean fallback) {
+        try {
+            return json.get(key).getAsBoolean();
+        } catch (RuntimeException exception) {
+            return fallback;
+        }
+    }
+
+    private static Path configFile() {
+        return FabricLoader.getInstance().getConfigDir()
+                .resolve(FlyMeToTheMcoo.MOD_ID).resolve(FILE_NAME);
+    }
+
+    public boolean broadcastVehicleDestroyed() {
+        return broadcastVehicleDestroyed;
+    }
+
+    public void setBroadcastVehicleDestroyed(boolean value) {
+        broadcastVehicleDestroyed = value;
+        save();
+    }
+}

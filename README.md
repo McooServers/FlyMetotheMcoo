@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.69.137+26.2**
+当前版本 **26.70.137+26.2**
 
 配合 Aerobatics 1.6.1，特技直升机角落仪表显示总距、旋翼转速、负载和升降速度。正值为爬升，负值为下降。两端均需支持旋翼遥测。
 
@@ -67,8 +67,9 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - **按距离耗油**：以 `blocks_per_fuel` 计算实际行驶/飞行距离消耗；每件燃料默认 +1 点，维护页
   按住「加注燃料」可连续补充。
 - **可配置维度限制**：`allowed_dimensions` 决定载具可以在哪些维度召唤，默认仅主世界。
-- **撞击安全速度**：低速碰撞不扣耐久；超过包内安全速度后按超速量递增扣耐久，载具**永不永久
-  销毁**，耐久见底只会停机，可维修恢复。
+- **撞击安全速度与全服播报**：低速碰撞不扣耐久；超过包内安全速度后按超速量递增扣耐久，载具**永不永久
+  销毁**，耐久见底只会停机，可维修恢复。服务端可在 `config/flymetothemcoo/server.json` 配置
+  `broadcastVehicleDestroyed`（默认开启），玩家驾驶载具使耐久跌至 ≤1% 或入水归零时全服播报。
 - **固定翼起降**由载具包的 `physics.takeoff_roll_distance` 和 `physics.landing_brake_distance`
   分别配置，服务器负责计算实际滑跑与落地全刹。
 - **翼尖凝结雾**由装 Mod 的客户端沿固定翼航迹绘制。低速时贴着翼尖，高速时拉长，逐渐变宽、卷绕并散开。
@@ -102,7 +103,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.69.137+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.70.137+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

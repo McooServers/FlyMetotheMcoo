@@ -625,6 +625,7 @@ public static void register() {
     private static int reloadDefinitions(CommandSourceStack source) {
         var report = DefinitionManager.reloadWithReport(
                 net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir(), LOGGER);
+        ServerConfig.reload();
         MinecraftServer server = source.getServer();
         var cleanupStats = VehicleCleanup.cleanupRemovedDefinitions(server, report.removedDefIds());
         int sanitizedTunings = VehicleService.sanitizeTuningsAfterReload(server);
@@ -634,12 +635,13 @@ public static void register() {
                 source.getTextName(), report.loadedCount(), report.errors().size(),
                 report.removedDefIds().size(), cleanupStats.proxiesRemoved(),
                 cleanupStats.instancesRemoved(), sanitizedTunings);
-        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
-                "Reloaded %d vehicle definitions (errors=%d, removed=%d, proxiesRemoved=%d, "
-                        + "instancesRemoved=%d, tuningsSanitized=%d).",
-                report.loadedCount(), report.errors().size(), report.removedDefIds().size(),
-                cleanupStats.proxiesRemoved(), cleanupStats.instancesRemoved(), sanitizedTunings)),
-                true);
+        List<Component> feedback = ReloadFeedbackFormatter.format(
+                report.loadedCount(), report.errors().size(), report.errors(),
+                report.removedDefIds().size(), cleanupStats.proxiesRemoved(),
+                cleanupStats.instancesRemoved(), sanitizedTunings);
+        for (Component line : feedback) {
+            source.sendSuccess(() -> line, false);
+        }
         return 1;
     }
 

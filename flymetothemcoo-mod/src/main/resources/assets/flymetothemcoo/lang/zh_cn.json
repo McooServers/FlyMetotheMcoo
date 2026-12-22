@@ -361,5 +361,15 @@
   "flymetothemcoo.gui.tuning.status.saved": "已生效 %d 项自定义调校",
   "flymetothemcoo.gui.tuning.status.stock": "当前为出厂基准配置",
   "flymetothemcoo.gui.tuning.no_telemetry": "暂无遥测数据",
-  "flymetothemcoo.gui.tuning.send_failed": "当前连接不可用，无法发送调校请求"
+  "flymetothemcoo.gui.tuning.send_failed": "当前连接不可用，无法发送调校请求",
+  "flymetothemcoo.broadcast.vehicle_destroyed": "%s 的载具 [%s] 被摧毁了",
+  "flymetothemcoo.command.reload.title": "[FlyMe] 载具包与服务端配置重载完成",
+  "flymetothemcoo.command.reload.loaded": "  已加载载具包：%d",
+  "flymetothemcoo.command.reload.errors": "  加载错误：%d",
+  "flymetothemcoo.command.reload.removed": "  已移除载具包：%d",
+  "flymetothemcoo.command.reload.proxies_removed": "  已清理代理实体：%d",
+  "flymetothemcoo.command.reload.instances_removed": "  已清理载具实例：%d",
+  "flymetothemcoo.command.reload.tunings_sanitized": "  已修正调校实例：%d",
+  "flymetothemcoo.command.reload.error_entry": "  - %s",
+  "flymetothemcoo.command.reload.error_more": "  还有 %d 条错误，详见服务端日志"
 }

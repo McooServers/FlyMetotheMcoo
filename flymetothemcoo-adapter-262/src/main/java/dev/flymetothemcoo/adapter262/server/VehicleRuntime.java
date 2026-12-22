@@ -12,6 +12,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.api.RotorStatus;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInput;
@@ -31,10 +32,13 @@ import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
+import dev.flymetothemcoo.core.runtime.VehicleDestroyBroadcastRule;
 import java.util.Collection;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -42,6 +46,8 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 import dev.flymetothemcoo.core.physics.TireType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Server-authoritative tick orchestrator for one vehicle instance.
@@ -52,6 +58,7 @@ import dev.flymetothemcoo.core.physics.TireType;
  * lambdas, temporary objects or wrapper collections.</p>
  */
 public final class VehicleRuntime {
+    private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/runtime");
     private static final int HUD_INTERVAL = 2;
     private static final int PERSIST_INTERVAL_TICKS = 20;
     /** Eight ticks at 20 Hz = 400 ms between accepted horn requests (anti-spam). */
@@ -67,6 +74,7 @@ public final class VehicleRuntime {
     private final VehicleCollisionResolver collision;
     private final VehicleGroundRuntime ground;
     private final VehicleRuntimeActuators actuators;
+    private final VehicleDestroyBroadcastRule destroyBroadcast;
     /** Effective (tuned) ground config, cached once per instance; null for AIR vehicles. */
     private GroundPhysicsConfig effectiveGroundPhysics;
     /** Effective (tuned) air physics, cached once per instance; null for GROUND vehicles. */
@@ -102,6 +110,7 @@ public final class VehicleRuntime {
         this.collision = new VehicleCollisionResolver(this);
         this.ground = new VehicleGroundRuntime(this);
         this.actuators = new VehicleRuntimeActuators(this);
+        this.destroyBroadcast = new VehicleDestroyBroadcastRule(solver.health(), solver.maxHealth());
     }
 
     public UUID owner() {
@@ -504,6 +513,10 @@ public final class VehicleRuntime {
         long entityStart = profiled ? System.nanoTime() : 0L;
         applyToEntity();
         syncInstance();
+        if (destroyBroadcast.update(ServerConfig.get().broadcastVehicleDestroyed(),
+                pilot != null, solver.health(), solver.maxHealth())) {
+            broadcastVehicleDestroyed(level, pilot);
+        }
         accumulateStats(pilot);
         if (++persistTicker >= PERSIST_INTERVAL_TICKS) {
             persistTicker = 0;
@@ -553,6 +566,31 @@ public final class VehicleRuntime {
         instance.setRotation(solver.yaw(), solver.pitch());
         instance.setFuel(solver.fuel());
         instance.setHealth(solver.health());
+    }
+
+    /**
+     * Announces a player-caused destruction to every online player, including vanilla clients.
+     *
+     * <p>Only vanilla {@link Component}/{@link ChatFormatting} is used so no registry entry or
+     * client mod is required. The vehicle name prefers the pack's {@code display.name_key} and
+     * falls back to the pack's {@code display_name} when the key is missing.</p>
+     */
+    private void broadcastVehicleDestroyed(ServerLevel level, ServerPlayer pilot) {
+        String playerName = pilot.getName().getString();
+        String nameKey = definition.performanceSummary()
+                .getOrDefault(VehicleDefinition.NAME_KEY_SUMMARY, "");
+        Component playerComponent = Component.literal(playerName).withStyle(ChatFormatting.YELLOW);
+        Component vehicleComponent = Component.translatableWithFallback(
+                nameKey.isBlank() ? definition.id() : nameKey, definition.displayName())
+                .withStyle(ChatFormatting.GOLD);
+        Component message = Component.translatableWithFallback(
+                "flymetothemcoo.broadcast.vehicle_destroyed",
+                "%s 的载具 [%s] 被摧毁了", playerComponent, vehicleComponent)
+                .withStyle(ChatFormatting.RED);
+        level.getServer().getPlayerList().broadcastSystemMessage(message, false);
+        LOGGER.info("event=broadcast.vehicle_destroyed instance={} def={} driver={} pos={} {} {}",
+                instance.instanceId(), definition.id(), playerName,
+                solver.x(), solver.y(), solver.z());
     }
 
     /**

@@ -361,5 +361,15 @@
   "flymetothemcoo.gui.tuning.status.saved": "%d custom axes active",
   "flymetothemcoo.gui.tuning.status.stock": "Factory baseline",
   "flymetothemcoo.gui.tuning.no_telemetry": "No telemetry available",
-  "flymetothemcoo.gui.tuning.send_failed": "Connection unavailable; cannot apply tuning"
+  "flymetothemcoo.gui.tuning.send_failed": "Connection unavailable; cannot apply tuning",
+  "flymetothemcoo.broadcast.vehicle_destroyed": "%s's vehicle [%s] was destroyed",
+  "flymetothemcoo.command.reload.title": "[FlyMe] Vehicle packs and server config reloaded",
+  "flymetothemcoo.command.reload.loaded": "  Vehicle packs loaded: %d",
+  "flymetothemcoo.command.reload.errors": "  Load errors: %d",
+  "flymetothemcoo.command.reload.removed": "  Vehicle packs removed: %d",
+  "flymetothemcoo.command.reload.proxies_removed": "  Proxy entities cleaned: %d",
+  "flymetothemcoo.command.reload.instances_removed": "  Vehicle instances cleaned: %d",
+  "flymetothemcoo.command.reload.tunings_sanitized": "  Tuning instances sanitized: %d",
+  "flymetothemcoo.command.reload.error_entry": "  - %s",
+  "flymetothemcoo.command.reload.error_more": "  %d more errors; see the server log"
 }

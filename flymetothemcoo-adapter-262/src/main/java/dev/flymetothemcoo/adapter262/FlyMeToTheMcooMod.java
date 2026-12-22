@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.server.PackSyncManager;
 import dev.flymetothemcoo.adapter262.server.ProxyEntityController;
+import dev.flymetothemcoo.adapter262.server.ServerConfig;
 import dev.flymetothemcoo.adapter262.server.VehicleBenchmark;
 import dev.flymetothemcoo.adapter262.server.VehicleRuntimeRegistry;
 import dev.flymetothemcoo.adapter262.server.VehicleService;
@@ -29,6 +30,7 @@ public final class FlyMeToTheMcooMod implements ModInitializer {
         Path configDir = FabricLoader.getInstance().getConfigDir();
         DefinitionManager.ensurePacksDirectory(configDir, LOGGER);
         DefinitionManager.reload(configDir, LOGGER);
+        ServerConfig.load();
         LOGGER.info("Fly Me to the Mcoo protocol {} initialized ({} vehicle definitions; no registry entries).",
                 FlyMeToTheMcoo.PROTOCOL_VERSION, DefinitionManager.current().size());
         LOGGER.info("Development hooks {} (enable with -D{}=true).",
