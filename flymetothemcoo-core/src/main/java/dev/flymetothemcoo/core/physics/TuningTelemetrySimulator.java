@@ -199,7 +199,7 @@ public final class TuningTelemetrySimulator {
         Metrics tunedMetrics = groundMetrics(tuned, tunedAxes);
         return new TuningTelemetrySnapshot(definition.id(), true, stockMetrics, tunedMetrics,
                 groundPowerCurve(stock, tuned), groundSuspensionCurve(stock, tuned),
-                groundCorneringCurve(stock, tuned), wheelBalance(definition, tuning));
+                groundCorneringCurve(stock, tuned), wheelBalance(tuned, tuning));
     }
 
     private static Metrics groundMetrics(GroundPhysicsConfig config, GroundTuningAxes axes) {
@@ -265,13 +265,22 @@ public final class TuningTelemetrySimulator {
         return curve("m/s", "G", 0f, xMax, stockY, tunedY);
     }
 
-    private static WheelBalanceSummary wheelBalance(VehicleDefinition definition,
+    private static WheelBalanceSummary wheelBalance(GroundPhysicsConfig effectiveConfig,
                                                      VehicleTuning tuning) {
         GroundTuningAxes axes = tuning == null || tuning.advanced() == null
                 ? GroundTuningAxes.STOCK : tuning.advanced();
-        DriveLayout layout = definition.groundPhysics() == null
-                ? null : definition.groundPhysics().drivetrain();
-        float frontDrive = layout == null ? 50f : switch (layout.type()) {
+        // Use the resolved (tuned) layout, never the stock one: an AWD front-torque slider must be
+        // visible in the four-wheel diagram while the user drags it without applying first.
+        DriveLayout layout = effectiveConfig == null ? null : effectiveConfig.drivetrain();
+        if (layout == null) {
+            float frontBrake = TuningReadouts.brakeFrontPercent(axes.brakeFrontBias());
+            return new WheelBalanceSummary(0f, 0f, frontBrake, 100f - frontBrake,
+                    TuningReadouts.camberDegrees(axes.camberFront()),
+                    TuningReadouts.camberDegrees(axes.camberRear()),
+                    TuningReadouts.arbStiffness(axes.arbFront()),
+                    TuningReadouts.arbStiffness(axes.arbRear()), "");
+        }
+        float frontDrive = switch (layout.type()) {
             case FWD -> 100f;
             case RWD -> 0f;
             case AWD -> layout.frontTorqueRatio() * 100f;
@@ -281,7 +290,7 @@ public final class TuningTelemetrySimulator {
                 100f - frontBrake, TuningReadouts.camberDegrees(axes.camberFront()),
                 TuningReadouts.camberDegrees(axes.camberRear()),
                 TuningReadouts.arbStiffness(axes.arbFront()),
-                TuningReadouts.arbStiffness(axes.arbRear()));
+                TuningReadouts.arbStiffness(axes.arbRear()), layout.type().name());
     }
 
     private static float[] suspensionStepResponse(GroundPhysicsConfig config) {

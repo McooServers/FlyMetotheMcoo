@@ -496,6 +496,11 @@ public final class ClientProxyStateRegistry {
         public float groundLaunchCharge;
         /** API 1.3 ground provider's rev request for the current client tick. */
         public boolean groundProviderRevving;
+        /** Latest forward throttle actually sent for this ground vehicle (native or provider). */
+        public float localThrottle;
+        /** Automatic sports-car rev scheduler (launch / kickdown / drift exit / mid-range). */
+        public final dev.flymetothemcoo.core.ia.GroundAutoRevLogic autoRev =
+                new dev.flymetothemcoo.core.ia.GroundAutoRevLogic();
         /** Automatic turn/hazard signal bits (P6-8 batch 14). */
         public boolean groundTurnLeft;
         public boolean groundTurnRight;

@@ -88,7 +88,7 @@ public final class FlyMeApi {
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
     /** Current API contract version. */
-    public static final String API_VERSION = "1.8";
+    public static final String API_VERSION = "1.9";
 
     /**
      * Read on the client thread. Returns the engine visual telemetry of the local pilot's tracked
@@ -500,6 +500,96 @@ public final class FlyMeApi {
      */
     public static synchronized void clearGroundTuningAddons() {
         groundTuningAddons = List.of();
+    }
+
+    private static volatile List<AirTuningAddon> airTuningAddons = List.of();
+
+    /**
+     * Registers an airborne tuning editor add-on (API 1.9).
+     *
+     * <p>Registration order is preserved. Registering the same add-on instance twice is a no-op.
+     * Call during client initialization; the platform evaluates the snapshot only when the tuning
+     * entry opens or the selected vehicle changes, never per GUI tick.</p>
+     *
+     * @param addon add-on instance
+     * @return true when newly registered; false for {@code null} or a duplicate instance
+     * @since 1.9
+     */
+    public static synchronized boolean registerAirTuningAddon(AirTuningAddon addon) {
+        if (addon == null) {
+            return false;
+        }
+        for (AirTuningAddon existing : airTuningAddons) {
+            if (existing == addon) {
+                return false;
+            }
+        }
+        List<AirTuningAddon> updated = new ArrayList<>(airTuningAddons);
+        updated.add(addon);
+        airTuningAddons = List.copyOf(updated);
+        return true;
+    }
+
+    /**
+     * Removes a previously registered airborne tuning add-on.
+     *
+     * @param addon add-on instance
+     * @return true when the instance was registered and has been removed
+     * @since 1.9
+     */
+    public static synchronized boolean unregisterAirTuningAddon(AirTuningAddon addon) {
+        if (addon == null) {
+            return false;
+        }
+        for (AirTuningAddon existing : airTuningAddons) {
+            if (existing == addon) {
+                List<AirTuningAddon> updated = new ArrayList<>(airTuningAddons);
+                updated.remove(existing);
+                airTuningAddons = List.copyOf(updated);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@return true when at least one airborne tuning add-on is registered}
+     * @since 1.9
+     */
+    public static boolean hasRegisteredAirTuningAddon() {
+        return !airTuningAddons.isEmpty();
+    }
+
+    /**
+     * {@return the number of registered airborne tuning add-ons}
+     * @since 1.9
+     */
+    public static int registeredAirTuningAddonCount() {
+        return airTuningAddons.size();
+    }
+
+    /**
+     * Returns a registration-order airborne add-on snapshot for the platform bridge.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong></p>
+     *
+     * @return immutable snapshot in registration order
+     * @since 1.9
+     */
+    public static List<AirTuningAddon> airTuningAddonSnapshot() {
+        return airTuningAddons;
+    }
+
+    /**
+     * Removes every airborne tuning add-on.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong> Used by the
+     * compatibility bridge's test seam only; normal mods unregister their own instance.</p>
+     *
+     * @since 1.9
+     */
+    public static synchronized void clearAirTuningAddons() {
+        airTuningAddons = List.of();
     }
 
     /**

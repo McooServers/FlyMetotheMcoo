@@ -53,6 +53,8 @@ public final class ProxyModelRenderer<T extends Entity>
     private final EntityRenderer<?, ?> fallback;
     /** Reused per renderer: begin() drops any aborted recording; submit() seals vertex chunks. */
     private final DeferredRenderBuffer deferredBuffer = new DeferredRenderBuffer();
+    /** Zero-allocation envelope fallback against falling-block burial blackouts. */
+    private final VehicleLightSampler lightSampler = new VehicleLightSampler();
 
     public ProxyModelRenderer(EntityRendererProvider.Context context,
                               EntityRenderer<?, ?> fallback) {
@@ -123,7 +125,8 @@ public final class ProxyModelRenderer<T extends Entity>
             // clear the vanilla-only compensation instead of double-applying two interpolators.
             clearPassengerRenderOffset(state);
             state.entity = entity;
-            state.light = getPackedLightCoords(entity, tickDelta);
+            state.light = lightSampler.resolve(entity,
+                    getPackedLightCoords(entity, tickDelta));
             state.time = (entity.level().getGameTime() % 24000 + tickDelta) / 20.0f;
 
             state.modelScale = 1.0f;

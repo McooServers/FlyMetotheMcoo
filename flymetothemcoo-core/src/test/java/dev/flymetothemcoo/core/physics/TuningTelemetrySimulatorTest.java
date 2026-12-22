@@ -112,6 +112,61 @@ class TuningTelemetrySimulatorTest {
         }
     }
 
+    @Test
+    void wheelBalanceReflectsDeclaredDrivetrainAndTunedAwDSplit() {
+        GroundPhysicsConfig rwdConfig = withDrivetrain(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), DriveLayout.rwd());
+        TuningTelemetrySnapshot rearWheelDrive = TuningTelemetrySimulator.simulate(
+                definition(VehicleType.GROUND, rwdConfig,
+                        VehicleProperties.bambooHopperDefaults(),
+                        VehicleDefinition.FLIGHT_PROFILE_GROUND_BASIC), VehicleTuning.STOCK);
+        assertEquals(0f, rearWheelDrive.wheelBalance().frontDrivePercent(), 1.0E-4f);
+        assertEquals(100f, rearWheelDrive.wheelBalance().rearDrivePercent(), 1.0E-4f);
+        assertEquals("RWD", rearWheelDrive.wheelBalance().drivetrainType());
+
+        GroundPhysicsConfig awdConfig = withDrivetrain(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.OFFROAD),
+                DriveLayout.awd(0.45f, 0.40f, 0.20f));
+        VehicleDefinition awdDefinition = definition(VehicleType.GROUND, awdConfig,
+                VehicleProperties.bambooHopperDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_GROUND_BASIC);
+        TuningTelemetrySnapshot allWheelDrive = TuningTelemetrySimulator.simulate(
+                awdDefinition, VehicleTuning.STOCK);
+        assertEquals(45f, allWheelDrive.wheelBalance().frontDrivePercent(), 1.0E-4f);
+        assertEquals(55f, allWheelDrive.wheelBalance().rearDrivePercent(), 1.0E-4f);
+        assertEquals("AWD", allWheelDrive.wheelBalance().drivetrainType());
+
+        VehicleTuning frontBiased = new VehicleTuning(0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, "");
+        TuningTelemetrySnapshot tuned = TuningTelemetrySimulator.simulate(awdDefinition, frontBiased);
+        assertEquals(65f, tuned.wheelBalance().frontDrivePercent(), 1.0E-4f,
+                "the AWD front share slider must move the chassis diagram without applying");
+        assertEquals(35f, tuned.wheelBalance().rearDrivePercent(), 1.0E-4f);
+
+        TuningTelemetrySnapshot legacy = TuningTelemetrySimulator.simulate(
+                groundDefinition(), VehicleTuning.STOCK);
+        assertEquals("", legacy.wheelBalance().drivetrainType(),
+                "a pack without ground.drivetrain must not pretend a 50/50 adjustable split");
+        assertEquals(0f, legacy.wheelBalance().frontDrivePercent(), 1.0E-4f);
+        assertEquals(0f, legacy.wheelBalance().rearDrivePercent(), 1.0E-4f);
+    }
+
+    private static GroundPhysicsConfig withDrivetrain(GroundPhysicsConfig base,
+                                                      DriveLayout drivetrain) {
+        return new GroundPhysicsConfig(base.profile(), base.stepHeight(), base.maxForwardSpeed(),
+                base.maxReverseSpeed(), base.acceleration(), base.braking(), base.engineBraking(),
+                base.handbrakeDecel(), base.turnRateMax(), base.turnRateHighSpeedFactor(),
+                base.steeringSmoothing(), base.grip(), base.driftGrip(), base.driftYawGain(),
+                base.surfaceFrictionSensitivity(), base.suspensionTravel(),
+                base.suspensionStiffness(), base.suspensionDamping(), base.bodyPitchFactor(),
+                base.bodyRollFactor(), base.massKg(), base.rollingResistance(),
+                base.dragCoefficient(), base.steeringDeadzone(), base.climbSpeed(),
+                base.wheelRadius(), base.wheelbase(), base.trackWidth(), base.maxPitchDeg(),
+                base.maxRollDeg(), base.wheelPositions(), base.bodyLength(),
+                base.launchControlEnabled(), base.launchChargeSeconds(), base.launchSpeedRatio(),
+                base.tireType(), base.tuningBounds(), drivetrain, base.derived(),
+                base.advancedTuning());
+    }
+
     private static void assertAllFinite(TuningTelemetrySnapshot snapshot) {
         assertFinite(snapshot.stockMetrics());
         assertFinite(snapshot.tunedMetrics());

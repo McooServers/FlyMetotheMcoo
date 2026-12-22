@@ -21,6 +21,7 @@ import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackModelValidator;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner.EntryResult;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.physics.DriveLayout;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.render.LightDefinition;
 import java.io.IOException;
@@ -144,6 +145,32 @@ class GroundPacksEndToEndValidationTest {
         assertTrue(race < street && street < offroad,
                 "tank capacities must be RACE < STREET < OFFROAD: " + race + "/" + street + "/"
                         + offroad);
+    }
+
+    @Test
+    void officialGroundPacksDeclareTheirRealDrivetrain() {
+        Map<String, LoadedPack> packs = loadRealPacks();
+
+        DriveLayout street = packs.get("福特野马65.zip").definition().groundPhysics().drivetrain();
+        assertNotNull(street, "street Mustang must declare ground.drivetrain");
+        assertEquals(DriveLayout.Type.RWD, street.type());
+        assertEquals(0.25f, street.lsdAccel(), 1.0e-6f);
+        assertEquals(0.10f, street.lsdCoast(), 1.0e-6f);
+
+        DriveLayout race = packs.get("福特野马65赛道版.zip").definition()
+                .groundPhysics().drivetrain();
+        assertNotNull(race, "track Mustang must declare ground.drivetrain");
+        assertEquals(DriveLayout.Type.RWD, race.type());
+        assertEquals(0.55f, race.lsdAccel(), 1.0e-6f);
+        assertEquals(0.25f, race.lsdCoast(), 1.0e-6f);
+
+        DriveLayout jeep = packs.get("侏罗纪公园吉普.zip").definition()
+                .groundPhysics().drivetrain();
+        assertNotNull(jeep, "Jurassic Park Jeep must declare ground.drivetrain");
+        assertEquals(DriveLayout.Type.AWD, jeep.type());
+        assertEquals(0.45f, jeep.frontTorqueRatio(), 1.0e-6f);
+        assertEquals(0.40f, jeep.lsdAccel(), 1.0e-6f);
+        assertEquals(0.20f, jeep.lsdCoast(), 1.0e-6f);
     }
 
     @Test

@@ -63,6 +63,8 @@ public final class GroundSuspensionDynamics {
     private double rollDeg;
     private double rollVelocity;
     private boolean seeded;
+    /** Static ride-height offset from the advanced tuning (positive raises the body). */
+    private double rideHeightOffset;
 
     public GroundSuspensionDynamics(GroundPhysicsConfig config) {
         if (config == null) {
@@ -94,6 +96,7 @@ public final class GroundSuspensionDynamics {
         // behaviour because every scale is 1.
         GroundEffectiveTuning effective = config.derived() == null
                 ? GroundEffectiveTuning.STOCK : config.derived();
+        this.rideHeightOffset = clamp(effective.rideHeightOffset(), -0.08, 0.08);
         float frontStiffness = (float) clamp(stiffness * effective.springFrontScale(), 0f, 1f);
         float rearStiffness = (float) clamp(stiffness * effective.springRearScale(), 0f, 1f);
         float frontBump = (float) clamp(damping * effective.bumpFrontScale(), 0f, 1f);
@@ -210,12 +213,23 @@ public final class GroundSuspensionDynamics {
         return index >= 0 && index < WHEEL_COUNT ? wheelZetaRebound[index] : 0f;
     }
 
-    /** Current spring travel of wheel {@code index} (positive = wheel above its body mount). */
+    /**
+     * Current spring travel of wheel {@code index} (positive = wheel above its body mount).
+     *
+     * <p>The static advanced ride-height offset is folded in here: raising the body increases the
+     * distance between the body mount and the contact patch, which reads as a more negative wheel
+     * offset. The dynamic spring state itself is untouched, so bumps still travel normally.</p>
+     */
     public double offset(int index) {
         if (index < 0 || index >= WHEEL_COUNT) {
             return 0.0;
         }
-        return offsets[index];
+        return offsets[index] - rideHeightOffset;
+    }
+
+    /** {@return the static advanced ride-height offset in blocks (positive raises the body)} */
+    public float rideHeightOffset() {
+        return (float) rideHeightOffset;
     }
 
     /** Current filtered terrain pitch in degrees. */

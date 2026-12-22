@@ -101,6 +101,10 @@ public record TuningTelemetrySnapshot(String vehicleId, boolean ground, Metrics 
     /**
      * Four-wheel summary rendered as a top-down 2x2 diagram.
      *
+     * <p>{@code drivetrainType} is {@code ""} when the pack does not declare an opt-in
+     * {@code ground.drivetrain}; in that legacy case the two drive percentages stay {@code 0} and
+     * the GUI must render a neutral "default" label instead of a fake adjustable 50/50 split.</p>
+     *
      * @param frontDrivePercent front axle drive torque share (0..100)
      * @param rearDrivePercent  rear axle drive torque share (0..100)
      * @param frontBrakePercent front axle brake share (0..100)
@@ -109,13 +113,52 @@ public record TuningTelemetrySnapshot(String vehicleId, boolean ground, Metrics 
      * @param rearCamberDeg     rear camber in degrees
      * @param frontArbStiffness front anti-roll bar stiffness
      * @param rearArbStiffness  rear anti-roll bar stiffness
+     * @param drivetrainType    {@code ""}, {@code "FWD"}, {@code "RWD"} or {@code "AWD"}
      */
     public record WheelBalanceSummary(float frontDrivePercent, float rearDrivePercent,
                                       float frontBrakePercent, float rearBrakePercent,
                                       float frontCamberDeg, float rearCamberDeg,
-                                      float frontArbStiffness, float rearArbStiffness) {
+                                      float frontArbStiffness, float rearArbStiffness,
+                                      String drivetrainType) {
 
         public static final WheelBalanceSummary EMPTY = new WheelBalanceSummary(
-                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, "");
+
+        public WheelBalanceSummary {
+            drivetrainType = normalizeDrivetrain(drivetrainType);
+            frontDrivePercent = percentage(frontDrivePercent);
+            rearDrivePercent = percentage(rearDrivePercent);
+            frontBrakePercent = percentage(frontBrakePercent);
+            rearBrakePercent = percentage(rearBrakePercent);
+        }
+
+        /** Legacy eight-component constructor for callers written before the drivetrain split. */
+        public WheelBalanceSummary(float frontDrivePercent, float rearDrivePercent,
+                                   float frontBrakePercent, float rearBrakePercent,
+                                   float frontCamberDeg, float rearCamberDeg,
+                                   float frontArbStiffness, float rearArbStiffness) {
+            this(frontDrivePercent, rearDrivePercent, frontBrakePercent, rearBrakePercent,
+                    frontCamberDeg, rearCamberDeg, frontArbStiffness, rearArbStiffness, "");
+        }
+
+        /** {@return true when the pack declares a drivetrain and the diagram may show torque shares} */
+        public boolean hasDrivetrain() {
+            return !drivetrainType.isEmpty();
+        }
+
+        private static String normalizeDrivetrain(String value) {
+            if (value == null) {
+                return "";
+            }
+            String upper = value.trim().toUpperCase(java.util.Locale.ROOT);
+            return switch (upper) {
+                case "FWD", "RWD", "AWD" -> upper;
+                default -> "";
+            };
+        }
+
+        private static float percentage(float value) {
+            return Float.isFinite(value) ? Math.max(0f, Math.min(100f, value)) : 0f;
+        }
     }
 }

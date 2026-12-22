@@ -283,14 +283,15 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         reversing = false;
         handbraking = handbrakePedal;
 
-        // W/Space + Shift launch control: hold the brake at a standstill, build charge and spin
-        // the rear wheels, then release Shift while still on the throttle to launch. Every value
-        // comes from the pack config; nothing branches on a vehicle id.
+        // W + Space or W + Shift launch control: hold either brake at a standstill, build charge
+        // and spin the rear wheels, then release the brake while still on the throttle to launch.
+        // Every value comes from the pack config; nothing branches on a vehicle id.
+        boolean launchBrake = handbrakePedal || brakePedal;
         boolean launchRequest = config.launchControlEnabled() && onGround && hasControl && powered
-                && pressure == 0 && handbrakePedal && throttle > 0.5f
+                && pressure == 0 && launchBrake && throttle > 0.5f
                 && Math.abs(forwardSpeed) < LAUNCH_MAX_ENTRY_SPEED_MPS;
         boolean launchRelease = launching && onGround && hasControl && powered
-                && pressure == 0 && !handbrakePedal && throttle > 0.1f
+                && pressure == 0 && !handbrakePedal && !brakePedal && throttle > 0.1f
                 && launchCharge >= LAUNCH_MIN_RELEASE_CHARGE;
         if (launchRelease) {
             double launchSpeed = config.maxForwardSpeed() * config.launchSpeedRatio()
@@ -326,8 +327,23 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         double footDecel = (brakePedal ? 1 : pressure) * config.braking() * tractionScale;
+        // A powered handbrake pull (W + Shift) is a drift tool, not a second brake pedal. It keeps
+        // a light tyre-scrub drag instead of scrubbing the whole speed away, while a lifted-throttle
+        // handbrake pull keeps the full moderate deceleration used to lock the rear axle.
+        boolean poweredHandbrake = handbrakePedal && hasControl && powered && !brakePedal && !locked
+                && !launchRequest && throttle > 0.05f;
         double handDecel = sport ? AxleGrip.handbrakeLimit(config.grip() * rearSurface, footDecel,
                 config.handbrakeDecel()) : config.handbrakeDecel();
+        if (sport && !poweredHandbrake) {
+            // Lifting the throttle while pulling the handbrake should still slow the car with a
+            // healthy, controllable drag instead of the near-free rolling of the powered drift.
+            // The extra drag scales with the rear contact patch so a slippery surface still slows
+            // less than a gripping one.
+            handDecel += config.handbrakeDecel() * 0.35 * rearSurface;
+        }
+        if (poweredHandbrake) {
+            handDecel *= 0.06;
+        }
         if (handbrakePedal) {
             forwardSpeed = moveTowardZero(forwardSpeed, handDecel * SECONDS_PER_TICK);
             if (Math.abs(forwardSpeed) < HANDBRAKE_STOP_EPSILON_MPS) {
@@ -337,7 +353,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         boolean forwardDrive = false;
-        if (hasControl && powered && !handbrakePedal && !brakePedal && !locked) {
+        if (hasControl && powered && (!handbrakePedal || poweredHandbrake) && !brakePedal
+                && !locked) {
             double pedalBrake = config.braking() * SECONDS_PER_TICK * tractionScale * (linear ? Math.abs(throttle) : 1);
             if (throttle > 0.05f) {
                 if (forwardSpeed < -REVERSE_STOP_EPSILON_MPS) {
@@ -345,7 +362,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                     forwardSpeed = moveTowardZero(forwardSpeed, pedalBrake);
                 } else {
                     forwardDrive = true;
-                    if (linear) {
+                    if (poweredHandbrake) {
+                        // Partial drive while the rear tyres are deliberately sliding: enough to
+                        // hold a long, linked drift, never enough to overpower the handbrake drag.
+                        forwardSpeed += config.acceleration() * throttle * 0.35
+                                * Math.max(0.15, effectivePower) * SECONDS_PER_TICK * tractionScale
+                                * tuning.torqueCurveFactor(speedRatio(forwardSpeed));
+                    } else if (linear) {
                         forwardSpeed = cruise(forwardSpeed, throttle, config.maxForwardSpeed(), tractionScale);
                     } else {
                         forwardSpeed += config.acceleration() * throttle * Math.max(0.15, effectivePower)
@@ -419,7 +442,10 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             // simultaneous steering input slides instead of carving.
             lateralGrip *= tuning.brakeSlipScale();
         }
-        boolean dynamic = sport && forwardSpeed > 0 && !launchRequest;
+        // A handbrake pull at a crawl must never start the full dynamic slide model; a provider's
+        // drift request keeps its existing low-speed transition above this threshold.
+        boolean dynamic = sport && forwardSpeed > 0 && !launchRequest && !brakePedal
+                && (!handbrakePedal || forwardSpeed > 1.5);
         if (!dynamic) {
             drift.reset();
             lateralSpeed *= Math.exp(-lateralGrip * 12.0 * SECONDS_PER_TICK);
@@ -430,6 +456,11 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 config.maxForwardSpeed()), 0.0, 1.0);
         double lowSpeedFactor = Math.abs(forwardSpeed) < 0.15
                 ? 0.15 : Math.min(1.0, 0.25 + 0.75 * (Math.abs(forwardSpeed) / 4.0));
+        if (handbrakePedal && Math.abs(forwardSpeed) < 0.8) {
+            // A locked rear axle at a crawl cannot steer the body by itself; fade the yaw authority
+            // to zero so tapping the handbrake while parking never spins the car in place.
+            lowSpeedFactor *= clamp(Math.abs(forwardSpeed) / 0.8, 0.0, 1.0);
+        }
         double highSpeedFactor = 1.0 - config.turnRateHighSpeedFactor() * speedRatio;
         double directionSign = forwardSpeed < -REVERSE_STOP_EPSILON_MPS ? -1.0 : 1.0;
         double yawRateDeg = -smoothedSteer * config.turnRateMax() * lowSpeedFactor
@@ -449,7 +480,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean rolling = wheelMode && !drifting && !dynamic;
         wheelSteerDeg = smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
         if (dynamic) {
-            drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, forwardDrive ? throttle : 0,
+            float driftDrive = poweredHandbrake ? throttle
+                    : (forwardDrive ? throttle : 0f);
+            drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, driftDrive,
                     handbrakePedal, frontSurface, rearSurface, highSpeedFactor,
                     Math.max(footDecel, -throttle * config.braking() * tractionScale), handDecel);
             yawRateDeg = drift.rate + drivetrainYawRateDeg + handlingYawRateDeg;
@@ -602,8 +635,12 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         } else {
             demand = 0f;
         }
+        double steerRatio = speedRatio(forwardSpeed);
+        double highSpeed = 1.0 - config.turnRateHighSpeedFactor() * steerRatio;
+        float yawRateRadians = (float) Math.toRadians(
+                -smoothedSteer * config.turnRateMax() * 0.35 * highSpeed);
         driveForces.resolve(config.drivetrain(), config, sample, (float) y, (float) forwardSpeed,
-                0f, demand, (float) Math.max(0.0, footDecel), handbrakePedal,
+                yawRateRadians, demand, (float) Math.max(0.0, footDecel), handbrakePedal,
                 effective.downforceFront(), effective.downforceRear(), effective.lsdPreload());
         if (!driveForces.valid()) {
             return forwardSpeed;
@@ -611,15 +648,23 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double gain = clamp(driveForces.acceleration() * DRIVETRAIN_ACCEL_GAIN,
                 -config.braking(), config.acceleration() * 1.5);
         double updated = forwardSpeed + gain * SECONDS_PER_TICK;
+        double speedFactor = Math.min(1.0, Math.abs(updated) / DRIFT_MIN_SPEED_MPS);
+        drivetrainYawRateDeg = clamp(driveForces.yawMoment() * DRIVETRAIN_YAW_GAIN,
+                -DRIVETRAIN_MAX_YAW_RATE_DEG, DRIVETRAIN_MAX_YAW_RATE_DEG) * speedFactor;
         if (demand == 0f && Math.abs(updated) > 0.2) {
             // A locked coast differential ties both wheels, so its extra drag is measurable while
             // remaining far below the normal rolling-resistance budget.
             updated = moveTowardZero(updated,
                     driveForces.lock() * config.engineBraking() * SECONDS_PER_TICK);
+            // A clutch-type coast lock also resists yaw: both output shafts must turn at the same
+            // speed, so the car settles into a calmer steady-state corner instead of rotating as
+            // freely as an open differential. The effect is zero at stock and bounded.
+            if (driveForces.lock() > 0.01 && Math.abs(smoothedSteer) > 0.02) {
+                double resistance = smoothedSteer * 12.0 * driveForces.lock() * speedFactor;
+                drivetrainYawRateDeg = clamp(drivetrainYawRateDeg + resistance,
+                        -DRIVETRAIN_MAX_YAW_RATE_DEG, DRIVETRAIN_MAX_YAW_RATE_DEG);
+            }
         }
-        double speedFactor = Math.min(1.0, Math.abs(updated) / DRIFT_MIN_SPEED_MPS);
-        drivetrainYawRateDeg = clamp(driveForces.yawMoment() * DRIVETRAIN_YAW_GAIN,
-                -DRIVETRAIN_MAX_YAW_RATE_DEG, DRIVETRAIN_MAX_YAW_RATE_DEG) * speedFactor;
         return updated;
     }
 

@@ -1,22 +1,27 @@
 package dev.flymetothemcoo.core.ia;
 
 /**
- * Pure client-side state machine for the optional ground rev cue (P6-7 batch 13 issue 4).
+ * Pure client-side state machine for the optional ground rev cue.
  *
- * <p>Space (or {@code W + Shift} launch charging) revs a pack-authored OGG without ever adding
- * thrust. A short tap still completes one forceful pull before fading out; holding the key keeps
- * the same looping voice alive for up to 3.5 s and continuously raises pitch/volume, then settles
- * into a gentle redline breathing pulse instead of screaming forever. Releasing the key fades
- * pitch back to 0.88 and volume to zero in 0.3 s. Empty rev keys (the Jurassic Jeep) stay silent,
- * and a per-pack cooldown prevents key spam from restarting the voice every tick.</p>
+ * <p>The automatic {@link GroundAutoRevLogic} drives this trigger with an exact planned duration;
+ * a short kickdown blip (0.55 s) and a long launch/downshift pull (0.85–1.05 s) therefore sound
+ * different instead of being clamped to one fixed minimum. A third-party provider may still call
+ * {@code setRevving(true)} directly. A short tap keeps the default minimum pull before fading out;
+ * holding the key keeps the same looping voice alive for up to 3.5 s and continuously raises
+ * pitch/volume, then settles into a gentle redline breathing pulse instead of screaming forever.
+ * Releasing the key fades pitch back to 0.88 and volume to zero in 0.3 s. Empty rev keys (the
+ * Jurassic Jeep) stay silent, and a per-pack cooldown prevents key spam from restarting the voice
+ * every tick.</p>
  *
  * <p>Pure Java: no Minecraft, Fabric, allocation or thread access. The client calls
  * {@link #tick(boolean, boolean, float)} once per client tick and copies the returned pitch/volume
  * into a {@code DynamicOggSoundInstance}.</p>
  */
 public final class GroundRevTrigger {
-    /** A tap still finishes this much of the pull before the release fade starts. */
+    /** A manual tap still finishes this much of the pull before the release fade starts. */
     public static final float MIN_HOLD_SECONDS = 0.62f;
+    /** Auto-rev cues may release immediately once their planned duration has elapsed. */
+    public static final float AUTO_MIN_HOLD_SECONDS = 0.10f;
     /** Smooth release fade duration (pitch falls to 0.88 and volume to 0). */
     public static final float RELEASE_SECONDS = 0.30f;
     /** After this hold time the cue settles into a redline breathing pulse. */
@@ -39,6 +44,7 @@ public final class GroundRevTrigger {
     private float volume;
     private int cooldownTicks;
     private int configuredCooldownTicks = DEFAULT_COOLDOWN_TICKS;
+    private float minHoldSeconds = MIN_HOLD_SECONDS;
 
     /** Sets the per-pack cooldown copied from {@code ProxySoundRevPayload}. */
     public void setCooldownTicks(int ticks) {
@@ -46,9 +52,26 @@ public final class GroundRevTrigger {
     }
 
     /**
+     * Overrides the release gate. Auto-rev cues pass a very small value so the exact planned
+     * 0.55 s / 0.85 s / 1.05 s duration is honoured; the default keeps manual/provider taps at
+     * {@link #MIN_HOLD_SECONDS}.
+     *
+     * @param seconds minimum completed hold before release fade, clamped to {@code [0, 2]}
+     */
+    public void setMinHoldSeconds(float seconds) {
+        minHoldSeconds = Float.isFinite(seconds)
+                ? Math.max(0f, Math.min(2f, seconds)) : MIN_HOLD_SECONDS;
+    }
+
+    /** {@return the configured minimum-release hold in seconds} */
+    public float minHoldSeconds() {
+        return minHoldSeconds;
+    }
+
+    /**
      * Advances one client tick.
      *
-     * @param requested  true while Space or a ground launch charge is held
+     * @param requested  true while the automatic cue or a provider rev request is active
      * @param configured true only when the pack declared a rev key and its OGG is downloaded
      * @param dt         tick duration in seconds (normally 0.05)
      */
@@ -77,7 +100,7 @@ public final class GroundRevTrigger {
             return;
         }
 
-        if (!requested && holdSeconds >= MIN_HOLD_SECONDS) {
+        if (!requested && holdSeconds >= minHoldSeconds) {
             beginRelease();
             advanceRelease(step);
             wasRequested = requested;

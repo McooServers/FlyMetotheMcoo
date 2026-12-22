@@ -16,7 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Pure-Java contract tests for the ground-vehicle API, including the 1.8 tuning types. */
+/** Pure-Java contract tests for the ground-vehicle API, including the 1.8/1.9 tuning types. */
 class GroundApiTest {
     @BeforeEach
     @AfterEach
@@ -24,12 +24,13 @@ class GroundApiTest {
         FlyMeApi.clearFlightSimProviders();
         FlyMeApi.clearGroundControlProviders();
         FlyMeApi.clearGroundTuningAddons();
+        FlyMeApi.clearAirTuningAddons();
         FlyMeApi.bindClientQueryBackend(null);
     }
 
     @Test
-    void apiVersionIs17() {
-        assertEquals("1.8", FlyMeApi.API_VERSION);
+    void apiVersionIs19() {
+        assertEquals("1.9", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 

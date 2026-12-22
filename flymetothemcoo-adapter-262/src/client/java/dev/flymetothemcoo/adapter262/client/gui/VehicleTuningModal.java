@@ -914,7 +914,7 @@ final class VehicleTuningModal {
                 rect(ctx, tx, y, tabW, h, bg);
                 outline(ctx, tx, y, tabW, h, 1f, active ? 0xFF4D5460 : 0xFF3A3D44);
                 if (active) {
-                    rect(ctx, tx + 2f, y + h - 2f, tabW - 4f, 2f, 0xFF4ADE80);
+                    rect(ctx, tx, y + h - 2f, tabW, 2f, 0xFF4ADE80);
                 }
                 textCentered(ctx, labels[i], tx + tabW * 0.5f, y + 4f, TypeRole.CAPTION,
                         active ? TEXT_PRIMARY : TEXT_SECONDARY);

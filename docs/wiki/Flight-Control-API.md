@@ -1,8 +1,8 @@
-# 飞行附属开发指南 · API 1.7
+# 飞行附属开发指南 · API 1.9
 
 适用于 Fly Me to the Mcoo `26.65.133+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
 
-> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文）。
+> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文），API 1.9 新增 5 轴航空调教与 `AirTuningAddon` 外部编辑器（见下文）。
 
 **从 1.0 或 1.1 迁移时先检查普通飞控的启停逻辑。** API 1.2 取消机库的逐实例「模拟飞行」开关。只要驾驶允许飞控的载具，普通 `FlightSimControlProvider` 就能收到采样。自动驾驶断开时请返回 `false`。若以前依靠机库开关来避免接管，现在需要由附属自行判断。旧接口签名和控制帧保持兼容。
 
@@ -207,6 +207,51 @@ if (FlyMeApi.collectiveAvailable()) {
 所有数值都由构造器归一化到 `0–1`：有限越界值被 clamp，`NaN` 与 `±Infinity` 归零。附属可以直接绘制，无需再次防御非有限值。
 
 `CameraOverrideHandle.setRotorLook(yaw, pitch)` 为直升机/旋翼机提供相对机身的只读观察偏移，正值向右/向下，在完整机体姿态之后合成。它与 `setShipLook` 一样只在该 Provider 的抽样胜出时生效，非有限值被忽略。
+
+### 航空性能调教与外部编辑器（API 1.9）
+
+API 1.9 开放 5 轴航空调教与 `AirTuningAddon`。所有类型均为 JDK-only 不可变值对象，提交仍走服务端权威的 `v4/apply_ground_tuning` 通道，并重新校验 owner、停稳/接地、剖面与包授权边界。
+
+| 类型 | 用途 |
+| --- | --- |
+| `AirTuning(cruise, agility, braking, damping, power)` | 5 轴草稿，每轴 `[-1, 1]`；`STOCK` 全零，`sanitize(...)` 修复导入数据，`hasValidAxes()` 防御非法值 |
+| `AirTuningBounds` | 剖面/包授权区间，`FULL` / `LOCKED`，`clamp(tuning)` 与 `tunable()` |
+| `AirTuningContext` | 实例/定义/显示名、`flightProfile()`、当前调教、bounds、预设名与 `submit(tuning, presetName)` |
+| `AirTuningAddon` | 外部航空调教编辑器：`overridesNativeEditor`、`disabledReasonKey`、`openEditor` |
+
+同一组轴在三种剖面下语义不同：
+
+| 轴 | AIRPLANE | HELICOPTER / ROTORCRAFT | SPACESHIP |
+| --- | --- | --- | --- |
+| `cruise` | 高速低阻巡航 ↔ 短场升力/滑翔 | 爬升权限 ↔ 前飞增益 | 极速 ↔ 加速 |
+| `agility` | 滚转/偏航敏捷 ↔ 稳定巡航 | 倾转响应 ↔ 姿态阻尼 | 三轴敏捷 |
+| `braking` | 强烈俯仰/制动 ↔ 柔和滑行 | 横移/制动权限 | 制动/反推 |
+| `damping` | 飞控阻尼 | 偏航权限 ↔ 旋转阻尼 | 横移/升降权限 |
+| `power` | 动力响应/油耗 | 动力响应/油耗 | 动力响应/油耗 |
+
+注册示例：
+
+```java
+public final class MyAirTuningAddon implements AirTuningAddon {
+    @Override
+    public boolean overridesNativeEditor(AirTuningContext context) {
+        return context.flightProfile().equals("AIRPLANE");
+    }
+
+    @Override
+    public void openEditor(AirTuningContext context) {
+        AirTuning draft = context.currentTuning();
+        AirTuningBounds bounds = context.bounds();
+        // 打开附属界面；提交必须走平台回调：
+        context.submit(bounds.clamp(draft), "Cruise A");
+    }
+}
+
+FlyMeApi.registerAirTuningAddon(new MyAirTuningAddon());
+FlyMeApi.unregisterAirTuningAddon(addon);
+```
+
+平台在点击右侧悬浮栏的独立改装入口或原生工坊入口时评估一次 `airTuningAddonSnapshot()`；所有回调均以 `try-catch (Throwable)` 隔离，异常或崩溃自动回退原生航空工坊。空中的载具必须先停稳/接地才会应用调教。
 
 ### 航天器
 

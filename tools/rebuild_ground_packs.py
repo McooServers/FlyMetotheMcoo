@@ -11,6 +11,10 @@ Usage:
     python tools/rebuild_ground_packs.py --source-dir 载具包 \
         --work-dir .arts/ground-pack-work-b11 --audio-dir .arts/ground-pack-work-b11/audio \
         --out-dir build/ground-pack-out [--install-dir 载具包] [--run-packs-dir <dir>]
+        [--definition-only]
+
+``--definition-only`` keeps every existing model/texture/sound/light entry untouched and only
+rewrites ``vehicle.jsonc``; use it for idempotent config/schema backfills such as drivetrain.
 """
 
 from __future__ import annotations
@@ -43,6 +47,8 @@ PACKS = [
             "launch_control_enabled": True,
             "launch_charge_seconds": 1.5,
             "launch_speed_ratio": 0.38,
+            # Classic rear-drive muscle car: lock a little faster under power than on coast.
+            "drivetrain": {"layout": "RWD", "lsd_accel": 0.25, "lsd_coast": 0.10},
             "wheel_positions": [
                 [-0.8050, 0.4803, 1.6891],
                 [0.8050, 0.4803, 1.6891],
@@ -129,6 +135,8 @@ PACKS = [
             "launch_control_enabled": True,
             "launch_charge_seconds": 1.5,
             "launch_speed_ratio": 0.48,
+            # Track rear-drive setup: a much tighter LSD for clean corner exits.
+            "drivetrain": {"layout": "RWD", "lsd_accel": 0.55, "lsd_coast": 0.25},
             "wheel_positions": [
                 [-0.7985, 0.4803, 1.6667],
                 [0.7985, 0.4803, 1.6667],
@@ -219,6 +227,9 @@ PACKS = [
             "launch_control_enabled": True,
             "launch_charge_seconds": 1.5,
             "launch_speed_ratio": 0.30,
+            # Off-road 4WD: slightly rear-biased torque split plus a locked-ish LSD.
+            "drivetrain": {"layout": "AWD", "front_torque_ratio": 0.45,
+                           "lsd_accel": 0.40, "lsd_coast": 0.20},
             "wheel_positions": [
                 [-0.5174, 0.4875, 1.5236],
                 [0.5174, 0.4875, 1.5236],
@@ -609,6 +620,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--install-dir", type=Path, default=None)
     parser.add_argument("--run-packs-dir", type=Path, default=None)
+    parser.add_argument(
+        "--definition-only",
+        action="store_true",
+        help="keep the existing model/textures/sounds/lights exactly as shipped and only rewrite "
+             "vehicle.jsonc (used for idempotent schema/config backfills)",
+    )
     args = parser.parse_args(argv)
 
     for pack in PACKS:
@@ -616,6 +633,24 @@ def main(argv: list[str] | None = None) -> int:
         if not source.is_file():
             raise SystemExit(f"missing source pack: {source}")
         entries = read_zip(source)
+        if args.definition_only:
+            definition = json.loads(entries["vehicle.jsonc"].decode("utf-8"))
+            body_length = float(definition.get("ground", {}).get("body_length", 0.0) or 0.0)
+            if body_length <= 0.0:
+                raise SystemExit(f"missing ground.body_length in {source}")
+            patch_definition(definition, pack, body_length)
+            entries["vehicle.jsonc"] = json.dumps(definition, ensure_ascii=False,
+                                                  indent=2).encode("utf-8")
+            output = args.out_dir / pack["output"]
+            write_zip(output, entries)
+            print(f"patched {pack['output']} definition-only ({output.stat().st_size} bytes)")
+            if args.install_dir is not None:
+                args.install_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(output, args.install_dir / pack["output"])
+            if args.run_packs_dir is not None:
+                args.run_packs_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(output, args.run_packs_dir / pack["output"])
+            continue
         model_dir = args.work_dir / pack["model_dir"]
         report = json.loads((model_dir / "report.json").read_text(encoding="utf-8"))
         bones_by_name = {str(row["name"]): row for row in report["bone_origins"]}

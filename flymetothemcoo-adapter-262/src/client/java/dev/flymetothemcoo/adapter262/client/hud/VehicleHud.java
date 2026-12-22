@@ -192,22 +192,30 @@ public final class VehicleHud implements HudElement {
     private static List<Row> groundRows(VehicleNetworking.HudPayload payload,
                                         ClientProxyState state, int fuelColor, int healthColor,
                                         String percent) {
-        return List.of(
-                new Row(tr("hud.flymetothemcoo.speed", "Speed"),
-                        String.format(Locale.ROOT, "%.1f", payload.speed()),
-                        tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR),
-                new Row(tr("hud.flymetothemcoo.speed_kmh", "Speed"),
-                        String.format(Locale.ROOT, "%.1f", payload.speed() * 3.6f),
-                        tr("hud.flymetothemcoo.unit.kmh", "km/h"), SPEED_COLOR),
-                new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
-                        payload.maxFuel() > 0f
-                                ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
-                        percent, fuelColor),
-                new Row(tr("hud.flymetothemcoo.health", "Durability"),
-                        Integer.toString(percent(payload.health(), payload.maxHealth())),
-                        percent, healthColor),
-                new Row(tr("hud.flymetothemcoo.status", "Status"), groundStatus(state), "",
-                        STATUS_COLOR));
+        List<Row> rows = new ArrayList<>(6);
+        rows.add(new Row(tr("hud.flymetothemcoo.speed", "Speed"),
+                String.format(Locale.ROOT, "%.1f", payload.speed()),
+                tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR));
+        rows.add(new Row(tr("hud.flymetothemcoo.speed_kmh", "Speed"),
+                String.format(Locale.ROOT, "%.1f", payload.speed() * 3.6f),
+                tr("hud.flymetothemcoo.unit.kmh", "km/h"), SPEED_COLOR));
+        rows.add(new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
+                payload.maxFuel() > 0f
+                        ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
+                percent, fuelColor));
+        rows.add(new Row(tr("hud.flymetothemcoo.health", "Durability"),
+                Integer.toString(percent(payload.health(), payload.maxHealth())),
+                percent, healthColor));
+        rows.add(new Row(tr("hud.flymetothemcoo.status", "Status"), groundStatus(state), "",
+                STATUS_COLOR));
+        // Parking/slow-speed only: a compact default-key reminder that Space is now the brake and
+        // Shift is the dedicated drift handbrake. At speed it would permanently widen the panel.
+        if (state == null || !state.hasGroundTelemetry
+                || Math.abs(state.groundTelemetry.speedMps(1f)) < 2.5f) {
+            rows.add(new Row("", tr("hud.flymetothemcoo.ground.controls",
+                    "Space brake · Shift drift"), "", STATUS_COLOR));
+        }
+        return rows;
     }
 
     /** Concise ground driving tags: REV / BRAKE / DRIFT / HANDBRAKE / LIGHTS. */

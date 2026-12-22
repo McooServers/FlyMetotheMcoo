@@ -25,12 +25,13 @@ class FlyMeApiTest {
         FlyMeApi.clearFlightSimProviders();
         FlyMeApi.clearGroundControlProviders();
         FlyMeApi.clearGroundTuningAddons();
+        FlyMeApi.clearAirTuningAddons();
         FlyMeApi.bindClientQueryBackend(null);
     }
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.8", FlyMeApi.API_VERSION);
+        assertEquals("1.9", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 

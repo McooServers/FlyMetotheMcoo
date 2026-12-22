@@ -4,8 +4,12 @@ import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
+import dev.flymetothemcoo.adapter262.tuning.AirTuningAddonBridge;
+import dev.flymetothemcoo.adapter262.tuning.AirTuningViewMapper;
 import dev.flymetothemcoo.adapter262.tuning.GroundTuningAddonBridge;
 import dev.flymetothemcoo.adapter262.tuning.GroundTuningViewMapper;
+import dev.flymetothemcoo.api.AirTuningAddon;
+import dev.flymetothemcoo.api.AirTuningContext;
 import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.GroundTuningAddon;
 import dev.flymetothemcoo.api.GroundTuningContext;
@@ -19,6 +23,7 @@ import dev.flymetothemcoo.core.VehicleToggle;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.input.ModalInputGuard;
 import dev.hiore.adapter262.HiOreHost;
+import dev.hiore.adapter262.OreGuiScale;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreIconButton;
@@ -27,17 +32,17 @@ import dev.hiore.components.OreSurface;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.SurfaceVariant;
-import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Space;
-import dev.hiore.theme.TypeRole;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ToDoubleFunction;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -55,6 +60,13 @@ public final class VehicleGarageScreen extends Screen {
     private static final String MOD_SWITCHER_ID = "flymetothemcoo:garage";
     /** One mouse click is DOWN + UP in the same frame; two ticks cover the whole cycle. */
     private static final int MODAL_CLOSE_GUARD_TICKS = 2;
+    /** HiOre scene canvas and fit policy used to map the feedback banner to screen pixels. */
+    private static final float SCENE_WIDTH = 800f;
+    private static final float SCENE_HEIGHT = 450f;
+    private static final float SCENE_FIT_MARGIN = 16f;
+    private static final int PREFERRED_GUI_SCALE = 2;
+    /** Banner bottom edge stays just above the garage footer; its top grows when text wraps. */
+    private static final float FEEDBACK_BOTTOM = 420f;
 
     private GuiStatePayload state;
     private int tab;
@@ -108,6 +120,10 @@ public final class VehicleGarageScreen extends Screen {
                 .build();
         host = HiOreHost.mount(this, scene, garageContext.theme(),
                 new FlyMeModelPreviewRenderer());
+        // Runs after HiOre's own afterForeground listener (mounted above), so the transient banner
+        // is the final GUI stratum: every OreModal and its child dialogs stay underneath it.
+        ScreenEvents.afterForeground(this).register((screen, extractor, mouseX, mouseY, tickDelta) ->
+                renderFeedbackOverlay(extractor));
         if (!uiBuilt) {
             root = host.scene().root();
             if (root instanceof OreSurface surface) {
@@ -143,10 +159,7 @@ public final class VehicleGarageScreen extends Screen {
                 .left(783f).top(3f).width(14f).height(14f);
         root.addChild(close);
 
-        feedbackBar = new GarageFeedbackBar(garageContext.context());
-        feedbackBar.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(280f).top(398f).width(240f).height(22f);
-        root.addChild(feedbackBar);
+        feedbackBar = new GarageFeedbackBar();
     }
 
     private OreWidget buildPage(int index) {
@@ -178,18 +191,9 @@ public final class VehicleGarageScreen extends Screen {
         warehouseTab = null;
         activePage = buildPage(target);
         root.addChild(activePage);
-        promoteFeedback();
         tab = target;
         tabBar.setCurrent(target);
         ClientGuiState.setTab(target);
-    }
-
-    private void promoteFeedback() {
-        if (feedbackBar == null) {
-            return;
-        }
-        root.removeChild(feedbackBar);
-        root.addChild(feedbackBar);
     }
 
     /** Rebuilds the current tab page after a local setting change (e.g. HUD corner). */
@@ -209,7 +213,6 @@ public final class VehicleGarageScreen extends Screen {
         warehouseTab = null;
         activePage = buildPage(tab);
         root.addChild(activePage);
-        promoteFeedback();
     }
 
     public void updateState(GuiStatePayload payload) {
@@ -285,8 +288,46 @@ public final class VehicleGarageScreen extends Screen {
         if (feedbackBar == null || text == null || text.isBlank()) {
             return;
         }
-        feedbackBar.show(text, error);
+        Font measuringFont = font != null ? font : Minecraft.getInstance().font;
+        ToDoubleFunction<String> measurer = measuringFont == null
+                ? value -> value.codePointCount(0, value.length()) * 6.0
+                : measuringFont::width;
+        feedbackBar.show(text, error, measurer);
         feedbackTicks = 80;
+    }
+
+    /**
+     * Draws the transient banner after the whole HiOre GUI pass, including every modal layer.
+     * The banner is never part of the widget tree, so it cannot intercept a click.
+     */
+    private void renderFeedbackOverlay(GuiGraphicsExtractor extractor) {
+        if (feedbackBar == null || !feedbackBar.visible()) {
+            return;
+        }
+        Font renderFont = font != null ? font : Minecraft.getInstance().font;
+        if (renderFont == null) {
+            return;
+        }
+        int previousScale = OreGuiScale.pushScope(PREFERRED_GUI_SCALE);
+        try {
+            float viewportWidth = OreGuiScale.width();
+            float viewportHeight = OreGuiScale.height();
+            float fitScale = Math.max(0.25f, Math.min(1f, Math.min(
+                    (viewportWidth - 2f * SCENE_FIT_MARGIN) / SCENE_WIDTH,
+                    (viewportHeight - 2f * SCENE_FIT_MARGIN) / SCENE_HEIGHT)));
+            float offsetX = (viewportWidth - SCENE_WIDTH * fitScale) * 0.5f;
+            float offsetY = (viewportHeight - SCENE_HEIGHT * fitScale) * 0.5f;
+            extractor.pose().pushMatrix();
+            try {
+                float renderScale = OreGuiScale.renderScale();
+                extractor.pose().scale(renderScale, renderScale);
+                feedbackBar.render(extractor, renderFont, offsetX, offsetY, fitScale);
+            } finally {
+                extractor.pose().popMatrix();
+            }
+        } finally {
+            OreGuiScale.popScope(previousScale);
+        }
     }
 
     @Override
@@ -474,7 +515,13 @@ public final class VehicleGarageScreen extends Screen {
         if (def == null || instance == null) {
             return;
         }
-        if (!def.tuningBounds().tunable() && !def.tuningBounds().hasDrivetrain()) {
+        boolean ground = "GROUND".equals(def.type());
+        boolean air = "AIR".equals(def.type());
+        if (!ground && !air) {
+            return;
+        }
+        if (!def.tuningBounds().tunable()
+                && !(ground && def.tuningBounds().hasDrivetrain())) {
             return;
         }
         if (tryOpenTuningAddon(def, instance)) {
@@ -495,6 +542,9 @@ public final class VehicleGarageScreen extends Screen {
     /**
      * Evaluates registered third-party tuning editors once (click time, never per tick).
      *
+     * <p>Ground and airborne vehicles use independent registration lists, so an add-on that only
+     * knows ground handling cannot accidentally claim an aircraft workshop (and vice versa).</p>
+     *
      * @return true when the click was consumed by an add-on or its disabled reason was shown;
      *         false asks the caller to open the native editor
      */
@@ -502,16 +552,27 @@ public final class VehicleGarageScreen extends Screen {
         if (def == null || instance == null) {
             return false;
         }
+        if ("GROUND".equals(def.type())) {
+            return tryOpenGroundTuningAddon(def, instance);
+        }
+        if ("AIR".equals(def.type())) {
+            return tryOpenAirTuningAddon(def, instance);
+        }
+        return false;
+    }
+
+    private boolean tryOpenGroundTuningAddon(DefView def, InstView instance) {
         List<GroundTuningAddon> addons = FlyMeApi.groundTuningAddonSnapshot();
         if (addons.isEmpty()) {
             return false;
         }
+        GroundTuningContext.GroundTuningSubmitter submitter =
+                GroundTuningViewMapper.preservingSubmitter(instance.tuning(),
+                        tuning -> applyTuning(instance.instanceId(), tuning));
         GroundTuningContext context = GroundTuningViewMapper.buildContext(
                 instance.instanceId(), def.id(),
                 ClientPackLangOverlay.resolve(def.nameKey(), def.name()), def.tuningBounds(),
-                instance.tuning(),
-                (tuning, differential, presetName) -> applyTuning(instance.instanceId(),
-                        GroundTuningViewMapper.coreTuning(tuning, differential, presetName)));
+                instance.tuning(), submitter);
         GroundTuningAddonBridge.Evaluation evaluation =
                 GroundTuningAddonBridge.evaluate(addons, context);
         if (evaluation.disabled()) {
@@ -520,6 +581,27 @@ public final class VehicleGarageScreen extends Screen {
             return true;
         }
         return GroundTuningAddonBridge.open(evaluation);
+    }
+
+    private boolean tryOpenAirTuningAddon(DefView def, InstView instance) {
+        List<AirTuningAddon> addons = FlyMeApi.airTuningAddonSnapshot();
+        if (addons.isEmpty()) {
+            return false;
+        }
+        AirTuningContext context = AirTuningViewMapper.buildContext(
+                instance.instanceId(), def.id(),
+                ClientPackLangOverlay.resolve(def.nameKey(), def.name()), def.flightProfile(),
+                def.tuningBounds(), instance.tuning(),
+                (tuning, presetName) -> applyTuning(instance.instanceId(),
+                        AirTuningViewMapper.coreTuning(tuning, presetName)));
+        AirTuningAddonBridge.Evaluation evaluation =
+                AirTuningAddonBridge.evaluate(addons, context);
+        if (evaluation.disabled()) {
+            showFeedback(GarageTexts.tr(evaluation.disabledReasonKey(),
+                    "该附属调教界面当前不可用"), true);
+            return true;
+        }
+        return AirTuningAddonBridge.open(evaluation);
     }
 
     /** Sends a server-authoritative tuning draft and requests the usual result feedback. */
@@ -582,41 +664,66 @@ public final class VehicleGarageScreen extends Screen {
         return !settingsCapturing && !cameraCapturing;
     }
 
-    /** Bottom-centre transient result banner; never steals pointer input. */
-    private static final class GarageFeedbackBar extends GarageWidget {
+    /** Bottom-centre transient result banner; rendered in the final screen stratum, never input. */
+    private static final class GarageFeedbackBar {
+        private static final float LINE_HEIGHT = 9f;
+
         private String text = "";
         private boolean error;
+        private float width = GarageFeedbackLayout.MIN_WIDTH;
+        private float height = GarageFeedbackLayout.MIN_HEIGHT;
+        private float x;
+        private float y = FEEDBACK_BOTTOM - GarageFeedbackLayout.MIN_HEIGHT;
+        private List<String> lines = List.of();
 
-        private GarageFeedbackBar(ComponentContext context) {
-            super(context);
-        }
-
-        private void show(String text, boolean error) {
+        private void show(String text, boolean error, ToDoubleFunction<String> measure) {
             this.text = text == null ? "" : text;
             this.error = error;
+            GarageFeedbackLayout.Plan plan = GarageFeedbackLayout.plan(
+                    this.text, SCENE_WIDTH, LINE_HEIGHT, measure);
+            width = plan.width();
+            height = plan.height();
+            lines = plan.lines();
+            x = (SCENE_WIDTH - width) * 0.5f;
+            y = FEEDBACK_BOTTOM - height;
         }
 
         private void hide() {
             text = "";
+            lines = List.of();
         }
 
-        @Override
-        public boolean contains(float x, float y) {
-            return false;
+        private boolean visible() {
+            return text != null && !text.isBlank() && !lines.isEmpty();
         }
 
-        @Override
-        public void renderBackground(IRenderContext ctx) {
-            if (text == null || text.isBlank()) {
+        private void render(GuiGraphicsExtractor extractor, Font font,
+                            float offsetX, float offsetY, float scale) {
+            if (!visible()) {
                 return;
             }
-            float x = bounds().x();
-            float y = bounds().y();
-            rect(ctx, x, y, bounds().width(), bounds().height(), 0xE0141415);
-            outline(ctx, x, y, bounds().width(), bounds().height(), 1f,
-                    error ? 0xFFC33636 : 0xFF3C8527);
-            textCentered(ctx, text, x + bounds().width() * 0.5f, y + 5f, TypeRole.BODY,
-                    error ? 0xFFFF8A8A : 0xFFE6E6E6);
+            extractor.pose().pushMatrix();
+            try {
+                extractor.pose().translate(offsetX, offsetY);
+                extractor.pose().scale(scale, scale);
+                int left = Math.round(x);
+                int top = Math.round(y);
+                int boxWidth = Math.round(width);
+                int boxHeight = Math.round(height);
+                extractor.fill(left, top, left + boxWidth, top + boxHeight, 0xE0141415);
+                int border = error ? 0xFFC33636 : 0xFF3C8527;
+                extractor.fill(left, top, left + boxWidth, top + 1, border);
+                extractor.fill(left, top + boxHeight - 1, left + boxWidth, top + boxHeight, border);
+                extractor.fill(left, top, left + 1, top + boxHeight, border);
+                extractor.fill(left + boxWidth - 1, top, left + boxWidth, top + boxHeight, border);
+                int textColor = error ? 0xFFFF8A8A : 0xFFE6E6E6;
+                for (int index = 0; index < lines.size(); index++) {
+                    extractor.centeredText(font, lines.get(index), left + boxWidth / 2,
+                            Math.round(y + 5f + index * LINE_HEIGHT), textColor);
+                }
+            } finally {
+                extractor.pose().popMatrix();
+            }
         }
     }
 }

@@ -29,6 +29,8 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final int AXIS_COLOR = 0xFF4C515C;
     private static final int STOCK_LINE = 0xFF838996;
     private static final int TUNED_LINE = 0xFF4ADE80;
+    private static final int SOFT_DRIVE_GREEN = 0xFF2E8B57;
+    private static final int IDLE_WHEEL = 0xFF6B7280;
     private static final int ACCENT_AMBER = 0xFFF5B041;
     private static final int DELTA_GOOD = 0xFF4ADE80;
     private static final int DELTA_BAD = 0xFFF87171;
@@ -283,7 +285,7 @@ final class TuningTelemetryPanel extends GarageWidget {
             int bg = active ? TAB_ACTIVE_BG : (i == hoveredTab ? TAB_HOVER_BG : CARD_BG);
             renderCard(ctx, tx, y, tabW, CHART_TAB_H, bg, active ? 0xFF4D5460 : CARD_BORDER);
             if (active) {
-                rect(ctx, tx + 2f, y + CHART_TAB_H - 2f, tabW - 4f, 2f, TUNED_LINE);
+                rect(ctx, tx, y + CHART_TAB_H - 2f, tabW, 2f, TUNED_LINE);
             }
             textCentered(ctx, labels[i], tx + tabW * 0.5f, y + 3f, TypeRole.CAPTION,
                     active ? TEXT_PRIMARY : TEXT_SECONDARY);
@@ -420,12 +422,16 @@ final class TuningTelemetryPanel extends GarageWidget {
         // Subtle front nose chevron
         rect(ctx, cx - 5f, frontY - 9f, 10f, 1.5f, MUTED);
 
-        int frontWheelColor = wb.frontDrivePercent() > 1f ? TUNED_LINE : 0xFF6B7280;
-        int rearWheelColor = wb.rearDrivePercent() > 1f ? TUNED_LINE : 0xFF6B7280;
-        drawWheel(ctx, cx - halfTrack - 4f, frontY - 7f, frontWheelColor);
-        drawWheel(ctx, cx + halfTrack - 2f, frontY - 7f, frontWheelColor);
-        drawWheel(ctx, cx - halfTrack - 4f, rearY - 7f, rearWheelColor);
-        drawWheel(ctx, cx + halfTrack - 2f, rearY - 7f, rearWheelColor);
+        int frontAccent = wheelAccent(wb.frontDrivePercent(), wb.rearDrivePercent());
+        int rearAccent = wheelAccent(wb.rearDrivePercent(), wb.frontDrivePercent());
+        drawWheel(ctx, cx - halfTrack - 4f, frontY - 7f, frontAccent,
+                wb.frontDrivePercent() / 100f);
+        drawWheel(ctx, cx + halfTrack - 2f, frontY - 7f, frontAccent,
+                wb.frontDrivePercent() / 100f);
+        drawWheel(ctx, cx - halfTrack - 4f, rearY - 7f, rearAccent,
+                wb.rearDrivePercent() / 100f);
+        drawWheel(ctx, cx + halfTrack - 2f, rearY - 7f, rearAccent,
+                wb.rearDrivePercent() / 100f);
 
         // Clean 2-column axle readouts on the right
         float rx = x + 94f;
@@ -433,10 +439,14 @@ final class TuningTelemetryPanel extends GarageWidget {
         text(ctx, GarageTexts.tr("flymetothemcoo.gui.tuning.chassis.front_rear", "前 / 后轴分配"),
                 rx, y + 6f, TypeRole.CAPTION, TEXT_PRIMARY);
 
+        String driveValue = wb.hasDrivetrain()
+                ? String.format(Locale.ROOT, "%.0f%% / %.0f%%",
+                        wb.frontDrivePercent(), wb.rearDrivePercent())
+                : GarageTexts.tr("flymetothemcoo.gui.tuning.chassis.drive_default", "默认均衡");
         statPair(ctx, rx, y + 21f,
                 GarageTexts.tr("flymetothemcoo.gui.tuning.chassis.drive", "驱动"),
-                String.format(Locale.ROOT, "%.0f%% / %.0f%%", wb.frontDrivePercent(), wb.rearDrivePercent()),
-                TUNED_LINE);
+                driveValue,
+                wb.hasDrivetrain() ? TUNED_LINE : MUTED);
         statPair(ctx, col2, y + 21f,
                 GarageTexts.tr("flymetothemcoo.gui.tuning.chassis.brake", "刹车"),
                 String.format(Locale.ROOT, "%.0f%% / %.0f%%", wb.frontBrakePercent(), wb.rearBrakePercent()),
@@ -449,13 +459,28 @@ final class TuningTelemetryPanel extends GarageWidget {
                 GarageTexts.tr("flymetothemcoo.gui.tuning.chassis.arb", "防倾"),
                 String.format(Locale.ROOT, "%.0f / %.0f", wb.frontArbStiffness(), wb.rearArbStiffness()),
                 TEXT_SECONDARY);
-        text(ctx, GarageTexts.tr("flymetothemcoo.gui.tuning.chassis.hint", "绿轮代表驱动轴 · 拖动滑块实时刷新"),
-                rx, y + 57f, TypeRole.CAPTION, MUTED);
+        String hint = wb.hasDrivetrain()
+                ? GarageTexts.tr("flymetothemcoo.gui.tuning.chassis.hint", "绿色高亮为驱动轮")
+                : GarageTexts.tr("flymetothemcoo.gui.tuning.chassis.hint_default", "默认均衡驱动");
+        text(ctx, hint, rx, y + 57f, TypeRole.CAPTION, MUTED);
     }
 
-    private void drawWheel(IRenderContext ctx, float x, float y, int accent) {
+    /** Primary drive axle is bright green, the secondary AWD axle is a softer green. */
+    private static int wheelAccent(float ownPercent, float otherPercent) {
+        if (ownPercent <= 1f) {
+            return IDLE_WHEEL;
+        }
+        return ownPercent < otherPercent ? SOFT_DRIVE_GREEN : TUNED_LINE;
+    }
+
+    private void drawWheel(IRenderContext ctx, float x, float y, int accent, float fillRatio) {
         rect(ctx, x, y, 6f, 14f, 0xFF15171A);
         outline(ctx, x, y, 6f, 14f, 1f, accent);
+        float ratio = Math.max(0f, Math.min(1f, fillRatio));
+        if (ratio > 0.01f && accent != IDLE_WHEEL) {
+            float fillHeight = Math.max(1f, 12f * ratio);
+            rect(ctx, x + 1f, y + 1f + (12f - fillHeight), 4f, fillHeight, accent);
+        }
     }
 
     private void statPair(IRenderContext ctx, float x, float y, String label, String value, int valueColor) {

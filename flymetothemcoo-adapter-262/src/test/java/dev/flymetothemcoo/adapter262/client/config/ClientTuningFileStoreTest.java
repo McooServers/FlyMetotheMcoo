@@ -50,6 +50,17 @@ class ClientTuningFileStoreTest {
     }
 
     @Test
+    void exportNameCollapsesRepeatedWhitespaceFromDisplayNames() throws IOException {
+        TuningCodec.TuningDocument document = new TuningCodec.TuningDocument(
+                TuningCodec.FORMAT_VERSION, "fmtm:mustang65", "Ford Mustang '65 / 福特野马 65",
+                VehicleTuning.STOCK);
+        String fileName = ClientTuningFileStore.exportTxt(tempDir, document,
+                "Ford Mustang '65  福特野马 65");
+        assertEquals("Ford Mustang 65 福特野马 65.txt", fileName);
+        assertFalse(fileName.contains("  "), "export file name must not contain double spaces");
+    }
+
+    @Test
     void listOnlyAcceptedExtensionsAndSortByName() throws IOException {
         Path dir = ClientTuningFileStore.vehicleDir(tempDir, "fmtm:mustang65");
         Files.createDirectories(dir);

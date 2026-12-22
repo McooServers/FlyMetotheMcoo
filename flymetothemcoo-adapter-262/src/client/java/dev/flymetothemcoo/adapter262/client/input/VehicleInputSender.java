@@ -109,9 +109,9 @@ public final class VehicleInputSender {
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
         ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
         if (isGroundVehicle(state)) {
-            // Ground packs use W/Space for throttle, S for brake/reverse and Shift for the
-            // handbrake. MouseFlight never owns the mouse on a ground vehicle, so the player keeps
-            // a free look camera while A/D steer.
+            // Ground packs use W for throttle, Space for the foot brake, S for brake/reverse and
+            // Shift for the dedicated drift handbrake. MouseFlight never owns the mouse on a
+            // ground vehicle, so the player keeps a free look camera while A/D steer.
             MouseFlight.syncCameraOverride(minecraft);
             sampleGround(minecraft, vehicle, state, autoDrive);
             T5TrafficProbe.onInputSent();
@@ -183,6 +183,10 @@ public final class VehicleInputSender {
      * Samples the ground key set and sends the dedicated ground frame. If the server predates the
      * channel the legacy {@code control} payload is used instead; the handbrake bit is then
      * unavailable, matching the documented backward-compatible fallback.
+     *
+     * <p>Pressing {@code Left Shift} also marks the frame as a drift request (when the optional
+     * v4 drift channel is available), so the server's dynamic rear-axle model engages for native
+     * keyboard drivers instead of treating the handbrake as a plain decelerator.</p>
      */
     private static void sampleGroundNative(ClientProxyState state, boolean autoDrive) {
         GroundControlMapper.Controls controls = autoDrive
@@ -195,7 +199,7 @@ public final class VehicleInputSender {
                         VehicleKeyBindings.STEER_RIGHT_KEY.isDown(),
                         VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown());
         sendGroundControls(state, controls.throttle(), controls.steer(), controls.brake(),
-                controls.handbrake());
+                controls.handbrake(), controls.handbrake());
     }
 
     /**
@@ -229,18 +233,29 @@ public final class VehicleInputSender {
             if (pressure > 0) ClientPlayNetworking.send(new VehicleNetworking.PedalPayload(frame, pressure));
             else ClientPlayNetworking.send(new VehicleNetworking.DriftPayload(frame));
         } else {
-            sendGroundControls(state, sample.throttle(), sample.steer(), sample.brake(), sample.handbrake());
+            sendGroundControls(state, sample.throttle(), sample.steer(), sample.brake(), sample.handbrake(),
+                    false);
         }
     }
 
     private static void sendGroundControls(ClientProxyState state, float throttle, float steer,
-                                           boolean brake, boolean handbrake) {
+                                           boolean brake, boolean handbrake, boolean driftRequest) {
+        if (state != null) {
+            // Exact local request for the automatic rev scheduler; the authoritative engine target
+            // decays too slowly to distinguish a lift from a deliberate throttle re-application.
+            state.localThrottle = throttle;
+        }
+        var frame = new VehicleNetworking.ControlGroundPayload(
+                ROUTING.nextSequence(),
+                state == null ? null : state.controlId, throttle, steer, brake, handbrake);
         if (ClientPlayNetworking.canSend(VehicleNetworking.ControlGroundPayload.TYPE)) {
-            ClientPlayNetworking.send(new VehicleNetworking.ControlGroundPayload(
-                    ROUTING.nextSequence(),
-                    state == null ? null : state.controlId, throttle, steer, brake, handbrake));
+            if (driftRequest && ClientPlayNetworking.canSend(VehicleNetworking.DriftPayload.TYPE)) {
+                ClientPlayNetworking.send(new VehicleNetworking.DriftPayload(frame));
+            } else {
+                ClientPlayNetworking.send(frame);
+            }
         } else {
-            ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(ROUTING.nextSequence(),
+            ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(frame.seq(),
                     throttle, steer, 0f, brake));
         }
     }

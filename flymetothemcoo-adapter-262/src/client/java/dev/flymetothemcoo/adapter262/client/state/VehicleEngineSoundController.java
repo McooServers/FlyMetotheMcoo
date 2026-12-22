@@ -4,10 +4,10 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.DoorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundEngine;
 import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundInstance;
-import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.ia.GroundAutoRevLogic;
 import dev.flymetothemcoo.core.ia.GroundEngineSoundState;
 import dev.flymetothemcoo.core.ia.GroundRevTrigger;
 import dev.flymetothemcoo.core.ia.LoopSoundProfile;
@@ -70,9 +70,6 @@ final class VehicleEngineSoundController {
             return;
         }
         Entity drivenVehicle = listener.getVehicle();
-        boolean revDown = VehicleKeyBindings.THROTTLE_UP_KEY.isDown();
-        boolean forwardDown = VehicleKeyBindings.PITCH_DOWN_KEY.isDown();
-        boolean handbrakeDown = VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown();
         for (Map.Entry<Integer, ClientProxyState> entry : states.entrySet()) {
             ClientProxyState state = entry.getValue();
             if (!state.hasTelemetry || state.config == null) {
@@ -91,9 +88,7 @@ final class VehicleEngineSoundController {
                 stopSession(entry.getKey());
                 tickLegacy(client, listener, state, config, entity);
             }
-            boolean launchHold = forwardDown && handbrakeDown
-                    && Math.abs(state.groundTelemetry.forwardSpeedMps(1f)) < 1.5f;
-            tickRevVoice(state, config, entity.getId(), drivenVehicle, revDown, launchHold);
+            tickRevVoice(state, config, entity.getId(), drivenVehicle);
             consumeDoorSounds(client, state, config, entity);
         }
         pruneMissingSessions(client, states);
@@ -590,19 +585,44 @@ final class VehicleEngineSoundController {
     // ---- Ground rev voice ------------------------------------------------------------------
 
     /**
-     * Space (or the W + Shift launch charge) drives a looping pack OGG through the pure
-     * {@link GroundRevTrigger} state machine. A tap completes one pull and fades; a hold raises
-     * pitch to the 3.5 s limiter and then breathes. The empty Jeep rev key never starts a voice.
+     * Automatic sports-car rev scheduler plus the provider override.
+     *
+     * <p>The pure {@link GroundAutoRevLogic} receives the authoritative ground state every client
+     * tick and returns an exact-duration cue. A {@code GroundControlProvider} that requested
+     * {@code setRevving(true)} owns the tick: the scheduler is reset and the provider request is
+     * passed straight through. Empty Jeep rev keys never start a voice.</p>
      */
     private static void tickRevVoice(ClientProxyState state, ProxyConfigPayload config,
-                                     int entityId, Entity drivenVehicle, boolean spaceDown,
-                                     boolean launchHold) {
-        boolean requested = revRequested(drivenVehicle != null && drivenVehicle.getId() == entityId,
-                spaceDown, launchHold, state.groundProviderRevving);
+                                     int entityId, Entity drivenVehicle) {
+        boolean driven = drivenVehicle != null && drivenVehicle.getId() == entityId;
+        GroundAutoRevLogic.Cue cue = GroundAutoRevLogic.Cue.NONE;
+        if (driven && !state.groundProviderRevving) {
+            float topSpeed = state.groundConfig == null || state.groundConfig.maxForwardSpeed() <= 0f
+                    ? 28f : state.groundConfig.maxForwardSpeed();
+            var hud = dev.flymetothemcoo.adapter262.client.hud.VehicleHudState.payload();
+            cue = state.autoRev.tick(new GroundAutoRevLogic.Inputs(
+                    groundSpeedMps(state),
+                    topSpeed,
+                    state.localThrottle > 0.05f,
+                    state.groundBraking,
+                    state.groundHandbraking,
+                    state.groundDrifting,
+                    state.groundReversing,
+                    state.engineTarget > 0.01f || state.groundEngineSound.running(),
+                    hud == null || hud.powered(),
+                    state.groundOnGround,
+                    true,
+                    state.groundLaunchCharge), 0.05f);
+        } else if (!driven || state.groundProviderRevving) {
+            state.autoRev.reset();
+        }
+        boolean requested = driven && (state.groundProviderRevving || cue.active());
         boolean configured = !config.airplane() && state.revConfig.enabled()
                 && config.loopProfile() != null
                 && hashOf(config, state.revConfig.revKey()) != null;
         state.revTrigger.setCooldownTicks(state.revConfig.revCooldownTicks());
+        state.revTrigger.setMinHoldSeconds(state.groundProviderRevving
+                ? GroundRevTrigger.MIN_HOLD_SECONDS : GroundRevTrigger.AUTO_MIN_HOLD_SECONDS);
         state.revTrigger.tick(requested, configured, 0.05f);
         DynamicOggSoundInstance voice = REV_VOICES.get(entityId);
         if (!state.revTrigger.active() || !configured) {

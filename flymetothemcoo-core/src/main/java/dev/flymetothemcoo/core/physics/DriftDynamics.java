@@ -98,7 +98,9 @@ final class DriftDynamics {
             if (!counter) damping *= 1 - .42 * slide * (1 - Math.abs(steer));
             beta += ((omega + (frontForce + rearForce) * .18) * blend - beta * damping) * dt;
             beta = Math.clamp(beta, -1.12, 1.12);
-            magnitude *= Math.exp(-dt * Math.abs(beta) * (.32 + (handbrake ? .25 * rearSurface : 0)));
+            double speedLoss = handbrake ? (drive > .05 ? .03 * rearSurface : .25 * rearSurface) : 0;
+            double slipDrag = drive > .05 ? .26 : .32;
+            magnitude *= Math.exp(-dt * Math.abs(beta) * (slipDrag + speedLoss));
             speed = magnitude * Math.cos(beta);
             lateral = magnitude * Math.sin(beta);
         }

@@ -1,14 +1,16 @@
 package dev.flymetothemcoo.adapter262.tuning;
 
 import dev.flymetothemcoo.api.Differential;
+import dev.flymetothemcoo.api.GroundAdvancedTuning;
 import dev.flymetothemcoo.api.GroundTuning;
 import dev.flymetothemcoo.api.GroundTuningBounds;
 import dev.flymetothemcoo.api.GroundTuningContext;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 
 /**
- * Converts between the core tuning model and the public API 1.8 value objects.
+ * Converts between the core tuning model and the public API 1.8/1.9 value objects.
  *
  * <p>Kept free of Minecraft/HiOre types so the mapping rules are unit-testable and both the
  * native L2 editor and the third-party add-on bridge share exactly one conversion path.</p>
@@ -35,6 +37,32 @@ public final class GroundTuningViewMapper {
                 value.suspension(), value.steeringRatio());
     }
 
+    /** {@return the 21-axis API draft of a persisted core tuning; never {@code null}} */
+    public static GroundAdvancedTuning apiAdvancedTuning(VehicleTuning tuning) {
+        GroundTuningAxes axes = tuning == null || tuning.advanced() == null
+                ? GroundTuningAxes.STOCK : tuning.advanced();
+        return new GroundAdvancedTuning(
+                axes.tirePressureFront(), axes.tirePressureRear(), axes.lowEndTorqueBias(),
+                axes.camberFront(), axes.camberRear(), axes.toeFront(), axes.toeRear(),
+                axes.arbFront(), axes.arbRear(), axes.springFront(), axes.springRear(),
+                axes.dampingBumpFront(), axes.dampingBumpRear(), axes.dampingReboundFront(),
+                axes.dampingReboundRear(), axes.rideHeightOffset(), axes.downforceFront(),
+                axes.downforceRear(), axes.brakeFrontBias(), axes.brakePressure(),
+                axes.lsdPreload());
+    }
+
+    /** {@return the core advanced axes of an API draft; null maps to stock} */
+    public static GroundTuningAxes coreAdvancedTuning(GroundAdvancedTuning advanced) {
+        GroundAdvancedTuning a = advanced == null ? GroundAdvancedTuning.STOCK : advanced;
+        return new GroundTuningAxes(
+                a.tirePressureFront(), a.tirePressureRear(), a.lowEndTorque(),
+                a.camberFront(), a.camberRear(), a.toeFront(), a.toeRear(),
+                a.arbFront(), a.arbRear(), a.springFront(), a.springRear(),
+                a.bumpFront(), a.bumpRear(), a.reboundFront(), a.reboundRear(),
+                a.rideHeight(), a.downforceFront(), a.downforceRear(),
+                a.brakeFrontBias(), a.brakePressure(), a.lsdPreload());
+    }
+
     /** {@return the authored differential snapshot, or {@link Differential#ZERO} without one} */
     public static Differential stockDifferential(TuningBoundsView view) {
         TuningBoundsView value = view == null ? TuningBoundsView.LOCKED : view;
@@ -58,11 +86,21 @@ public final class GroundTuningViewMapper {
      */
     public static VehicleTuning coreTuning(GroundTuning tuning, Differential differential,
                                            String presetName) {
+        return coreTuning(tuning, differential, GroundAdvancedTuning.STOCK, presetName);
+    }
+
+    /**
+     * Merges an API 1.9 draft (including all 21 advanced axes) back into the core tuning record.
+     *
+     * @throws IllegalArgumentException when any value is non-finite or outside its documented range
+     */
+    public static VehicleTuning coreTuning(GroundTuning tuning, Differential differential,
+                                           GroundAdvancedTuning advanced, String presetName) {
         GroundTuning value = tuning == null ? GroundTuning.STOCK : tuning;
         Differential offset = differential == null ? Differential.ZERO : differential;
         return new VehicleTuning(value.gearRatio(), value.driftBalance(), value.brakeBias(),
                 value.suspension(), value.steeringRatio(), offset.split(), offset.accel(),
-                offset.coast(), presetName);
+                offset.coast(), presetName, coreAdvancedTuning(advanced));
     }
 
     /** Builds the immutable context handed to a third-party add-on. */
@@ -74,6 +112,36 @@ public final class GroundTuningViewMapper {
         return new GroundTuningContext(instanceId, definitionId, displayName, apiTuning(tuning),
                 apiBounds(bounds), bounds == null ? "" : bounds.drivetrainType(),
                 stockDifferential(bounds), differentialOffset(tuning), tuning.presetName(),
-                submitter);
+                apiAdvancedTuning(tuning), submitter);
+    }
+
+    /**
+     * Builds the platform submitter used by the garage.
+     *
+     * <p>A 1.8 add-on only has the three-argument submit callback. That path deliberately merges
+     * the instance's persisted advanced axes back into the core tuning, so a legacy editor can
+     * change the five base axes without wiping the player's 21-axis setup. A 1.9 add-on uses the
+     * four-argument callback and owns the full 29-axis draft.</p>
+     *
+     * @param current the instance tuning whose advanced axes must survive a legacy submit
+     * @param applier final server-channel submission; returns whether the frame was sent
+     */
+    public static GroundTuningContext.GroundTuningSubmitter preservingSubmitter(
+            VehicleTuning current, java.util.function.Function<VehicleTuning, Boolean> applier) {
+        VehicleTuning baseline = current == null ? VehicleTuning.STOCK : current;
+        return new GroundTuningContext.GroundTuningSubmitter() {
+            @Override
+            public boolean submit(GroundTuning tuning, Differential differential,
+                                  String presetName) {
+                return applier.apply(coreTuning(tuning, differential,
+                        apiAdvancedTuning(baseline), presetName));
+            }
+
+            @Override
+            public boolean submit(GroundTuning tuning, Differential differential,
+                                  GroundAdvancedTuning advanced, String presetName) {
+                return applier.apply(coreTuning(tuning, differential, advanced, presetName));
+            }
+        };
     }
 }

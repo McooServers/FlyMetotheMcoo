@@ -316,7 +316,7 @@ public final class ClientTuningFileStore {
                 builder.append('_');
             }
         }
-        String sanitized = builder.toString().trim().replace("..", "__");
+        String sanitized = builder.toString().trim().replaceAll("\\s+", " ").replace("..", "__");
         return sanitized.isBlank() || ".".equals(sanitized) || "..".equals(sanitized)
                 ? "" : sanitized;
     }

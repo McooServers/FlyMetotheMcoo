@@ -6,27 +6,31 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** P6-2 ground key reinterpretation contract. */
+/** Ground key reinterpretation contract: W throttle, Space brake, S brake/reverse, Shift drift. */
 class GroundControlMapperTest {
     private static final float EPSILON = 1.0E-6f;
 
     @Test
-    void wAndSpaceAreAlternateForwardThrottlesAndNeverAddUp() {
+    void wIsTheForwardThrottleAndSpaceIsAPureIndependentBrake() {
         GroundControlMapper.Controls w = GroundControlMapper.map(
                 true, false, false, false, false, false);
         assertEquals(1f, w.throttle(), EPSILON);
         assertFalse(w.brake());
+        assertFalse(w.handbrake());
 
         GroundControlMapper.Controls space = GroundControlMapper.map(
                 false, true, false, false, false, false);
-        assertEquals(1f, space.throttle(), EPSILON);
-        assertFalse(space.brake());
+        assertEquals(0f, space.throttle(), EPSILON,
+                "Space must never add forward throttle");
+        assertTrue(space.brake(), "Space is the dedicated foot brake");
 
-        GroundControlMapper.Controls both = GroundControlMapper.map(
+        GroundControlMapper.Controls wPlusSpace = GroundControlMapper.map(
                 true, true, false, false, false, false);
-        assertEquals(1f, both.throttle(), EPSILON,
-                "W+Space is still exactly 1.0, never 2.0");
-        assertFalse(both.brake());
+        assertEquals(1f, wPlusSpace.throttle(), EPSILON,
+                "W keeps the throttle request for a launch charge");
+        assertTrue(wPlusSpace.brake(),
+                "Space stays an independent brake bit for launch control");
+        assertFalse(wPlusSpace.handbrake());
     }
 
     @Test
@@ -44,10 +48,11 @@ class GroundControlMapperTest {
                 true, false, true, false, false, false);
         assertEquals(0f, both.throttle(), EPSILON);
         assertTrue(both.brake());
-        GroundControlMapper.Controls bothWithSpace = GroundControlMapper.map(
+        GroundControlMapper.Controls spaceAndReverse = GroundControlMapper.map(
                 false, true, true, false, false, false);
-        assertEquals(0f, bothWithSpace.throttle(), EPSILON);
-        assertTrue(bothWithSpace.brake());
+        assertEquals(-1f, spaceAndReverse.throttle(), EPSILON);
+        assertTrue(spaceAndReverse.brake(),
+                "Space remains a brake even while S requests reverse");
     }
 
     @Test
@@ -61,14 +66,17 @@ class GroundControlMapperTest {
     }
 
     @Test
-    void shiftIsTheHandbrakeIndependentOfTheThrottleAxes() {
+    void shiftIsTheHandbrakeIndependentOfTheThrottleAndBrakeAxes() {
         GroundControlMapper.Controls drifting = GroundControlMapper.map(
                 true, false, false, true, false, true);
         assertEquals(1f, drifting.throttle(), EPSILON);
         assertEquals(1f, drifting.steer(), EPSILON);
         assertTrue(drifting.handbrake());
+        assertFalse(drifting.brake());
         assertFalse(GroundControlMapper.map(false, false, false, false, false, false)
                 .handbrake());
+        assertTrue(GroundControlMapper.map(true, true, false, false, false, true)
+                .handbrake(), "Shift stays a dedicated handbrake while Space brakes");
     }
 
     @Test
