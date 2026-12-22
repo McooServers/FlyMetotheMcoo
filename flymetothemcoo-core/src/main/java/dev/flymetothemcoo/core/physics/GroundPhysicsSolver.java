@@ -302,6 +302,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double forwardSpeed = (velocityX * forwardX + velocityZ * forwardZ) * TICKS_PER_SECOND;
         double lateralSpeed = (velocityX * rightX + velocityZ * rightZ) * TICKS_PER_SECOND;
 
+        // Continuous work against loose material, including under power. No entry impulse.
+        boolean looseSurface = onGround && !inWater && !input.inLava() && sample.looseDrag() > 0;
+        if (looseSurface) {
+            double scale = sample.speedScale(Math.hypot(forwardSpeed, lateralSpeed), config.tireType());
+            forwardSpeed *= scale;
+            lateralSpeed *= scale;
+        }
         boolean customTires = config.tireType() != TireType.DEFAULT && onGround && !inWater && !input.inLava();
         double frontSurface = clamp((1 - (1 - sample.frontGrip()) * config.surfaceFrictionSensitivity())
                 * tuning.frontGripScale(), .12, 1.3);
@@ -309,7 +316,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 * tuning.rearGripScale(), .12, 1.3);
         double advancedGripAverage = (tuning.frontGripScale() + tuning.rearGripScale()) * 0.5;
         double surfaceGripMultiplier = clamp(
-                sport || customTires ? (frontSurface + rearSurface) * .5
+                sport || customTires || looseSurface ? (frontSurface + rearSurface) * .5
                         : surfaceGripMultiplier(surfaceFriction) * advancedGripAverage,
                 .15, 1.3);
         double aeroSpeedFactor = tuning.downforceSpeedFactor(forwardSpeed);

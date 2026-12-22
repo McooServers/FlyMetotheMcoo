@@ -6,7 +6,9 @@ package dev.flymetothemcoo.core.physics;
  * <p>{@code surfaceFriction} mirrors vanilla {@code Block#getFriction()} (stone/grass {@code 0.6},
  * sand {@code 0.8}, ice {@code 0.98}) and is normalized to {@code [0.4, 1.0]}. The four wheel
  * heights are the collision-top Y of each wheel column; {@code hasFourWheelHeights=false} means
- * the runtime fell back to a single center sample (distant or dormant vehicle).</p>
+ * the runtime fell back to a single center sample (distant or dormant vehicle).
+ * {@code looseDrag} is the mean contact resistance of the four tyres (0 hard/ice,
+ * 1 gravel, 1.5 sand), independent of grip.</p>
  */
 public record GroundTerrainSample(
         float surfaceFriction,
@@ -15,7 +17,22 @@ public record GroundTerrainSample(
         float frHeight,
         float rlHeight,
         float rrHeight,
-        boolean inWater, float frontGrip, float rearGrip) {
+        boolean inWater, float frontGrip, float rearGrip, float looseDrag) {
+
+    public GroundTerrainSample(float friction, boolean four, float fl, float fr, float rl, float rr,
+                               boolean water, float front, float rear) {
+        this(friction, four, fl, fr, rl, rr, water, front, rear, 0);
+    }
+
+    /** Granular rolling loss in one 20 Hz tick. Grip alone cannot distinguish gravel from ice. */
+    double speedScale(double speed, TireType tire) {
+        if (!(speed > 0) || looseDrag == 0 || inWater) return 1;
+        double tireFactor = tire == TireType.OFFROAD ? .52 : tire == TireType.RACE ? 1.12 : 1;
+        // Soft start for parking, quadratic granular drag at speed. Limit the loss
+        // to 0.95 m/s per tick to avoid a velocity discontinuity on entry.
+        double decel = Math.min(19, looseDrag * tireFactor * (.8 * Math.min(1, speed / 4) + .024 * speed * speed));
+        return Math.max(0, 1 - decel / (20 * speed));
+    }
 
     public GroundTerrainSample(float friction, boolean four, float fl, float fr, float rl, float rr, boolean water) {
         this(friction, four, fl, fr, rl, rr, water, defaultGrip(friction), defaultGrip(friction));
@@ -30,6 +47,7 @@ public record GroundTerrainSample(
     public static final float MAX_SURFACE_FRICTION = 1.0f;
 
     public GroundTerrainSample {
+        looseDrag = Float.isFinite(looseDrag) ? Math.clamp(looseDrag, 0, 2) : 0;
         frontGrip = Float.isFinite(frontGrip) ? Math.clamp(frontGrip, .1f, 1.1f) : 1;
         rearGrip = Float.isFinite(rearGrip) ? Math.clamp(rearGrip, .1f, 1.1f) : 1;
         surfaceFriction = Float.isFinite(surfaceFriction)
@@ -57,9 +75,15 @@ public record GroundTerrainSample(
     /** Single-point sample preserving a surface friction and water flag. */
     public static GroundTerrainSample singlePoint(float surfaceFriction, double groundY,
                                                   boolean inWater) {
+        return singlePoint(surfaceFriction, groundY, inWater, 0);
+    }
+
+    public static GroundTerrainSample singlePoint(float surfaceFriction, double groundY,
+                                                  boolean inWater, float looseDrag) {
         float height = Float.isFinite((float) groundY) ? (float) groundY : 0f;
+        float grip = defaultGrip(surfaceFriction);
         return new GroundTerrainSample(surfaceFriction, false, height, height, height, height,
-                inWater);
+                inWater, grip, grip, looseDrag);
     }
 
     /** Four-wheel sample with the given wheel support heights. */
