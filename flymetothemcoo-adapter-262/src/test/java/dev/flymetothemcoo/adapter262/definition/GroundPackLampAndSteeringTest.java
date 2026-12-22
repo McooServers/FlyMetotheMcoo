@@ -20,13 +20,19 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BbUtil;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner.EntryResult;
 import dev.flymetothemcoo.core.render.LightDefinition;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -47,12 +53,16 @@ import org.slf4j.LoggerFactory;
  */
 class GroundPackLampAndSteeringTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("GroundPackLampAndSteeringTest");
+    /**
+     * Logical pack names. Each one is resolved to the newest {@code <name>_v<version>.zip} so a
+     * future version bump cannot silently skip the lamp/steering regressions.
+     */
     private static final Map<String, String> ARCHIVES = new LinkedHashMap<>();
 
     static {
-        ARCHIVES.put("福特野马65.zip", "ford_mustang_65:mustang_65");
-        ARCHIVES.put("福特野马65赛道版.zip", "ford_mustang_65_race:mustang_65_race");
-        ARCHIVES.put("侏罗纪公园吉普.zip", "jurassic_park_jeep:jurassic_park_jeep");
+        ARCHIVES.put("福特野马65", "ford_mustang_65:mustang_65");
+        ARCHIVES.put("福特野马65赛道版", "ford_mustang_65_race:mustang_65_race");
+        ARCHIVES.put("侏罗纪公园吉普", "jurassic_park_jeep:jurassic_park_jeep");
     }
 
     @Test
@@ -418,7 +428,7 @@ class GroundPackLampAndSteeringTest {
      */
     @Test
     void jeepSignalsUseTheUpperAmberLensAndBumperCornerReverseLamps() {
-        LoadedPack pack = loadPacks().get("侏罗纪公园吉普.zip");
+        LoadedPack pack = loadPacks().get("侏罗纪公园吉普");
         BBModel model = parseModel(pack);
         LightDefinition.Result lights = LightDefinition.parse(new String(
                 asset(pack, PackAssetRef.KIND_LIGHTS), StandardCharsets.UTF_8));
@@ -532,18 +542,64 @@ class GroundPackLampAndSteeringTest {
     private static Map<String, LoadedPack> loadPacks() {
         Path packsDir = findPacksDir();
         assumeTrue(Files.isDirectory(packsDir), "user-local 载具包/ directory is not present");
-        for (String archive : ARCHIVES.keySet()) {
-            assumeTrue(Files.isRegularFile(packsDir.resolve(archive)),
-                    "missing local pack: " + packsDir.resolve(archive));
-        }
         Map<String, LoadedPack> packs = new LinkedHashMap<>();
-        for (String archive : ARCHIVES.keySet()) {
-            EntryResult<LoadedPack> result = PackZipLoader.loadZip(packsDir.resolve(archive), LOGGER);
-            assertTrue(result.succeeded(), () -> archive + " failed: " + result.error());
+        for (String logicalName : ARCHIVES.keySet()) {
+            Path archive = resolveLatestPack(packsDir, logicalName);
+            assertNotNull(archive,
+                    () -> "no " + logicalName + "_v<version>.zip under " + packsDir);
+            EntryResult<LoadedPack> result = PackZipLoader.loadZip(archive, LOGGER);
+            assertTrue(result.succeeded(),
+                    () -> archive.getFileName() + " failed: " + result.error());
             assertNotNull(result.value());
-            packs.put(archive, result.value());
+            packs.put(logicalName, result.value());
         }
         return packs;
+    }
+
+    /** Resolves the highest {@code <logicalName>_v<version>.zip}; null when none exists. */
+    private static Path resolveLatestPack(Path packsDir, String logicalName) {
+        Pattern pattern = Pattern.compile(
+                "^" + Pattern.quote(logicalName) + "_v([0-9]+(?:\\.[0-9]+)*)\\.zip$");
+        Path latest = null;
+        String latestVersion = null;
+        for (Path archive : listPackArchives(packsDir)) {
+            Matcher matcher = pattern.matcher(archive.getFileName().toString());
+            if (!matcher.matches()) {
+                continue;
+            }
+            String version = matcher.group(1);
+            if (latest == null || compareVersions(version, latestVersion) > 0) {
+                latest = archive;
+                latestVersion = version;
+            }
+        }
+        return latest;
+    }
+
+    private static List<Path> listPackArchives(Path packsDir) {
+        try (Stream<Path> stream = Files.list(packsDir)) {
+            return stream.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT)
+                            .endsWith(".zip"))
+                    .sorted()
+                    .toList();
+        } catch (IOException exception) {
+            throw new UncheckedIOException("cannot list " + packsDir, exception);
+        }
+    }
+
+    private static int compareVersions(String left, String right) {
+        String[] leftParts = left.split("\\.");
+        String[] rightParts = right.split("\\.");
+        int length = Math.max(leftParts.length, rightParts.length);
+        for (int index = 0; index < length; index++) {
+            int leftValue = index < leftParts.length ? Integer.parseInt(leftParts[index]) : 0;
+            int rightValue = index < rightParts.length ? Integer.parseInt(rightParts[index]) : 0;
+            if (leftValue != rightValue) {
+                return Integer.compare(leftValue, rightValue);
+            }
+        }
+        return 0;
     }
 
     private static Path findPacksDir() {

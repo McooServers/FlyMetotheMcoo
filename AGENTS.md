@@ -47,6 +47,7 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、GUI 图标等）
 ### 铁律三：配置与载具包驱动（1 包 1 载具 + 能搬尽搬 IA）
 
 - **1 包 1 载具 `.zip`**（`config/flymetothemcoo/packs/*.zip`）与热加载；仅服主手动投放、**禁止玩家 GUI 上传**；平台不内置第三方模型；包必须声明 `license`/`author`、`AIR`/`GROUND`、经验、制造/维修材料与燃料。
+- **载具包文件名强制带版本号、修改必升版本且必同步本地目录（永久铁律）**：所有载具包 ZIP 文件名（含本地 `载具包/` 与上传至 GitHub Release 的公开示例载具包）**必须**采用 `<包名>_v<version>.zip` 格式（如 `福特野马65_v1.1.0.zip`、`日蚀喷气机_v1.0.2.zip`、`水滴_v1.0.5.zip`），且文件名版本号必须与包内 `manifest.json` 的 `"version"` 严格一致。**每次修改任意载具包内容时（无论用户是否提醒、无论是否处于新对话），必须立即同步递增 `manifest.json` 的 `"version"` 并重命名为新版本号文件名，同时及时把新版本载具包放入 `D:\WorkSpace\FlyMetotheMcoo\载具包`（仓库根 `载具包/`），清理同载具旧版本包并刷新 `载具包/SHA256SUMS.txt` 与 `载具包/载具包清单.md`。**
 - 模型、动画、纹理、物理、相机/驾驶位、碰撞箱、代理类型全部包驱动；禁止硬编码具体载具 ID 分支。
 - **能搬尽搬 IA**：物理、`BBAnimationVariables` + mXparser、相机、碰撞箱、模型渲染优先移植，仅解耦自定义实体/物品/武器/粒子/网络层；业务规则遵循 D1–D17。
 
@@ -111,8 +112,8 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、GUI 图标等）
 
 - **GitHub**：远程 `https://github.com/McooServers/FlyMetotheMcoo.git`；推送失败立即切 SSH。每个可验证阶段/非平凡变更后检查 `git status` 与 `.gitignore`，不提交 `.research/`、`build/`、`run/`、`.gradle/`、`.arts/`、`.codeartsdoer/`、`.security/`、日志或密钥。除 `AGENTS.md` 外的内部开发约束与过程文档（`PLAN.md`、`REQUIREMENTS.md`、`GUI_DESIGN_MAPPING.md`、`HIORE_MODEL_PREVIEW.md`、`GEMINI.md`、`docs/archive/`、`docs/evidence/`）仅本地保留、不提交 Git 仓库；再 commit/push 到 `origin` 当前分支。网络不可用时先本地 commit 并在 `PLAN.md` 记录“已提交未推送”。
 - **经验登记**：修复构建/API/渲染/网络/持久化/许可/兼容问题须留**现象 / 根因 / 修复 / 验证**四段记录；有 `alioth` 时当次登记，否则写入 `docs/evidence/` 或提交说明。
-- **发布流程**：“执行发布流程” = 代码与文档远程同步 + GitHub Release + 更新 Wiki，并核验远端结果。从 `gradle.properties` 读版本并同步 `README.md`/`PLAN.md`/需求规格；通过单测、`docsCheck`、构件校验后提交推送并创建 `v<mod_version>` 标签，从标签构建安装 JAR、API 及源码/Javadoc、完整源码与示例包，校验许可/版本/清单/SHA-256 后发布。
-- **本地包同步**：包新增/变更后同步到仓库根 `载具包/`（受 `.gitignore` 排除）；新/更新包用中文 ZIP 外部文件名，包内路径、`pack_id`、定义 ID 遵循规格，现有英文包可直接加载。
+- **发布流程**：“执行发布流程” = 代码与文档远程同步 + GitHub Release + 更新 Wiki，并核验远端结果。从 `gradle.properties` 读版本并同步 `README.md`/`PLAN.md`/需求规格；通过单测、`docsCheck`、构件校验后提交推送并创建 `v<mod_version>` 标签，从标签构建安装 JAR、API 及源码/Javadoc、完整源码与示例包（**所有示例载具包 ZIP 文件名必须携带与 `manifest.json` 一致的 `_v<version>` 版本号**），校验许可/版本/清单/SHA-256 后发布。
+- **本地包同步**：包新增/变更后**必须**及时将新版本载具包放入 `D:\WorkSpace\FlyMetotheMcoo\载具包`（仓库根 `载具包/`，受 `.gitignore` 排除）；**所有新/更新包必须使用 `<包名>_v<version>.zip` 外部文件名（与包内 `manifest.json` 的 `"version"` 严格一致），每次修改载具包无论用户是否提醒、无论是否在新对话均须立即递增版本号、同步放入 `D:\WorkSpace\FlyMetotheMcoo\载具包`、移除旧版本号文件并刷新 `SHA256SUMS.txt` 与 `载具包清单.md`**；包内路径、`pack_id`、定义 ID 遵循规格，现有英文/中文包均可直接加载。
 
 ## 7. 版本号规则
 

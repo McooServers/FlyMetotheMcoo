@@ -25,6 +25,8 @@ import dev.flymetothemcoo.core.physics.DriveLayout;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.render.LightDefinition;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,7 +38,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
@@ -55,28 +59,35 @@ import org.slf4j.LoggerFactory;
 class GroundPacksEndToEndValidationTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("GroundPacksEndToEndValidationTest");
     private static final Pattern ANIMATION_VARIABLE = Pattern.compile("variable\\.([A-Za-z0-9_]+)");
+    /** Versioned pack archive contract: {@code <name>_v<digits[.digits]>.zip}. */
+    private static final Pattern VERSIONED_ARCHIVE =
+            Pattern.compile("^(.+)_v([0-9]+(?:\\.[0-9]+)*)\\.zip$");
+    /**
+     * Keys are logical pack names. The actual archive is resolved to the newest
+     * {@code <name>_v<version>.zip}, so a future 1.1.1 / 1.2.0 bump never silently skips tests.
+     */
     private static final Map<String, ExpectedPack> EXPECTED = new LinkedHashMap<>();
 
     static {
-        EXPECTED.put("福特野马65.zip", new ExpectedPack(
+        EXPECTED.put("福特野马65", new ExpectedPack(
                 "ford_mustang_65:mustang_65", GroundProfile.STREET, 0.5f, 500.0f, 70.0f,
                 0.30f, 1.86f, 1.06f, 2.53f, 1.86f, true, 6));
-        EXPECTED.put("福特野马65赛道版.zip", new ExpectedPack(
+        EXPECTED.put("福特野马65赛道版", new ExpectedPack(
                 "ford_mustang_65_race:mustang_65_race", GroundProfile.RACE, 0.0f, 260.0f, 45.0f,
                 0.23f, 1.79f, 1.06f, 2.53f, 1.79f, true, 6));
-        EXPECTED.put("侏罗纪公园吉普.zip", new ExpectedPack(
+        EXPECTED.put("侏罗纪公园吉普", new ExpectedPack(
                 "jurassic_park_jeep:jurassic_park_jeep", GroundProfile.OFFROAD, 1.0f, 900.0f,
                 80.0f, 0.94f, 2.44f, 1.95f, 2.26f, 2.44f, false, 5));
     }
 
     /** P6-9 batch 15: every ground pack declares its exact vanilla fuel list, in pack order. */
     private static final Map<String, List<String>> EXPECTED_FUELS = Map.of(
-            "福特野马65.zip",
+            "福特野马65",
             List.of("minecraft:coal", "minecraft:charcoal", "minecraft:coal_block"),
-            "福特野马65赛道版.zip",
+            "福特野马65赛道版",
             List.of("minecraft:coal", "minecraft:coal_block", "minecraft:blaze_rod",
                     "minecraft:blaze_powder"),
-            "侏罗纪公园吉普.zip",
+            "侏罗纪公园吉普",
             List.of("minecraft:coal", "minecraft:charcoal", "minecraft:coal_block",
                     "minecraft:blaze_rod"));
 
@@ -139,9 +150,9 @@ class GroundPacksEndToEndValidationTest {
                         () -> entry.getKey() + " fuel value for " + fuel.item());
             }
         }
-        float race = packs.get("福特野马65赛道版.zip").definition().fuelCapacity();
-        float street = packs.get("福特野马65.zip").definition().fuelCapacity();
-        float offroad = packs.get("侏罗纪公园吉普.zip").definition().fuelCapacity();
+        float race = packs.get("福特野马65赛道版").definition().fuelCapacity();
+        float street = packs.get("福特野马65").definition().fuelCapacity();
+        float offroad = packs.get("侏罗纪公园吉普").definition().fuelCapacity();
         assertTrue(race < street && street < offroad,
                 "tank capacities must be RACE < STREET < OFFROAD: " + race + "/" + street + "/"
                         + offroad);
@@ -151,20 +162,20 @@ class GroundPacksEndToEndValidationTest {
     void officialGroundPacksDeclareTheirRealDrivetrain() {
         Map<String, LoadedPack> packs = loadRealPacks();
 
-        DriveLayout street = packs.get("福特野马65.zip").definition().groundPhysics().drivetrain();
+        DriveLayout street = packs.get("福特野马65").definition().groundPhysics().drivetrain();
         assertNotNull(street, "street Mustang must declare ground.drivetrain");
         assertEquals(DriveLayout.Type.RWD, street.type());
         assertEquals(0.25f, street.lsdAccel(), 1.0e-6f);
         assertEquals(0.10f, street.lsdCoast(), 1.0e-6f);
 
-        DriveLayout race = packs.get("福特野马65赛道版.zip").definition()
+        DriveLayout race = packs.get("福特野马65赛道版").definition()
                 .groundPhysics().drivetrain();
         assertNotNull(race, "track Mustang must declare ground.drivetrain");
         assertEquals(DriveLayout.Type.RWD, race.type());
         assertEquals(0.55f, race.lsdAccel(), 1.0e-6f);
         assertEquals(0.25f, race.lsdCoast(), 1.0e-6f);
 
-        DriveLayout jeep = packs.get("侏罗纪公园吉普.zip").definition()
+        DriveLayout jeep = packs.get("侏罗纪公园吉普").definition()
                 .groundPhysics().drivetrain();
         assertNotNull(jeep, "Jurassic Park Jeep must declare ground.drivetrain");
         assertEquals(DriveLayout.Type.AWD, jeep.type());
@@ -255,7 +266,7 @@ class GroundPacksEndToEndValidationTest {
 
     @Test
     void jeepWindshieldGlassPaneIsGoneButTheFrameStays() {
-        LoadedPack jeep = loadRealPacks().get("侏罗纪公园吉普.zip");
+        LoadedPack jeep = loadRealPacks().get("侏罗纪公园吉普");
         JsonObject root = JsonParser.parseString(new String(
                 asset(jeep, PackAssetRef.KIND_MODEL), StandardCharsets.UTF_8)).getAsJsonObject();
         // The source has 45 meshes: shadow (removed) and the flat double-sided glass filler
@@ -425,21 +436,113 @@ class GroundPacksEndToEndValidationTest {
                 "these ground packs intentionally expose no door actuators");
     }
 
+    /**
+     * Every top-level archive in {@code 载具包/} must follow {@code <name>_v<version>.zip}, carry the
+     * same version inside {@code manifest.json}, and load through the public pack pipeline without
+     * errors. This deliberately covers all local packs (15 at the time of writing), not only the
+     * three ground packs, so a forgotten version bump fails immediately.
+     */
+    @Test
+    void everyLocalPackArchiveIsVersionedAndLoadsThroughThePublicPipeline() {
+        Path packsDir = findPacksDir();
+        assumeTrue(Files.isDirectory(packsDir), "user-local 载具包/ directory is not present");
+        List<Path> archives = listPackArchives(packsDir);
+        assertTrue(archives.size() >= 15,
+                () -> "expected all local vehicle packs, found only " + archives.size() + " in "
+                        + packsDir);
+        for (Path archive : archives) {
+            String archiveName = archive.getFileName().toString();
+            Matcher versioned = VERSIONED_ARCHIVE.matcher(archiveName);
+            assertTrue(versioned.matches(),
+                    () -> "pack archive must be named <name>_v<version>.zip: " + archiveName);
+            String fileVersion = versioned.group(2);
+            assertEquals(fileVersion, readManifestVersion(archive),
+                    () -> archiveName + " file name version must equal manifest.json version");
+            EntryResult<LoadedPack> result = PackZipLoader.loadZip(archive, LOGGER);
+            assertTrue(result.succeeded(), () -> archiveName + " failed: " + result.error());
+            assertNotNull(result.value(), () -> archiveName + " produced no loaded pack");
+            assertNotNull(result.value().definition(), () -> archiveName + " has no definition");
+        }
+    }
+
     private static Map<String, LoadedPack> loadRealPacks() {
         Path packsDir = findPacksDir();
         assumeTrue(Files.isDirectory(packsDir), "user-local 载具包/ directory is not present");
-        for (String archive : EXPECTED.keySet()) {
-            assumeTrue(Files.isRegularFile(packsDir.resolve(archive)),
-                    "missing local pack: " + packsDir.resolve(archive));
-        }
         Map<String, LoadedPack> packs = new LinkedHashMap<>();
-        for (String archive : EXPECTED.keySet()) {
-            EntryResult<LoadedPack> result = PackZipLoader.loadZip(packsDir.resolve(archive), LOGGER);
-            assertTrue(result.succeeded(), () -> archive + " failed: " + result.error());
+        for (String logicalName : EXPECTED.keySet()) {
+            Path archive = resolveLatestPack(packsDir, logicalName);
+            assertNotNull(archive,
+                    () -> "no " + logicalName + "_v<version>.zip under " + packsDir);
+            EntryResult<LoadedPack> result = PackZipLoader.loadZip(archive, LOGGER);
+            assertTrue(result.succeeded(),
+                    () -> archive.getFileName() + " failed: " + result.error());
             assertNotNull(result.value());
-            packs.put(archive, result.value());
+            packs.put(logicalName, result.value());
         }
         return packs;
+    }
+
+    /** Resolves the highest {@code <logicalName>_v<version>.zip}; null when none exists. */
+    private static Path resolveLatestPack(Path packsDir, String logicalName) {
+        Pattern pattern = Pattern.compile(
+                "^" + Pattern.quote(logicalName) + "_v([0-9]+(?:\\.[0-9]+)*)\\.zip$");
+        Path latest = null;
+        String latestVersion = null;
+        for (Path archive : listPackArchives(packsDir)) {
+            Matcher matcher = pattern.matcher(archive.getFileName().toString());
+            if (!matcher.matches()) {
+                continue;
+            }
+            String version = matcher.group(1);
+            if (latest == null || compareVersions(version, latestVersion) > 0) {
+                latest = archive;
+                latestVersion = version;
+            }
+        }
+        return latest;
+    }
+
+    private static List<Path> listPackArchives(Path packsDir) {
+        try (Stream<Path> stream = Files.list(packsDir)) {
+            return stream.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT)
+                            .endsWith(".zip"))
+                    .sorted()
+                    .toList();
+        } catch (IOException exception) {
+            throw new UncheckedIOException("cannot list " + packsDir, exception);
+        }
+    }
+
+    private static String readManifestVersion(Path archive) {
+        try (ZipFile zip = new ZipFile(archive.toFile())) {
+            ZipEntry entry = zip.getEntry("manifest.json");
+            assertNotNull(entry, () -> archive.getFileName() + " has no manifest.json");
+            try (InputStream input = zip.getInputStream(entry)) {
+                JsonObject manifest = JsonParser.parseString(
+                        new String(input.readAllBytes(), StandardCharsets.UTF_8))
+                        .getAsJsonObject();
+                assertTrue(manifest.has("version") && !manifest.get("version").isJsonNull(),
+                        () -> archive.getFileName() + " manifest has no version");
+                return manifest.get("version").getAsString();
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException("cannot read " + archive, exception);
+        }
+    }
+
+    private static int compareVersions(String left, String right) {
+        String[] leftParts = left.split("\\.");
+        String[] rightParts = right.split("\\.");
+        int length = Math.max(leftParts.length, rightParts.length);
+        for (int index = 0; index < length; index++) {
+            int leftValue = index < leftParts.length ? Integer.parseInt(leftParts[index]) : 0;
+            int rightValue = index < rightParts.length ? Integer.parseInt(rightParts[index]) : 0;
+            if (leftValue != rightValue) {
+                return Integer.compare(leftValue, rightValue);
+            }
+        }
+        return 0;
     }
 
     private static Path findPacksDir() {

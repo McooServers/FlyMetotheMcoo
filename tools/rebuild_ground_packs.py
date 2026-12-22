@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Rebuilds the three Phase-6 ground packs for P6-11 batch 16.
 
-The user-owned source packs live in ``载具包/`` (git-ignored). This tool reads the current
-archives, installs the freshly prepared models/textures, rewrites the exact lamp anchors (bone
-local = world lamp - bone origin), scales/hitbox/seat/camera/ground numbers, installs the new
-content-addressed engine OGGs (including optional ``rev``), and writes the archives to an output
-directory (optionally installing them).
+The user-owned source packs live in ``载具包/`` (git-ignored). This tool reads the newest
+``<base_name>_v<version>.zip`` source, installs the freshly prepared models/textures, rewrites the
+exact lamp anchors (bone local = world lamp - bone origin), scales/hitbox/seat/camera/ground
+numbers, installs the new content-addressed engine OGGs (including optional ``rev``), and writes
+versioned archives named ``<base_name>_v<version>.zip`` to an output directory (optionally
+installing them). Both modes write the configured version into ``manifest.json``; installing also
+removes stale same-prefix archives and refreshes ``SHA256SUMS.txt``.
 
 Usage:
     python tools/rebuild_ground_packs.py --source-dir 载具包 \
@@ -14,22 +16,25 @@ Usage:
         [--definition-only]
 
 ``--definition-only`` keeps every existing model/texture/sound/light entry untouched and only
-rewrites ``vehicle.jsonc``; use it for idempotent config/schema backfills such as drivetrain.
+rewrites ``vehicle.jsonc`` plus the manifest version; use it for idempotent config/schema backfills
+such as drivetrain.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
+import re
 import shutil
 import zipfile
 from pathlib import Path
 
 PACKS = [
     {
-        "archive": "福特野马65.zip",
-        "output": "福特野马65.zip",
+        "base_name": "福特野马65",
+        "version": "1.1.0",
         "model_dir": "mustang",
         "model": "mustang_65.bbmodel",
         "prefix": "mustang",
@@ -116,8 +121,8 @@ PACKS = [
         },
     },
     {
-        "archive": "福特野马65赛道版.zip",
-        "output": "福特野马65赛道版.zip",
+        "base_name": "福特野马65赛道版",
+        "version": "1.1.0",
         "model_dir": "mustang_race",
         "model": "mustang_65_race.bbmodel",
         "prefix": "mustang_race",
@@ -208,8 +213,8 @@ PACKS = [
         },
     },
     {
-        "archive": "侏罗纪公园吉普.zip",
-        "output": "侏罗纪公园吉普.zip",
+        "base_name": "侏罗纪公园吉普",
+        "version": "1.1.0",
         "model_dir": "jeep",
         "model": "jurassic_park_jeep.bbmodel",
         "prefix": "jeep",
@@ -301,6 +306,71 @@ PACKS = [
         },
     },
 ]
+
+
+def output_name(pack: dict) -> str:
+    """Canonical versioned archive name: ``<base_name>_v<version>.zip``."""
+    return f"{pack['base_name']}_v{pack['version']}.zip"
+
+
+def version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def resolve_source_pack(source_dir: Path, pack: dict) -> Path:
+    """Finds the newest versioned source, falling back to the legacy unversioned name.
+
+    The exact configured version wins so re-running the tool is idempotent; otherwise the highest
+    existing ``<base_name>_v<version>.zip`` is upgraded, which is what happens after a version bump.
+    """
+    exact = source_dir / output_name(pack)
+    if exact.is_file():
+        return exact
+    pattern = re.compile(
+        "^" + re.escape(pack["base_name"]) + r"_v([0-9]+(?:\.[0-9]+)*)\.zip$")
+    candidates = []
+    for path in source_dir.glob(pack["base_name"] + "_v*.zip"):
+        match = pattern.match(path.name)
+        if match and path.is_file():
+            candidates.append((version_key(match.group(1)), path))
+    if candidates:
+        return max(candidates, key=lambda row: row[0])[1]
+    legacy = source_dir / f"{pack['base_name']}.zip"
+    if legacy.is_file():
+        return legacy
+    raise SystemExit(
+        f"missing source pack: {exact} (or legacy {legacy})")
+
+
+def cleanup_old_versions(directory: Path, pack: dict) -> None:
+    """Removes same-prefix versioned archives other than the configured output plus legacy names."""
+    if not directory.is_dir():
+        return
+    keep = output_name(pack)
+    pattern = re.compile(
+        "^" + re.escape(pack["base_name"]) + r"_v[0-9]+(?:\.[0-9]+)*\.zip$")
+    for path in directory.glob(pack["base_name"] + "_v*.zip"):
+        if path.is_file() and path.name != keep and pattern.match(path.name):
+            path.unlink()
+            print(f"removed old pack {path.name}")
+    legacy = directory / f"{pack['base_name']}.zip"
+    if legacy.is_file():
+        legacy.unlink()
+        print(f"removed legacy unversioned pack {legacy.name}")
+
+
+def refresh_sha256sums(directory: Path) -> None:
+    """Rewrites ``SHA256SUMS.txt`` for every top-level pack in the install directory."""
+    if not directory.is_dir():
+        return
+    lines = []
+    for path in sorted(directory.glob("*.zip")):
+        if path.is_file():
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            lines.append(f"{digest}  {path.name}")
+    target = directory / "SHA256SUMS.txt"
+    target.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    print(f"refreshed {target} ({len(lines)} packs)")
 
 
 def sound_section(prefix: str, rev: bool) -> dict:
@@ -600,6 +670,7 @@ def patch_lang(entries: dict[str, bytes], pack: dict) -> None:
 def patch_manifest(entries: dict[str, bytes], pack: dict) -> None:
     manifest = json.loads(entries["manifest.json"].decode("utf-8"))
     attr = pack["attribution"]
+    manifest["version"] = pack["version"]
     if pack["thirds"]:
         manifest["name"] = f"{pack['thirds']['en']} / {pack['thirds']['zh']}"
         manifest["description"] = pack["thirds"]["zh_description"]
@@ -610,6 +681,26 @@ def patch_manifest(entries: dict[str, bytes], pack: dict) -> None:
         "Engine audio derived from Polaris-Vehicle by Flechazo (MIT)."
     )
     entries["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def patch_manifest_version(entries: dict[str, bytes], pack: dict) -> None:
+    """Definition-only backfills still pin the manifest version to the archive name."""
+    manifest = json.loads(entries["manifest.json"].decode("utf-8"))
+    manifest["version"] = pack["version"]
+    entries["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def install_output(output: Path, pack: dict, install_dir: Path | None,
+                   run_packs_dir: Path | None) -> None:
+    """Copies the built archive to the optional install/run dirs and prunes stale versions."""
+    if install_dir is not None:
+        install_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(output, install_dir / output_name(pack))
+        cleanup_old_versions(install_dir, pack)
+    if run_packs_dir is not None:
+        run_packs_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(output, run_packs_dir / output_name(pack))
+        cleanup_old_versions(run_packs_dir, pack)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -624,14 +715,14 @@ def main(argv: list[str] | None = None) -> int:
         "--definition-only",
         action="store_true",
         help="keep the existing model/textures/sounds/lights exactly as shipped and only rewrite "
-             "vehicle.jsonc (used for idempotent schema/config backfills)",
+             "vehicle.jsonc plus the manifest version (used for idempotent schema/config backfills)",
     )
     args = parser.parse_args(argv)
 
+    installed_dirs: set[Path] = set()
     for pack in PACKS:
-        source = args.source_dir / pack["archive"]
-        if not source.is_file():
-            raise SystemExit(f"missing source pack: {source}")
+        source = resolve_source_pack(args.source_dir, pack)
+        archive_name = output_name(pack)
         entries = read_zip(source)
         if args.definition_only:
             definition = json.loads(entries["vehicle.jsonc"].decode("utf-8"))
@@ -641,15 +732,13 @@ def main(argv: list[str] | None = None) -> int:
             patch_definition(definition, pack, body_length)
             entries["vehicle.jsonc"] = json.dumps(definition, ensure_ascii=False,
                                                   indent=2).encode("utf-8")
-            output = args.out_dir / pack["output"]
+            patch_manifest_version(entries, pack)
+            output = args.out_dir / archive_name
             write_zip(output, entries)
-            print(f"patched {pack['output']} definition-only ({output.stat().st_size} bytes)")
+            print(f"patched {archive_name} definition-only ({output.stat().st_size} bytes)")
+            install_output(output, pack, args.install_dir, args.run_packs_dir)
             if args.install_dir is not None:
-                args.install_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(output, args.install_dir / pack["output"])
-            if args.run_packs_dir is not None:
-                args.run_packs_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(output, args.run_packs_dir / pack["output"])
+                installed_dirs.add(args.install_dir)
             continue
         model_dir = args.work_dir / pack["model_dir"]
         report = json.loads((model_dir / "report.json").read_text(encoding="utf-8"))
@@ -690,7 +779,7 @@ def main(argv: list[str] | None = None) -> int:
                                                       indent=2).encode("utf-8")
 
         body_length = round(float(report["world_bbox"]["size"][2]) * pack["scale"], 2)
-        print(f"{pack['output']}: body_length={body_length}")
+        print(f"{archive_name}: body_length={body_length}")
         definition = json.loads(entries["vehicle.jsonc"].decode("utf-8"))
         patch_definition(definition, pack, body_length)
         entries["vehicle.jsonc"] = json.dumps(definition, ensure_ascii=False,
@@ -699,15 +788,14 @@ def main(argv: list[str] | None = None) -> int:
         patch_manifest(entries, pack)
         patch_credits(entries, pack)
 
-        output = args.out_dir / pack["output"]
+        output = args.out_dir / archive_name
         write_zip(output, entries)
-        print(f"built {pack['output']} ({output.stat().st_size} bytes, {len(entries)} entries)")
+        print(f"built {archive_name} ({output.stat().st_size} bytes, {len(entries)} entries)")
+        install_output(output, pack, args.install_dir, args.run_packs_dir)
         if args.install_dir is not None:
-            args.install_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(output, args.install_dir / pack["output"])
-        if args.run_packs_dir is not None:
-            args.run_packs_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(output, args.run_packs_dir / pack["output"])
+            installed_dirs.add(args.install_dir)
+    for directory in installed_dirs:
+        refresh_sha256sums(directory)
     return 0
 
 
