@@ -44,6 +44,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private static final float REVERSE_STOP_EPSILON_MPS = 0.15f;
     private static final float HANDBRAKE_STOP_EPSILON_MPS = 0.8f;
     private static final float DRIFT_MIN_SPEED_MPS = 3.0f;
+    /**
+     * Released-handbrake carryover: once a real slide exists, releasing Shift keeps the dynamic
+     * axle model alive until the sideways momentum has naturally settled. The forward speed floor
+     * also bounds the low-speed cleanup so a parking handbrake can never enter the slide model.
+     */
+    private static final double DRIFT_CARRY_MIN_FORWARD_MPS = 1.5;
+    private static final double DRIFT_CARRY_ENTRY_LATERAL_MPS = 0.45;
     private static final float WATER_SPEED_SCALE = 0.55f;
     private static final float LAUNCH_MAX_ENTRY_SPEED_MPS = 1.2f;
     private static final float LAUNCH_MIN_RELEASE_CHARGE = 0.20f;
@@ -129,6 +136,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private boolean reversing;
     private boolean handbraking;
     private boolean drifting;
+    /** Server-side memory that a released handbrake still has real slide momentum to unwind. */
+    private boolean driftCarryover;
     private boolean onGround = true;
     private boolean launching;
     private float launchCharge;
@@ -446,6 +455,23 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         // drift request keeps its existing low-speed transition above this threshold.
         boolean dynamic = sport && forwardSpeed > 0 && !launchRequest && !brakePedal
                 && (!handbrakePedal || forwardSpeed > 1.5);
+        // Releasing Shift must not hand a sliding car back to the instant-grip path: the lateral
+        // velocity would be erased in one tick (wheel mode) or within three ticks (grip decay).
+        // Keep stepping the same axle model while real sideways momentum remains, then let the
+        // natural grip recovery unwind it. Braking is deliberately allowed here so Space slows a
+        // live slide through the axle model instead of snapping the car straight.
+        boolean releasedSlide = driftCarryover && forwardSpeed > DRIFT_CARRY_MIN_FORWARD_MPS
+                && onGround && !inWater && !input.inLava() && !launchRequest && !reversing
+                && !drift.hasRecovered(lateralSpeed, forwardSpeed, smoothedSteer);
+        if (dynamic && (handbrakePedal || Math.abs(lateralSpeed) > DRIFT_CARRY_ENTRY_LATERAL_MPS
+                || drift.hasResidualSlide())) {
+            driftCarryover = true;
+        }
+        if (!dynamic && releasedSlide) {
+            dynamic = true;
+        } else if (!dynamic) {
+            driftCarryover = false;
+        }
         if (!dynamic) {
             drift.reset();
             lateralSpeed *= Math.exp(-lateralGrip * 12.0 * SECONDS_PER_TICK);
@@ -484,7 +510,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                     : (forwardDrive ? throttle : 0f);
             drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, driftDrive,
                     handbrakePedal, frontSurface, rearSurface, highSpeedFactor,
-                    Math.max(footDecel, -throttle * config.braking() * tractionScale), handDecel);
+                    Math.max(footDecel, -throttle * config.braking() * tractionScale), handDecel,
+                    driftCarryover && !sport);
             yawRateDeg = drift.rate + drivetrainYawRateDeg + handlingYawRateDeg;
             wheels.advance(yaw, drift.forward / TICKS_PER_SECOND, rearX, rearZ, yawRateDeg);
             yaw = wrapDegrees((float)(yaw + yawRateDeg / 20));
@@ -903,7 +930,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         launchCharge = 0f;
         turnSignalTicks = 0;
         steeringClipped = false;
-        drift.reset();
+        resetDrift();
         suspension.reset();
         suspension.seedAttitude(pitch, roll);
         suspensionFl = 0f;
@@ -917,6 +944,17 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     @Override
     public void setMaxAltitudeY(double maxAltitudeY) {
         this.maxAltitudeY = maxAltitudeY;
+    }
+
+    /** Drops both the axle model and its carryover window after a hard reset or collision stop. */
+    private void resetDrift() {
+        drift.reset();
+        driftCarryover = false;
+    }
+
+    /** Test/telemetry hook: true while a released handbrake still drives the dynamic axle model. */
+    boolean driftCarryoverActive() {
+        return driftCarryover;
     }
 
     @Override
@@ -939,7 +977,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         if (Math.abs(wrapped - this.yaw) > 1.0E-4f) {
             this.yaw = wrapped;
             steeringClipped = true;
-            drift.reset();
+            resetDrift();
         }
     }
 
@@ -959,7 +997,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
         double previousY = y;
         x = resolvedX;
-        if (dampVx < 1 || dampVz < 1) drift.reset();
+        if (dampVx < 1 || dampVz < 1) resetDrift();
         y = resolvedY;
         z = resolvedZ;
         velocityX *= clamp((float) dampVx, 0f, 1f);

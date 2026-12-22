@@ -7,11 +7,42 @@ final class DriftDynamics {
     private double release, reversal, previousSteer;
     private final AxleGrip axles = new AxleGrip();
 
-    void reset() { rate = release = blend = reversal = previousSteer = 0; }
+    void reset() {
+        rate = release = blend = reversal = previousSteer = 0;
+        forward = side = 0;
+    }
+
+    /** True while the rear axle still carries real sideways momentum worth carrying over. */
+    boolean hasResidualSlide() {
+        return Math.abs(side) > .35 || Math.abs(rate) > .5 || release > .05;
+    }
+
+    /**
+     * True once a released slide has settled into the chassis. Countersteer keeps the axle
+     * unloaded on purpose, so it counts as an active drift rather than a recovery.
+     */
+    boolean hasRecovered(double lateral, double speed, double steer) {
+        double beta = Math.atan2(lateral, Math.max(.5, Math.abs(speed)));
+        boolean counter = steer * beta > .012;
+        return !counter && Math.abs(lateral) <= .35
+                && Math.abs(Math.toDegrees(beta)) < 2
+                && release < .05 && blend < .08;
+    }
 
     void step(GroundPhysicsConfig c, double speed, double lateral, double angle, double drive,
               boolean handbrake, double frontSurface, double rearSurface, double speedFactor,
               double footDecel, double handDecel) {
+        step(c, speed, lateral, angle, drive, handbrake, frontSurface, rearSurface, speedFactor,
+                footDecel, handDecel, false);
+    }
+
+    /**
+     * @param released true when the handbrake has been released but the solver still carries the
+     *                 slide; grip then rebuilds faster than a still-linked drift.
+     */
+    void step(GroundPhysicsConfig c, double speed, double lateral, double angle, double drive,
+              boolean handbrake, double frontSurface, double rearSurface, double speedFactor,
+              double footDecel, double handDecel, boolean released) {
         double limit = c.turnRateMax() * speedFactor;
         double steer = angle / WheelMotion.FULL_LOCK;
         double roadGrip = c.grip() * 1.18;
@@ -60,7 +91,11 @@ final class DriftDynamics {
                 * Math.min(1, Math.abs(steer) * 2.5) * (.5 + .5 * tractionUse));
         target *= 1 - stability;
         boolean counter = steer * beta > .012;
-        double recovery = counter ? 3.5 : 2.5 / (1 + 2 * slide);
+        // A released handbrake rebuilds grip in roughly half a second; a still-requested drift
+        // keeps the original slower recovery so a flick can stay linked.
+        double recovery = released
+                ? (counter ? 5.0 : 6.0 / (1 + .5 * slide))
+                : (counter ? 3.5 : 2.5 / (1 + 2 * slide));
         recovery *= Math.sqrt(rearSurface);
         double dt = 1.0 / 80;
         // Unwinding the rack must not zero the angular velocity as lateral demand falls.
@@ -85,7 +120,9 @@ final class DriftDynamics {
             if (handbrake) yawTarget *= c.driftYawGain();
             double cap = Math.toRadians(limit * (1 + (handbrake ? .65 : .32) * release));
             double response = handbrake ? 22 : counter ? 16 : 18 - 13 * slide * (1 - Math.abs(steer));
-            if (unwind) response = Math.min(response, 13 - 5.5 * moving);
+            if (unwind) {
+                response = released ? 14 - 4 * moving : Math.min(response, 13 - 5.5 * moving);
+            }
             if (steer * beta <= 0 && !handbrake) {
                 double buffer = reversal * (1 - slide);
                 response *= 1 - .35 * buffer;
@@ -95,7 +132,9 @@ final class DriftDynamics {
             sum += omega;
             double damping = .45 * frontGrip + 7 * grip * (1 - .86 * release);
             damping += 6 * rearSurface * stability;
-            if (!counter) damping *= 1 - .42 * slide * (1 - Math.abs(steer));
+            if (!counter && (!released || !unwind)) {
+                damping *= 1 - .42 * slide * (1 - Math.abs(steer));
+            }
             beta += ((omega + (frontForce + rearForce) * .18) * blend - beta * damping) * dt;
             beta = Math.clamp(beta, -1.12, 1.12);
             double speedLoss = handbrake ? (drive > .05 ? .03 * rearSurface : .25 * rearSurface) : 0;
