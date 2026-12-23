@@ -1911,7 +1911,7 @@ public interface VehiclePhysicsSolverFactory {
 - [x] MC 26.2 长矛 `LivingEntity.stabAttack` 的强制下马分支仅对 FMM 代理骑手返回 false；玩家 R/原版 Shift 下车、服务端收纳、死亡与断线路径不变。
 - [x] 全部 GUI 弹窗关闭按钮消费当前点击周期；底层卡片必须 `pointerDown` 命中后才可 `pointerUp` 激活，关闭后 2 tick 内禁止叠层重开。
 - [x] 解锁/维护材料单行最多 10 槽；`MAX_CRAFT_MATERIALS = MAX_REPAIR_MATERIALS = 10`，第 11 种以 `MATERIALS_TOO_MANY` 拒绝。
-- [x] 设置页左列“操作 + 模型”、右列 12 键位；12 个键位槽底边 < 恢复默认按钮顶边 < 800×450 面板底边。
+- [x] 设置页左列“操作 + 模型”、右列 2×9 共 17 键位；17 个键位槽底边 < 恢复默认按钮顶边 < 800×450 面板底边。
 - [x] 鼠标转向默认死区 `0.005`；1° 误差输入 `0.05`、20° 满舵；地面滑行由 `ground_taxi_speed` 精确收敛且不受地面摩擦漂移。
 - [x] 7 包名称无括号/涂装名；加力 `speed_multiplier` 实测约 2× 稳态极速（±5%），`fuel_multiplier` 油耗 ≥2×；每包材料种数 ≤10。
 

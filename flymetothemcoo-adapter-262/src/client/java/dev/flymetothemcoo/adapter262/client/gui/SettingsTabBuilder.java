@@ -35,8 +35,8 @@ import net.minecraft.client.KeyMapping;
 
 /**
  * Settings tab: three 178-wide columns. Column A holds display/experience/feedback, column B
- * holds the controls and the model diagnostics, and column C is dedicated to the 2×6 key-binding
- * grid (12 bindings) plus the reset button.
+ * holds the controls and the model diagnostics, and column C is dedicated to the 2×9 key-binding
+ * grid (17 bindings) plus the reset button.
  */
 final class SettingsTabBuilder {
     private static final float LEFT_X = 44f;
@@ -45,11 +45,11 @@ final class SettingsTabBuilder {
     private static final float COL_W = 178f;
     private static final float KEYBIND_GAP = 6f;
     private static final float KEYBIND_CELL_W = (COL_W - KEYBIND_GAP) * 0.5f;
-    private static final float KEYBIND_GRID_Y = 70f;
-    private static final float KEYBIND_ROW_HEIGHT = 29f;
+    private static final float KEYBIND_GRID_Y = 62f;
+    private static final float KEYBIND_ROW_HEIGHT = 31f;
     private static final float KEYBIND_CAPTION_TO_CONTROL = 11f;
     private static final float KEYBIND_HEIGHT = 18f;
-    private static final float RESET_BUTTON_Y = 262f;
+    private static final float RESET_BUTTON_Y = 349f;
     /** "摄像机高级设置..." button below the first-person attitude sync toggle. */
     private static final float CAMERA_BUTTON_Y = 272f;
     private static final float FEEDBACK_HEADING_Y = 298f;
@@ -62,8 +62,10 @@ final class SettingsTabBuilder {
     private static final float MODEL_HEADING_Y = 220f;
     private static final String[] KEYBIND_FALLBACKS = {
             "Pitch Down / Forward", "Pitch Up / Backward", "Steer Left", "Steer Right",
-            "Throttle Up", "Throttle Down / Brake", "Toggle Lights", "Toggle Landing Gear",
-            "Dismount", "Free Look", "Mouse Control", "Open Garage"};
+            "Throttle Up", "Throttle Down / Brake", "Strafe Left", "Strafe Right",
+            "Toggle Lights", "Toggle Landing Gear",
+            "Toggle Ambient Light", "Toggle Smoke",
+            "Dismount", "Free Look", "Mouse Control", "Toggle Free Camera", "Open Garage"};
     private static final VehicleHudState.Corner[] CORNERS = {
             VehicleHudState.Corner.TOP_LEFT, VehicleHudState.Corner.TOP_RIGHT,
             VehicleHudState.Corner.BOTTOM_LEFT, VehicleHudState.Corner.BOTTOM_RIGHT};
@@ -100,7 +102,7 @@ final class SettingsTabBuilder {
         return false;
     }
 
-    /** Top edge of key-binding cell {@code index} (two cells per row, 12 cells = 6 rows). */
+    /** Top edge of key-binding cell {@code index} (two cells per row, 17 cells = 9 rows). */
     static float keybindCellTop(int index) {
         return KEYBIND_GRID_Y + (index / 2) * KEYBIND_ROW_HEIGHT;
     }
@@ -128,7 +130,7 @@ final class SettingsTabBuilder {
 
     static int keybindCount() {
         // Kept independent of VehicleKeyBindings static init: the layout test runs without a
-        // Minecraft client and the grid is a fixed 2×6 contract.
+        // Minecraft client and the grid is a fixed 2×9 contract.
         return KEYBIND_FALLBACKS.length;
     }
 
@@ -254,7 +256,7 @@ final class SettingsTabBuilder {
         diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.textures", "已缓存纹理：%s",
                 ClientModelCache.textureCount()), MID_X, 356f);
 
-        // Column C: the whole column is the 2×6 key-binding grid plus reset -----------------
+        // Column C: the whole column is the 2×9 key-binding grid plus reset -----------------
         heading(GarageTexts.tr("flymetothemcoo.gui.settings.keybinds", "按键绑定"),
                 RIGHT_X, 40f);
         buildKeybinds();
@@ -294,7 +296,7 @@ final class SettingsTabBuilder {
     }
 
     /**
-     * Recomputes real duplicates among the ten FlyMe bindings after every capture. HiOre's WARN
+     * Recomputes real duplicates among all FlyMe bindings after every capture. HiOre's WARN
      * policy flags self-represses of the old key; this overwrite clears that false positive while
      * keeping the authentic red {@code !} for actual duplicate bindings.
      */

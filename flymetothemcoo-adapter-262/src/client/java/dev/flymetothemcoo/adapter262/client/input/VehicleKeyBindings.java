@@ -46,19 +46,23 @@ public final class VehicleKeyBindings {
     public static final KeyMapping STRAFE_LEFT_KEY = register("strafe_left", GLFW.GLFW_KEY_Z);
     public static final KeyMapping STRAFE_RIGHT_KEY = register("strafe_right", GLFW.GLFW_KEY_C);
 
-    /** The twelve bindings shown in the settings tab's fixed 2×6 grid. */
+    /**
+     * All seventeen bindings shown in the settings tab's fixed 2×9 grid. Ordered in
+     * steer/throttle pairs so opposite controls always sit side by side.
+     */
     public static final List<KeyMapping> SETTINGS_GRID_KEYS = List.of(
             PITCH_DOWN_KEY, PITCH_UP_KEY, STEER_LEFT_KEY, STEER_RIGHT_KEY,
-            THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
-            DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY);
+            THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, STRAFE_LEFT_KEY, STRAFE_RIGHT_KEY,
+            TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
+            TOGGLE_AMBIENT_LIGHT_KEY, TOGGLE_SMOKE_KEY,
+            DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, TOGGLE_FREE_CAMERA_KEY,
+            OPEN_GARAGE_KEY);
 
-    /** Every FlyMe key binding, including those configured in vanilla Controls. */
-    public static final List<KeyMapping> ALL = List.of(
-            PITCH_DOWN_KEY, PITCH_UP_KEY, STEER_LEFT_KEY, STEER_RIGHT_KEY,
-            THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
-            DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY,
-            TOGGLE_FREE_CAMERA_KEY, STRAFE_LEFT_KEY, STRAFE_RIGHT_KEY,
-            TOGGLE_AMBIENT_LIGHT_KEY, TOGGLE_SMOKE_KEY);
+    /**
+     * Every FlyMe key binding, including those configured in vanilla Controls. Aliases the
+     * settings grid so a newly registered binding can never be missing from the settings tab.
+     */
+    public static final List<KeyMapping> ALL = SETTINGS_GRID_KEYS;
 
     private static final List<KeyMapping> ALWAYS_PILOT = List.of(TOGGLE_LIGHTS_KEY,
             TOGGLE_LANDING_GEAR_KEY, DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY,

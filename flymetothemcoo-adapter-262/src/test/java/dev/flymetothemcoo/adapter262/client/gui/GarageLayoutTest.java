@@ -11,7 +11,11 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -23,16 +27,76 @@ class GarageLayoutTest {
     private static final float MODAL_INNER_RIGHT = 320f - 8f;
 
     @Test
-    void twelveKeybindsFitInTheRightColumnAboveTheResetButton() {
-        assertEquals(12, SettingsTabBuilder.keybindCount());
+    void seventeenKeybindsFitInTheRightColumnAboveTheResetButton() {
+        assertEquals(17, SettingsTabBuilder.keybindCount());
         assertTrue(SettingsTabBuilder.controlsLastBottom() < SettingsTabBuilder.modelHeadingTop(),
                 "controls and model blocks must not overlap in the left column");
         for (int index = 0; index < SettingsTabBuilder.keybindCount(); index++) {
             assertTrue(SettingsTabBuilder.keybindCellBottom(index) < SettingsTabBuilder.resetButtonTop(),
                     "keybind cell " + index + " overlaps the reset button");
         }
-        assertTrue(SettingsTabBuilder.resetButtonBottom() < SettingsTabBuilder.pageBottom(),
-                "reset button must stay inside the 800x450 page");
+        for (int index = 0; index + 2 < SettingsTabBuilder.keybindCount(); index++) {
+            assertTrue(SettingsTabBuilder.keybindCellBottom(index)
+                            < SettingsTabBuilder.keybindCellTop(index + 2),
+                    "keybind rows " + (index / 2) + " and " + ((index + 2) / 2)
+                            + " must not overlap");
+        }
+        assertTrue(SettingsTabBuilder.resetButtonBottom() < SettingsTabBuilder.dividerBottom(),
+                "the reset button must stay above the divider bottom");
+        assertTrue(SettingsTabBuilder.dividerBottom() < SettingsTabBuilder.pageBottom(),
+                "the divider must stay inside the 800x450 page");
+    }
+
+    /**
+     * Source-level contract guard: {@code SETTINGS_GRID_KEYS} must list every registered FlyMe
+     * binding exactly once, and {@code ALL} must alias it. Reading the source keeps the test free
+     * of Minecraft client bootstrap while still failing if a future binding is left out.
+     */
+    @Test
+    void settingsKeybindGridCoversEveryRegisteredBinding() throws IOException {
+        Path source = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/input/"
+                + "VehicleKeyBindings.java");
+        String text = Files.readString(source);
+        List<String> declared = new ArrayList<>();
+        Matcher declaration = Pattern.compile(
+                "public static final KeyMapping ([A-Z0-9_]+_KEY)\\s*=").matcher(text);
+        while (declaration.find()) {
+            declared.add(declaration.group(1));
+        }
+        assertEquals(17, declared.size(), "every FlyMe key binding must be declared exactly once");
+
+        List<String> gridKeys = keyIdentifiers(blockAfter(text,
+                "public static final List<KeyMapping> SETTINGS_GRID_KEYS = List.of("));
+        assertEquals(17, gridKeys.size(), "the settings grid must list all seventeen bindings");
+        assertEquals(new HashSet<>(declared), new HashSet<>(gridKeys),
+                "SETTINGS_GRID_KEYS must cover every registered KeyMapping without omissions");
+        assertEquals(List.of(
+                "PITCH_DOWN_KEY", "PITCH_UP_KEY", "STEER_LEFT_KEY", "STEER_RIGHT_KEY",
+                "THROTTLE_UP_KEY", "THROTTLE_DOWN_KEY", "STRAFE_LEFT_KEY", "STRAFE_RIGHT_KEY",
+                "TOGGLE_LIGHTS_KEY", "TOGGLE_LANDING_GEAR_KEY",
+                "TOGGLE_AMBIENT_LIGHT_KEY", "TOGGLE_SMOKE_KEY",
+                "DISMOUNT_KEY", "FREE_LOOK_KEY", "MOUSE_CONTROL_KEY", "TOGGLE_FREE_CAMERA_KEY",
+                "OPEN_GARAGE_KEY"), gridKeys,
+                "the grid must keep opposite controls side by side");
+        assertTrue(text.contains("public static final List<KeyMapping> ALL = SETTINGS_GRID_KEYS;"),
+                "ALL must alias SETTINGS_GRID_KEYS so new bindings cannot be omitted");
+    }
+
+    private static String blockAfter(String text, String header) {
+        int start = text.indexOf(header);
+        assertTrue(start >= 0, "missing source declaration: " + header);
+        int end = text.indexOf(");", start);
+        assertTrue(end > start, "unterminated source declaration: " + header);
+        return text.substring(start + header.length(), end);
+    }
+
+    private static List<String> keyIdentifiers(String block) {
+        List<String> names = new ArrayList<>();
+        Matcher matcher = Pattern.compile("\\b([A-Z0-9_]+_KEY)\\b").matcher(block);
+        while (matcher.find()) {
+            names.add(matcher.group(1));
+        }
+        return names;
     }
 
     @Test
