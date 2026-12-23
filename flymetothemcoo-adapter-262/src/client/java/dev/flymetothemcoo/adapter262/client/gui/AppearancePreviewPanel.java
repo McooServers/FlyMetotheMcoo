@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.core.appearance.AmbientLightMode;
 import dev.flymetothemcoo.core.appearance.AppearanceColorMath;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
@@ -46,11 +47,14 @@ final class AppearancePreviewPanel extends GarageWidget {
     private static final float CARD_GAP_X = 8f;
     private static final float CARD_GAP_Y = 8f;
 
+    private final GarageGameObjectRenderer nativeScissors;
     private boolean air;
     private VehicleAppearance appearance = VehicleAppearance.DEFAULT;
 
     AppearancePreviewPanel(ComponentContext context) {
         super(context);
+        this.nativeScissors = context.gameObjectRenderer()
+                instanceof GarageGameObjectRenderer renderer ? renderer : null;
         style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(0f).top(0f).width(WIDTH).height(HEIGHT);
     }
@@ -111,7 +115,11 @@ final class AppearancePreviewPanel extends GarageWidget {
             rect(ctx, x + 1f, gy, w - 2f, 1f, STAGE_GRID);
         }
 
-        ctx.pushClip(rect(x + 1f, y + 1f, w - 2f, h - 2f));
+        // Never use HiOre's ctx.pushClip/popClip inside a modal: Fabric26RenderContext.popClip()
+        // re-enables the parent rect via enableScissor instead of popping, leaving the stage clip
+        // latched over the rest of the frame and clipping out buttons, text fields, and previews.
+        boolean nativeClip = nativeScissors != null
+                && nativeScissors.pushNativeScissor(rect(x + 1f, y + 1f, w - 2f, h - 2f));
         try {
             if (air) {
                 renderAirPreview(ctx, x, y, w, h, timeSeconds);
@@ -119,7 +127,9 @@ final class AppearancePreviewPanel extends GarageWidget {
                 renderGroundPreview(ctx, x, y, w, h, timeSeconds);
             }
         } finally {
-            ctx.popClip();
+            if (nativeClip) {
+                nativeScissors.popNativeScissor();
+            }
         }
 
         outline(ctx, x, y, w, h, 1f, STAGE_BORDER);

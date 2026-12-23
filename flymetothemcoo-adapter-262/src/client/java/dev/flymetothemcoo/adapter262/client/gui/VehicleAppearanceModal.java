@@ -642,11 +642,11 @@ final class VehicleAppearanceModal {
         addTabChild(blueSlider);
 
         colorReadout = new ColorReadoutStrip(context);
-        GaragePlacement.place(colorReadout, 0f, slidersTop + 62f, LEFT_WIDTH - 104f, 20f);
+        GaragePlacement.place(colorReadout, 0f, slidersTop + 64f, LEFT_WIDTH - 104f, 20f);
         addTabChild(colorReadout);
 
         hexField = new OreTextField(context, InputValidation.SEARCH, 7);
-        GaragePlacement.place(hexField, LEFT_WIDTH - 96f, slidersTop + 62f, 96f, 18f);
+        GaragePlacement.place(hexField, LEFT_WIDTH - 96f, slidersTop + 64f, 96f, 18f);
         addTabChild(hexField);
     }
 

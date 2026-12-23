@@ -7,7 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
+import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -221,5 +224,26 @@ class GarageLayoutTest {
         assertEquals(0f, GarageStatusPanel.marqueeOffset(
                 260f, GarageStatusPanel.TITLE_MAX_WIDTH, fullLoop + 0.5f), 1.0E-3f,
                 "after completing a cycle the marquee loops cleanly back into the initial pause");
+    }
+
+    /**
+     * HiOre's {@code Fabric26RenderContext.popClip()} latches nested scissors inside modals,
+     * wiping out subsequent widgets and foreground button/text labels (Issue 19). Keep these
+     * modal widgets permanently free of {@code pushClip}/{@code popClip}.
+     */
+    @Test
+    void workshopModalsNeverCallUnsafeHiOrePushClip() throws IOException {
+        Path guiDir = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/gui");
+        for (String file : List.of("AppearancePreviewPanel.java", "WorkshopPresetWidgets.java",
+                "VehicleAppearanceModal.java", "VehicleTuningModal.java")) {
+            for (String line : Files.readAllLines(guiDir.resolve(file))) {
+                String trimmed = line.trim();
+                if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
+                    continue;
+                }
+                assertFalse(trimmed.contains(".pushClip(") || trimmed.contains(".popClip("),
+                        file + " must not call HiOre pushClip/popClip inside a modal: " + trimmed);
+            }
+        }
     }
 }

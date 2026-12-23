@@ -251,23 +251,20 @@ final class WorkshopPresetWidgets {
                     titleRight = cx + cardW - 16f;
                 }
 
-                // Title clipped cleanly to left of swatches
-                ctx.pushClip(rect(cx + 7f, cy + 4f, Math.max(10f, titleRight - (cx + 7f)), 16f));
-                try {
-                    text(ctx, item.title(), cx + 8f, cy + 6f, TypeRole.BODY,
-                            active ? TEXT_PRIMARY : TEXT_SECONDARY);
-                } finally {
-                    ctx.popClip();
-                }
+                // Truncate with ellipsis in pure Java — never call HiOre ctx.pushClip/popClip
+                // inside a modal, because Fabric26RenderContext.popClip() latches the scissor.
+                String title = fitEllipsis(item.title(),
+                        Math.max(10f, titleRight - (cx + 8f)), TypeRole.BODY);
+                text(ctx, title, cx + 8f, cy + 6f, TypeRole.BODY,
+                        active ? TEXT_PRIMARY : TEXT_SECONDARY);
 
-                // Concise 1-line description clipped safely inside card
-                ctx.pushClip(rect(cx + 7f, cy + 23f, cardW - 14f, 16f));
-                try {
-                    text(ctx, item.subtitle(), cx + 8f, cy + 25f, TypeRole.CAPTION, MUTED);
-                } finally {
-                    ctx.popClip();
-                }
+                String subtitle = fitEllipsis(item.subtitle(), cardW - 16f, TypeRole.CAPTION);
+                text(ctx, subtitle, cx + 8f, cy + 25f, TypeRole.CAPTION, MUTED);
             }
+        }
+
+        private String fitEllipsis(String value, float maxWidth, TypeRole role) {
+            return truncateText(this, value, maxWidth, role);
         }
     }
 
@@ -433,14 +430,11 @@ final class WorkshopPresetWidgets {
                 }
 
                 float nameW = Math.max(12f, actionsLeft - metaReserve - cursorX);
-                ctx.pushClip(rect(cursorX, ry + 4f, nameW, 19f));
-                try {
-                    String name = item.occupied() ? item.displayName() : emptyLabel;
-                    text(ctx, name, cursorX, ry + 7f, TypeRole.BODY,
-                            item.occupied() ? TEXT_PRIMARY : TEXT_DISABLED);
-                } finally {
-                    ctx.popClip();
-                }
+                String name = truncateText(this,
+                        item.occupied() ? item.displayName() : emptyLabel,
+                        nameW, TypeRole.BODY);
+                text(ctx, name, cursorX, ry + 7f, TypeRole.BODY,
+                        item.occupied() ? TEXT_PRIMARY : TEXT_DISABLED);
 
                 // Inline flat action pills
                 float py = ry + PILL_Y_OFF;
@@ -465,5 +459,32 @@ final class WorkshopPresetWidgets {
             textCentered(ctx, label, x + w * 0.5f, y + 3f, TypeRole.CAPTION,
                     hover ? hoverAccent : TEXT_SECONDARY);
         }
+    }
+
+    /** Truncates {@code value} with an ellipsis so it fits inside {@code maxWidth} without scissors. */
+    private static String truncateText(GarageWidget widget, String value, float maxWidth,
+                                       TypeRole role) {
+        if (value == null || value.isEmpty() || maxWidth <= 0f) {
+            return "";
+        }
+        if (widget.textWidth(value, role) <= maxWidth) {
+            return value;
+        }
+        String ellipsis = "…";
+        float ellipsisW = widget.textWidth(ellipsis, role);
+        if (ellipsisW >= maxWidth) {
+            return "";
+        }
+        int lo = 0;
+        int hi = value.length();
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (widget.textWidth(value.substring(0, mid), role) + ellipsisW <= maxWidth) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return lo <= 0 ? ellipsis : value.substring(0, lo) + ellipsis;
     }
 }
