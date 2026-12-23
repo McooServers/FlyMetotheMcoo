@@ -337,8 +337,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean spinning = sport && drift.spinning;
         double incomingForward = forwardSpeed;
         double pressure = linear && Float.isFinite(input.brakePressure()) ? clamp(input.brakePressure(), 0, 1) : 0;
-        // Estimate lock from the available adhesion. Wheel spin telemetry is cosmetic.
-        boolean locked = pressure >= clamp(.55 + .43 * surfaceGripMultiplier, .65, .98);
+        // Brake override for simultaneous throttle. Steering uses actual contact state below.
+        boolean inhibitDrive = pressure >= clamp(.55 + .43 * surfaceGripMultiplier, .65, .98);
 
         braking = false;
         reversing = false;
@@ -391,7 +391,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         // A powered handbrake pull (W + Shift) is a drift tool, not a second brake pedal. It keeps
         // a light tyre-scrub drag instead of scrubbing the whole speed away, while a lifted-throttle
         // handbrake pull keeps the full moderate deceleration used to lock the rear axle.
-        boolean poweredHandbrake = handbrakePedal && hasControl && powered && !brakePedal && !locked
+        boolean poweredHandbrake = handbrakePedal && hasControl && powered && !brakePedal && !inhibitDrive
                 && !launchRequest && throttle > 0.05f;
         double handDecel = sport ? AxleGrip.handbrakeLimit(config.grip() * rearSurface, footDecel,
                 config.handbrakeDecel()) : config.handbrakeDecel();
@@ -416,7 +416,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean forwardDrive = false;
         double directionalBrake = 0;
         if (hasControl && powered && (!handbrakePedal || poweredHandbrake) && !brakePedal
-                && !locked) {
+                && !inhibitDrive) {
             double pedalBrake = config.braking() * SECONDS_PER_TICK * tractionScale * (linear ? Math.abs(throttle) : 1);
             if (throttle > 0.05f) {
                 if (forwardSpeed < -REVERSE_STOP_EPSILON_MPS) {
@@ -473,11 +473,14 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             forwardSpeed = moveTowardZero(forwardSpeed, deceleration);
         }
 
+        // Opposing throttle has already decelerated the car. Do not also request
+        // reverse torque from the differential while the car is still moving forward.
+        double serviceBrake = footDecel + (sport ? directionalBrake : 0);
         // Phase 7B opt-in: only packs that declare a drivetrain run the four-wheel traction /
         // limited-slip resolver. Old packs keep the exact historical path above with zero cost.
         if (config.drivetrain() != null) {
             forwardSpeed = applyDrivetrainForces(sample, hasControl, powered, throttle,
-                    forwardSpeed, footDecel, handbrakePedal);
+                    forwardSpeed, serviceBrake, handbrakePedal);
         }
 
         if (inWater) {
@@ -498,7 +501,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean driftCondition = handbrakePedal && onGround
                 && Math.abs(forwardSpeed) > DRIFT_MIN_SPEED_MPS
                 && Math.abs(rawSteer) > config.steeringDeadzone();
-        double brakePedalAmount = brakePedal ? 1.0 : pressure;
+        if (sport && config.drivetrain() != null && sample.hasFourWheelHeights() && driveForces.valid()) {
+            feedback.solveContacts(driveForces, config.drivetrain(), forwardSpeed, serviceBrake,
+                    handbrakePedal, launchRequest, spinning);
+        } else {
+            feedback.reset();
+        }
+        double brakePedalAmount = brakePedal ? 1.0 : sport && directionalBrake > 0 ? Math.abs(throttle) : pressure;
         double lateralGrip = (handbrakePedal ? config.driftGrip() : config.grip())
                 * surfaceGripMultiplier * aeroGripScale;
         if (brakePedalAmount > 0.70 && Math.abs(rawSteer) > 0.05) {
@@ -508,7 +517,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
         // A handbrake pull at a crawl must never start the full dynamic slide model; a provider's
         // drift request keeps its existing low-speed transition above this threshold.
-        boolean dynamic = sport && forwardSpeed > 0 && !launchRequest && !brakePedal
+        boolean dynamic = sport && forwardSpeed > 0 && !launchRequest
                 && (!handbrakePedal || forwardSpeed > 1.5);
         // Releasing Shift must not hand a sliding car back to the instant-grip path: the lateral
         // velocity would be erased in one tick (wheel mode) or within three ticks (grip decay).
@@ -574,9 +583,10 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 drift.coastSpin(incomingForward, lateralSpeed, surfaceGripMultiplier * (handbrakePedal ? .5 : 1), brake);
                 yawRateDeg = drift.rate;
             } else {
+                double steeringScale = sport && !handbrakePedal ? feedback.steeringScale() : 1;
                 drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, driftDrive,
                         handbrakePedal, frontSurface, rearSurface, highSpeedFactor, brake, handDecel,
-                        driftCarryover && !sport, driftSpinEnabled && sport);
+                        driftCarryover && !sport, driftSpinEnabled && sport, steeringScale);
                 yawRateDeg = drift.rate + drivetrainYawRateDeg + handlingYawRateDeg;
             }
             wheels.advance(yaw, drift.forward / TICKS_PER_SECOND, rearX, rearZ, yawRateDeg);
@@ -609,12 +619,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
         }
 
-        if (sport && config.drivetrain() != null && sample.hasFourWheelHeights() && driveForces.valid()) {
-            feedback.update(driveForces, config.drivetrain(), forwardSpeed, footDecel + directionalBrake,
-                    handbrakePedal, launchRequest, drift.spinning, yawRateDeg);
-        } else {
-            feedback.reset();
-        }
+        feedback.finishMotion(drift.spinning, yawRateDeg);
         updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier);
 
         velocityX = rolling ? wheels.vx : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;

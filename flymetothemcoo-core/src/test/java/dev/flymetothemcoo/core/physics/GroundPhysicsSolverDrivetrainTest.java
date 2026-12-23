@@ -15,6 +15,70 @@ import org.junit.jupiter.api.Test;
  */
 class GroundPhysicsSolverDrivetrainTest {
 
+    private static GroundPhysicsSolver approach(DriveLayout layout) {
+        var cfg = withDrivetrain(GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), layout);
+        var car = new GroundPhysicsSolver(cfg, 0, 64, 0, 0);
+        for (int i = 0; i < 115; i++) car.step(pedals(i, 1, 0, false, 0));
+        assertEquals(28, car.groundState().forwardSpeedMps(), .1);
+        return car;
+    }
+
+    private static VehiclePhysicsInput pedals(int tick, float gas, float steer, boolean foot, float pressure) {
+        return new VehiclePhysicsInput(new VehicleInput(tick, gas, steer, 0, foot, false),
+                true, false, false, 64, false, 0, GroundTerrainSample.fourWheel(.6f,64,64,64,64,false),
+                false, true, pressure);
+    }
+
+    @Test void rollingFrontTyresRetainTurnInUnderLiftAndBraking() {
+        for (var layout : List.of(DriveLayout.rwd(), DriveLayout.fwd(), DriveLayout.awd(.5f, 0, 0))) {
+            for (int sign : new int[]{-1, 1}) {
+                double powered = turnPerMetre(layout, sign, 1, 0);
+                for (float pressure : new float[]{0, .3f, .6f}) {
+                    double ratio = turnPerMetre(layout, sign, 0, pressure) / powered;
+                    assertTrue(ratio > .8 && ratio < 1.2, "curvature ratio=" + ratio + " pressure=" + pressure);
+                }
+            }
+        }
+    }
+
+    private static double turnPerMetre(DriveLayout layout, int sign, float gas, float pressure) {
+        var car = approach(layout);
+        double distance = 0;
+        for (int i = 115; i < 125; i++) {
+            car.step(pedals(i, gas, sign, false, pressure));
+            assertTrue(car.wheelFeedback().valid());
+            assertEquals(1, car.wheelFeedback().steeringScale());
+            distance += car.speedBlocksPerTick();
+        }
+        return -sign * car.yaw() / distance;
+    }
+
+    @Test void fullBrakeChannelsAgreeAndLockClearsOnRelease() {
+        var foot = approach(DriveLayout.rwd());
+        var reverse = approach(DriveLayout.rwd());
+        var analog = approach(DriveLayout.rwd());
+        boolean locked = false;
+        for (int i = 115; i < 125; i++) {
+            foot.step(pedals(i, 0, -1, true, 0));
+            reverse.step(pedals(i, -1, -1, false, 0));
+            analog.step(pedals(i, 0, -1, false, 1));
+            for (var other : List.of(reverse, analog)) {
+                assertEquals(foot.yaw(), other.yaw(), 1e-4);
+                assertEquals(foot.groundState().forwardSpeedMps(), other.groundState().forwardSpeedMps(), 1e-4);
+                assertFalse(other.groundState().reversing());
+            }
+            var wheels = foot.wheelFeedback();
+            if (i == 115) assertEquals(1, wheels.steeringScale());
+            if (wheels.locked(0) || wheels.locked(1)) {
+                locked = true;
+                assertTrue(wheels.steeringScale() < 1);
+            }
+        }
+        assertTrue(locked);
+        for (int i = 125; i < 145; i++) foot.step(pedals(i, 0, -1, false, 0));
+        assertEquals(1, foot.wheelFeedback().steeringScale());
+    }
+
     @Test
     void nullDrivetrainKeepsTheHistoricalPathIdenticalTickForTick() {
         GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);

@@ -71,6 +71,13 @@ final class DriftDynamics {
     void step(GroundPhysicsConfig c, double speed, double lateral, double angle, double drive,
               boolean handbrake, double frontSurface, double rearSurface, double speedFactor,
               double footDecel, double handDecel, boolean released, boolean allowSpin) {
+        step(c, speed, lateral, angle, drive, handbrake, frontSurface, rearSurface, speedFactor,
+                footDecel, handDecel, released, allowSpin, 1);
+    }
+
+    void step(GroundPhysicsConfig c, double speed, double lateral, double angle, double drive,
+              boolean handbrake, double frontSurface, double rearSurface, double speedFactor,
+              double footDecel, double handDecel, boolean released, boolean allowSpin, double steeringScale) {
         double limit = c.turnRateMax() * speedFactor;
         double steer = angle / WheelMotion.FULL_LOCK;
         double roadGrip = c.grip() * 1.18;
@@ -95,6 +102,9 @@ final class DriftDynamics {
         intent *= intent * (3 - 2 * intent);
         double fullResponse = Math.clamp(-travel * lockRate, -Math.toRadians(limit), Math.toRadians(limit));
         requestedYaw += (fullResponse - requestedYaw) * intent;
+        // Apply lock after the speed cap, otherwise even a partially locked axle can
+        // saturate the high-speed yaw command and mask the loss of steering.
+        requestedYaw *= steeringScale;
         double demand = speed * Math.abs(requestedYaw);
         axles.resolve(frontGrip, roadGrip * rearSurface, drive * c.acceleration(),
                 footDecel, handbrake ? handDecel : 0);
@@ -105,6 +115,9 @@ final class DriftDynamics {
         double weight = utilization * utilization;
         double cornering = weight / (1 + weight);
         double tractionUse = Math.min(1, drive * c.acceleration() / Math.max(.1, 4.905 * roadGrip * rearSurface));
+        // Rolling front wheels still steer on lift-off. Keep the friction circle for
+        // rear breakaway, but don't require a powered slide to reach normal turn-in.
+        double rollingResponse = handbrake || released ? 0 : Math.min(1, frontGrip);
         double target = handbrake ? 1 : rearSlip * cornering * (.45 + .55 * tractionUse);
         // A sliding rear axle cannot regain all its grip just because the rack is centered.
         double slide = Math.clamp((Math.abs(beta) - .06) / .26, 0, 1);
@@ -143,13 +156,14 @@ final class DriftDynamics {
         target = Math.max(target, powerSlide);
         for (int i = 0; i < 4; i++) {
             release += (target - release) * dt * (handbrake ? 55 : target > release ? 18 : recovery);
-            double front = Math.atan2(lateral - omega * axle, speed) - Math.toRadians(angle);
+            double front = Math.atan2(lateral - omega * axle, speed) - Math.toRadians(angle * steeringScale);
             double rear = Math.atan2(lateral + omega * axle, speed);
             double grip = roadGrip * rearSurface * (1 - release) + rearGrip * release;
             double frontForce = -frontGrip * Math.tanh(front * 3);
             double rearForce = -grip * Math.tanh(rear * 3);
             // Front saturation widens the turn. A sliding rear axle still lets the body yaw.
-            double yawTarget = requestedYaw * (frontResponse + (1 - frontResponse) * release * frontSurface);
+            double responseGrip = frontResponse + (1 - frontResponse) * release * frontSurface;
+            double yawTarget = requestedYaw * Math.max(responseGrip, rollingResponse);
             // Axle torque sustains oversteer after the initiating input. Countersteer unloads it.
             yawTarget += (rearForce - frontForce) * release * c.driftYawGain() * .65;
             if (powerSlide > 0) {
