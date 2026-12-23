@@ -162,4 +162,16 @@ class ClientSettingsTest {
         assertEquals(1.0f, ClientSettings.clamp(Float.NaN, 0.2f, 2.5f), 0.0001f);
         assertEquals(1.5f, ClientSettings.clamp(1.5f, 0.5f, 2.0f), 0.0001f);
     }
+
+    @Test
+    void hideOtherCustomLightsDefaultsFalseAndRoundTrips() {
+        assertFalse(ClientSettings.fromJsonForTest("{}").hideOtherCustomLights());
+        ClientSettings hidden = ClientSettings.fromJsonForTest(
+                "{\"hideOtherCustomLights\":true}");
+        assertTrue(hidden.hideOtherCustomLights());
+        assertTrue(ClientSettings.fromJsonForTest(hidden.toJsonForTest())
+                .hideOtherCustomLights(), "true must survive serialization");
+        assertFalse(ClientSettings.blankForTest().hideOtherCustomLights(),
+                "in-memory default keeps every player's customization visible");
+    }
 }

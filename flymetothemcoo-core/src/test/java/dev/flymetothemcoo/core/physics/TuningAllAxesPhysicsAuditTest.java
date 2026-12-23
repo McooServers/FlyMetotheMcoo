@@ -617,7 +617,8 @@ class TuningAllAxesPhysicsAuditTest {
                 VehicleDefinition.DEFAULT_ALLOWED_DIMENSIONS,
                 VehicleDefinition.DEFAULT_COLLISION_SAFE_SPEED,
                 VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null,
-                ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f, null, GroundTuningBounds.FULL);
+                ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f, null, GroundTuningBounds.FULL,
+                List.of());
     }
 
     private static VehicleProperties airProperties() {

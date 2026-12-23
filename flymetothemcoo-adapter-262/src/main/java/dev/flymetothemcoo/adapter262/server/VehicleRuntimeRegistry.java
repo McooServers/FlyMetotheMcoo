@@ -235,6 +235,19 @@ public final class VehicleRuntimeRegistry {
         return proxy == null ? null : RUNTIMES.get(proxy.getUUID());
     }
 
+    /** @return the online runtime that owns {@code instanceId}, or {@code null} when stored */
+    public static VehicleRuntime findByInstance(UUID instanceId) {
+        if (instanceId == null) {
+            return null;
+        }
+        for (VehicleRuntime runtime : RUNTIMES.values()) {
+            if (runtime.instance().instanceId().equals(instanceId)) {
+                return runtime;
+            }
+        }
+        return null;
+    }
+
     public static VehicleRuntime current(ServerPlayer player) {
         Entity vehicle = player.getVehicle();
         return vehicle == null ? null : find(vehicle);

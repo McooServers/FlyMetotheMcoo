@@ -46,7 +46,8 @@ public final class DefinitionLoader {
             "schema_version", "id", "type", "flight_profile", "display", "model", "animation",
             "proxy", "hitbox", "bounding_boxes", "boundingBoxes", "passengerPositions", "seats",
             "camera", "properties", "physics", "ground", "altitude", "afterburner",
-            "flight_simulator", "trails", "sound", "actuators", "render", "inventorySlots",
+            "flight_simulator", "trails", "smoke_emitters", "sound", "actuators", "render",
+            "inventorySlots",
             "weaponMounts", "upgrades",
             "research", "craft", "repair", "fuel_system", "limits", "allowed_dimensions",
             "collision", "author", "license", "destroy_confirm_seconds", "time_seconds",
@@ -230,6 +231,7 @@ public final class DefinitionLoader {
         EconomySectionReader.FuelReadResult fuel = EconomySectionReader.readFuel(
                 root, v3, options.strictPack(), sourceLabel, logger);
         List<TrailEmitterConfig> trails = MediaActuatorSectionReader.readTrails(root, type);
+        List<TrailEmitterConfig> smokeEmitters = MediaActuatorSectionReader.readSmokeEmitters(root);
         SoundConfig sound = MediaActuatorSectionReader.readSound(root, flightProfile, type, unknownKeys);
         ActuatorConfig actuators = MediaActuatorSectionReader.readActuators(root, unknownKeys);
         RenderConfig render = MediaActuatorSectionReader.readRender(root, unknownKeys);
@@ -322,6 +324,6 @@ public final class DefinitionLoader {
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
                 fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
                 trails, sound, actuators, render, engineReactionSpeed, groundPhysics,
-                airTuningBounds);
+                airTuningBounds, smokeEmitters);
     }
 }

@@ -154,7 +154,8 @@ final class VehicleRuntimePayloads {
                 ActuatorSync.from(definition.actuators(), lightsSha256(definition)),
                 RenderSync.from(definition.render()),
                 definition.sound().loopProfile(),
-                soundAssetSha256(definition));
+                soundAssetSha256(definition),
+                definition.smokeEmitters());
     }
 
     /**

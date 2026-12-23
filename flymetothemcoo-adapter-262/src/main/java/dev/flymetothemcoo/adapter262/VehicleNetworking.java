@@ -9,6 +9,7 @@ import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.actuator.DoorHitbox;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
 import dev.flymetothemcoo.core.actuator.LightsConfig;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.ia.LoopSoundProfile;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
@@ -57,6 +58,10 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(PedalPayload.TYPE, PedalPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ApplyGroundTuningPayload.TYPE,
                 ApplyGroundTuningPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ApplyAppearancePayload.TYPE,
+                ApplyAppearancePayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyAppearancePayload.TYPE,
+                ProxyAppearancePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
@@ -78,7 +83,9 @@ public final class VehicleNetworking {
         public static final int ACTION_CLOSE_ALL_DOORS = 1;
         public static final int ACTION_TOGGLE_LIGHTS = 2;
         public static final int ACTION_TOGGLE_GEAR = 3;
-        public static final int MAX_ACTION = ACTION_TOGGLE_GEAR;
+        public static final int ACTION_TOGGLE_AMBIENT = 4;
+        public static final int ACTION_TOGGLE_SMOKE = 5;
+        public static final int MAX_ACTION = ACTION_TOGGLE_SMOKE;
         public static final Type<ActuatorActionPayload> TYPE =
                 new Type<>(VehicleProtocol.v4("actuator_action"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ActuatorActionPayload> CODEC =
@@ -303,6 +310,79 @@ public final class VehicleNetworking {
             return TYPE;
         }
     }
+    /**
+     * Client-to-server appearance draft ({@code v4/apply_appearance}).
+     *
+     * <p>Recoloring is free: the server re-validates ownership, rate/replay, normalizes every
+     * value through {@link VehicleAppearance#sanitize} and persists the result. A GROUND vehicle
+     * silently loses the AIR-only smoke toggle.</p>
+     */
+    public record ApplyAppearancePayload(String instanceId, String requestId,
+                                         VehicleAppearance appearance)
+            implements CustomPacketPayload {
+        public static final Type<ApplyAppearancePayload> TYPE =
+                new Type<>(VehicleProtocol.v4("apply_appearance"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ApplyAppearancePayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeUtf(payload.instanceId() == null ? ""
+                                    : payload.instanceId(), VehicleProtocol.MAX_INSTANCE_ID_CHARS);
+                            buffer.writeUtf(payload.requestId() == null ? ""
+                                    : payload.requestId(), VehicleProtocol.MAX_REQUEST_ID_CHARS);
+                            dev.flymetothemcoo.adapter262.net.AppearanceCodec.write(
+                                    buffer, payload.appearance());
+                        },
+                        buffer -> new ApplyAppearancePayload(
+                                dev.flymetothemcoo.adapter262.net.ProtocolStrings.readBounded(
+                                        buffer, VehicleProtocol.MAX_INSTANCE_ID_CHARS),
+                                dev.flymetothemcoo.adapter262.net.ProtocolStrings.readBounded(
+                                        buffer, VehicleProtocol.MAX_REQUEST_ID_CHARS),
+                                dev.flymetothemcoo.adapter262.net.AppearanceCodec.read(buffer)));
+
+        public ApplyAppearancePayload {
+            instanceId = instanceId == null ? "" : instanceId;
+            requestId = requestId == null ? "" : requestId;
+            appearance = appearance == null ? VehicleAppearance.DEFAULT : appearance;
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Server-to-client authoritative appearance for one proxy ({@code v4/proxy_appearance}).
+     *
+     * <p>Sent only to tracking modded clients (always through {@code canSend}) when tracking
+     * starts and whenever the appearance/hot toggles change. Never folded into 10 Hz telemetry.</p>
+     */
+    public record ProxyAppearancePayload(int entityId, UUID ownerId, VehicleAppearance appearance)
+            implements CustomPacketPayload {
+        public static final Type<ProxyAppearancePayload> TYPE =
+                new Type<>(VehicleProtocol.v4("proxy_appearance"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyAppearancePayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.entityId());
+                            buffer.writeUUID(payload.ownerId() == null
+                                    ? new UUID(0L, 0L) : payload.ownerId());
+                            dev.flymetothemcoo.adapter262.net.AppearanceCodec.write(
+                                    buffer, payload.appearance());
+                        },
+                        buffer -> new ProxyAppearancePayload(buffer.readVarInt(), buffer.readUUID(),
+                                dev.flymetothemcoo.adapter262.net.AppearanceCodec.read(buffer)));
+
+        public ProxyAppearancePayload {
+            appearance = appearance == null ? VehicleAppearance.DEFAULT : appearance;
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     public record DriftPayload(ControlGroundPayload frame) implements CustomPacketPayload {
         public static final Type<DriftPayload> TYPE = new Type<>(VehicleProtocol.v4("control_drift"));
         public static final StreamCodec<RegistryFriendlyByteBuf, DriftPayload> CODEC = VehicleControlCodec.DRIFT;
@@ -463,10 +543,12 @@ public final class VehicleNetworking {
             String instanceId, boolean flightSimulatorSupported, boolean flightSimulatorToggle,
             List<TrailEmitterConfig> trails, String engineSound, String engineStartSound,
             float soundVolume, float soundPitch, ActuatorSync actuators, RenderSync render,
-            LoopSoundProfile loopProfile, Map<String, String> soundAssetSha256)
+            LoopSoundProfile loopProfile, Map<String, String> soundAssetSha256,
+            List<TrailEmitterConfig> smokeEmitters)
             implements CustomPacketPayload {
         public ProxyConfigPayload {
             trails = ProxyConfigNormalizer.trails(trails);
+            smokeEmitters = ProxyConfigNormalizer.smokeEmitters(smokeEmitters);
             engineSound = ProxyConfigNormalizer.sound(engineSound);
             engineStartSound = ProxyConfigNormalizer.sound(engineStartSound);
             soundVolume = ProxyConfigNormalizer.soundVolume(soundVolume);
@@ -475,6 +557,29 @@ public final class VehicleNetworking {
             render = render == null ? RenderSync.DEFAULT : render;
             loopProfile = loopProfile == null ? LoopSoundProfile.NONE : loopProfile;
             soundAssetSha256 = ProxyConfigNormalizer.soundAssets(soundAssetSha256);
+        }
+
+        /**
+         * Compatibility constructor matching the pre-smoke-emitter canonical surface (all fields
+         * except the optional tail block).
+         */
+        public ProxyConfigPayload(int entityId, String definitionId, String modelFile,
+                float hitboxWidth, float hitboxHeight, float seatX, float seatY, float seatZ,
+                float camOffsetX, float camOffsetY, float camOffsetZ, float thirdPersonDistance,
+                float yawSpeed, float pitchSpeed, float modelScale, float lodDistance, float eyeHeight,
+                float thirdPersonYOffset, float thirdPersonPitchOffset, boolean mouseFlightEnabled,
+                float mouseFlightSensitivity, float mouseFlightDeadzone, boolean airplane,
+                String instanceId, boolean flightSimulatorSupported, boolean flightSimulatorToggle,
+                List<TrailEmitterConfig> trails, String engineSound, String engineStartSound,
+                float soundVolume, float soundPitch, ActuatorSync actuators, RenderSync render,
+                LoopSoundProfile loopProfile, Map<String, String> soundAssetSha256) {
+            this(entityId, definitionId, modelFile, hitboxWidth, hitboxHeight, seatX, seatY, seatZ,
+                    camOffsetX, camOffsetY, camOffsetZ, thirdPersonDistance, yawSpeed, pitchSpeed,
+                    modelScale, lodDistance, eyeHeight, thirdPersonYOffset, thirdPersonPitchOffset,
+                    mouseFlightEnabled, mouseFlightSensitivity, mouseFlightDeadzone, airplane,
+                    instanceId, flightSimulatorSupported, flightSimulatorToggle, trails, engineSound,
+                    engineStartSound, soundVolume, soundPitch, actuators, render, loopProfile,
+                    soundAssetSha256, List.of());
         }
 
         /** Compatibility constructor for call sites predating pack-configurable engine audio. */
@@ -490,7 +595,7 @@ public final class VehicleNetworking {
                     eyeHeight, thirdPersonYOffset, thirdPersonPitchOffset, mouseFlightEnabled,
                     mouseFlightSensitivity, mouseFlightDeadzone, airplane, instanceId, flightSimulatorSupported,
                     flightSimulatorToggle, trails, "", "", 0.35f, 1.0f, ActuatorSync.NONE, RenderSync.DEFAULT,
-                    LoopSoundProfile.NONE, Map.of());
+                    LoopSoundProfile.NONE, Map.of(), List.of());
         }
 
         /** Compatibility constructor for pre-actuator call sites with legacy audio fields. */
@@ -509,7 +614,7 @@ public final class VehicleNetworking {
                     mouseFlightEnabled, mouseFlightSensitivity, mouseFlightDeadzone, airplane,
                     instanceId, flightSimulatorSupported, flightSimulatorToggle, trails, engineSound,
                     engineStartSound, soundVolume, soundPitch, ActuatorSync.NONE, RenderSync.DEFAULT,
-                    LoopSoundProfile.NONE, Map.of());
+                    LoopSoundProfile.NONE, Map.of(), List.of());
         }
 
         public static final Type<ProxyConfigPayload> TYPE = new Type<>(VehicleProtocol.v4("proxy_config"));

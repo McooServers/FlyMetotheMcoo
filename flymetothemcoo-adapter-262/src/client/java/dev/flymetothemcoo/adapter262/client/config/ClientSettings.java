@@ -43,6 +43,7 @@ public final class ClientSettings {
     private boolean mouseFlightDefault = false;
     private boolean wheelSteering;
     private boolean previewAutoRotate = false;
+    private boolean hideOtherCustomLights = false;
     private float mouseFlightSensitivity = 1.0f;
     private float thirdPersonDistanceScale = 1.0f;
     private float lodDistanceScale = 1.0f;
@@ -111,6 +112,7 @@ public final class ClientSettings {
         json.addProperty("mouseFlightDefault", mouseFlightDefault);
         json.addProperty("wheelSteering", wheelSteering);
         json.addProperty("previewAutoRotate", previewAutoRotate);
+        json.addProperty("hideOtherCustomLights", hideOtherCustomLights);
         json.addProperty("mouseFlightSensitivity", mouseFlightSensitivity);
         json.addProperty("thirdPersonDistanceScale", thirdPersonDistanceScale);
         json.addProperty("lodDistanceScale", lodDistanceScale);
@@ -160,6 +162,8 @@ public final class ClientSettings {
         mouseFlightDefault = optBoolean(json, "mouseFlightDefault", mouseFlightDefault);
         wheelSteering = optBoolean(json, "wheelSteering", wheelSteering);
         previewAutoRotate = optBoolean(json, "previewAutoRotate", previewAutoRotate);
+        hideOtherCustomLights = optBoolean(json, "hideOtherCustomLights",
+                hideOtherCustomLights);
         mouseFlightSensitivity = clamp(optFloat(json, "mouseFlightSensitivity",
                 mouseFlightSensitivity), SENSITIVITY_MIN, SENSITIVITY_MAX);
         thirdPersonDistanceScale = clamp(optFloat(json, "thirdPersonDistanceScale",
@@ -349,6 +353,16 @@ public final class ClientSettings {
 
     public void setPreviewAutoRotate(boolean value) {
         previewAutoRotate = value;
+        save();
+    }
+
+    /** Hide other players' custom lights / underglow / smoke while keeping your own visible. */
+    public boolean hideOtherCustomLights() {
+        return hideOtherCustomLights;
+    }
+
+    public void setHideOtherCustomLights(boolean value) {
+        hideOtherCustomLights = value;
         save();
     }
 

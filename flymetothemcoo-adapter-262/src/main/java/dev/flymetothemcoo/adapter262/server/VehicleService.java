@@ -10,7 +10,9 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ApplyAppearancePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ApplyGroundTuningPayload;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.FuelView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
@@ -88,6 +90,9 @@ public final class VehicleService {
         ServerPlayNetworking.registerGlobalReceiver(ApplyGroundTuningPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleApplyGroundTuning(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(ApplyAppearancePayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleApplyAppearance(context.player(), payload)));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             if (handler.player != null) {
                 GATE.onDisconnect(handler.player.getUUID());
@@ -195,6 +200,111 @@ public final class VehicleService {
         }
         if (ServerPlayNetworking.canSend(player, GuiStatePayload.TYPE)) {
             ServerPlayNetworking.send(player, state);
+        }
+    }
+
+    /**
+     * Handles the dedicated {@code v4/apply_appearance} channel (Phase 7A).
+     *
+     * <p>Recoloring is free: no materials or experience are consumed. The server validates the
+     * owner, request replay/rate budget, resolves the current definition, normalizes the draft via
+     * {@link VehicleAppearance#sanitize} (GROUND never keeps smoke) and persists it. An online
+     * runtime shares the same {@link VehicleInstance}, so it picks the value up immediately; every
+     * tracking modded client gets a fresh {@code ProxyAppearancePayload}. The requester always
+     * receives a refreshed authoritative {@code GuiStatePayload}.</p>
+     */
+    public static void handleApplyAppearance(ServerPlayer player, ApplyAppearancePayload payload) {
+        if (player == null || payload == null) {
+            return;
+        }
+        String requestId = payload.requestId().isBlank() ? "appearance" : payload.requestId();
+        ResultCode gate = GATE.checkGuiRequest(player.getUUID(), "appearance:" + requestId, -1);
+        GuiStatePayload state;
+        if (!gate.isOk()) {
+            state = buildState(player, requestId, gate, defaultMessage(gate));
+        } else {
+            ResultCode code = ResultCode.OK;
+            String messageKey = "flymetothemcoo.gui.appearance.applied";
+            String message = "外观已应用";
+            try {
+                VehicleStore store = store(player);
+                InstanceLookup lookup = lookup(store, player.getUUID(), payload.instanceId());
+                if (lookup.failureCode() != null) {
+                    code = lookup.failureCode();
+                    messageKey = code.messageKey();
+                    message = defaultMessage(code);
+                } else {
+                    VehicleDefinition definition = definition(lookup.instance().definitionId());
+                    AppearanceApplyResult result = applyAppearanceToStore(store, definition,
+                            player.getUUID(), payload.instanceId(), payload.appearance());
+                    code = result.code();
+                    if (result.ok()) {
+                        VehicleRuntime runtime = findRuntime(player.level().getServer(),
+                                lookup.instance().instanceId());
+                        if (runtime != null) {
+                            VehicleRuntimeTransport.broadcastAppearance(runtime);
+                        }
+                        VehicleAppearance applied = result.applied();
+                        LOGGER.info("event=appearance.applied player={} instance={} ambient={} "
+                                        + "smoke={} primary={} accent={}",
+                                player.getScoreboardName(), lookup.instance().instanceId(),
+                                applied.ambientEnabled(), applied.smokeEnabled(),
+                                applied.primaryLightRgb(), applied.accentLightRgb());
+                    } else {
+                        messageKey = code.messageKey();
+                        message = defaultMessage(code);
+                    }
+                }
+            } catch (RuntimeException exception) {
+                LOGGER.warn("event=appearance.apply_failed player={} error={}",
+                        player.getScoreboardName(), exception.toString());
+                code = ResultCode.INVALID_REQUEST;
+                messageKey = code.messageKey();
+                message = defaultMessage(code);
+            }
+            state = buildState(player, requestId, code, messageKey, message);
+        }
+        if (ServerPlayNetworking.canSend(player, GuiStatePayload.TYPE)) {
+            ServerPlayNetworking.send(player, state);
+        }
+    }
+
+    /**
+     * Store-level appearance application shared with regression tests.
+     *
+     * <p>Performs the owner lookup, definition capability sanitize and sparse persistence without
+     * touching any live player object, so the authority contract is testable in isolation.</p>
+     */
+    static AppearanceApplyResult applyAppearanceToStore(VehicleStore store,
+                                                        VehicleDefinition definition,
+                                                        UUID playerId, String instanceId,
+                                                        VehicleAppearance appearance) {
+        if (playerId == null || appearance == null) {
+            return AppearanceApplyResult.failure(ResultCode.INVALID_REQUEST);
+        }
+        InstanceLookup lookup = lookup(store, playerId, instanceId);
+        if (lookup.failureCode() != null) {
+            return AppearanceApplyResult.failure(lookup.failureCode());
+        }
+        if (definition == null) {
+            return AppearanceApplyResult.failure(ResultCode.UNKNOWN_DEFINITION);
+        }
+        VehicleAppearance applied = appearance.sanitize(definition.type());
+        lookup.instance().setAppearance(applied);
+        if (store != null) {
+            store.setDirty();
+        }
+        return new AppearanceApplyResult(ResultCode.OK, applied);
+    }
+
+    /** Result of one server-authoritative appearance apply. */
+    record AppearanceApplyResult(ResultCode code, VehicleAppearance applied) {
+        static AppearanceApplyResult failure(ResultCode code) {
+            return new AppearanceApplyResult(code, VehicleAppearance.DEFAULT);
+        }
+
+        boolean ok() {
+            return code == ResultCode.OK;
         }
     }
 
@@ -793,6 +903,9 @@ public final class VehicleService {
                 if (instance.applyToggleCapabilities(definition)) {
                     store.put(instance);
                 }
+                if (instance.sanitizeAppearance(definition == null ? null : definition.type())) {
+                    store.put(instance);
+                }
                 String name = definition == null ? instance.definitionId() : definition.displayName();
                 String nameKey = definition == null ? "" : definition.performanceSummary()
                         .getOrDefault(VehicleDefinition.NAME_KEY_SUMMARY, "");
@@ -808,7 +921,7 @@ public final class VehicleService {
                 instances.add(new InstView(instance.instanceId().toString(), instance.definitionId(),
                         name, nameKey, instance.health(), maxHealth, instance.fuel(), maxFuel,
                         instance.state().name(), toggles, stats, instance.lastUsedAt(),
-                        instance.tuning()));
+                        instance.tuning(), instance.appearance()));
             }
         }
         return new GuiStatePayload(requestId, experienceLevel, resultCode,

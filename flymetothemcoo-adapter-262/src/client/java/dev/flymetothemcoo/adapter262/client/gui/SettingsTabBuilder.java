@@ -54,6 +54,7 @@ final class SettingsTabBuilder {
     private static final float CAMERA_BUTTON_Y = 272f;
     private static final float FEEDBACK_HEADING_Y = 298f;
     private static final float FEEDBACK_TOGGLE_Y = 322f;
+    private static final float HIDE_OTHER_LIGHTS_TOGGLE_Y = 348f;
     private static final float DIVIDER_TOP = 36f;
     private static final float DIVIDER_HEIGHT = 342f;
     /** Bottom of the last controls slider; the model block starts below it with a clear gap. */
@@ -144,7 +145,7 @@ final class SettingsTabBuilder {
     }
 
     static float leftColumnLastBottom() {
-        return FEEDBACK_TOGGLE_Y + 15f;
+        return HIDE_OTHER_LIGHTS_TOGGLE_Y + 15f;
     }
 
     static float dividerBottom() {
@@ -192,6 +193,11 @@ final class SettingsTabBuilder {
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
                 LEFT_X, FEEDBACK_TOGGLE_Y, ClientSettings.get().actionFeedbackVisible(),
                 ClientSettings.get()::setActionFeedbackVisible);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.hide_other_custom_lights",
+                        "屏蔽他人自定义灯光"),
+                LEFT_X, HIDE_OTHER_LIGHTS_TOGGLE_Y,
+                ClientSettings.get().hideOtherCustomLights(),
+                ClientSettings.get()::setHideOtherCustomLights);
 
         // Column B --------------------------------------------------------------------------
         heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_c", "操作"),

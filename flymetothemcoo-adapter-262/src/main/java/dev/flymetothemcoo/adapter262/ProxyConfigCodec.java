@@ -132,6 +132,17 @@ final class ProxyConfigCodec {
                 buffer.writeUtf(entry.getValue(), 64);
             }
         }
+        List<TrailEmitterConfig> smokeEmitters = p.smokeEmitters();
+        buffer.writeVarInt(smokeEmitters.size());
+        for (TrailEmitterConfig emitter : smokeEmitters) {
+            buffer.writeFloat(emitter.x());
+            buffer.writeFloat(emitter.y());
+            buffer.writeFloat(emitter.z());
+            buffer.writeFloat(emitter.minSpeed());
+            buffer.writeVarInt(emitter.interval());
+            buffer.writeVarInt(emitter.lifetime());
+            buffer.writeFloat(emitter.spread());
+        }
     }
     private static ProxyConfigPayload readProxyConfig(RegistryFriendlyByteBuf buffer) {
         int entityId = buffer.readVarInt();
@@ -196,6 +207,19 @@ final class ProxyConfigCodec {
             }
             soundAssets = decodedSounds;
         }
+        List<TrailEmitterConfig> smokeEmitters = List.of();
+        if (buffer.isReadable()) {
+            int smokeCount = Math.min(4, Math.max(0, buffer.readVarInt()));
+            List<TrailEmitterConfig> decodedSmoke = new ArrayList<>(smokeCount);
+            for (int i = 0; i < smokeCount; i++) {
+                decodedSmoke.add(new TrailEmitterConfig(
+                        buffer.readFloat(), buffer.readFloat(),
+                        buffer.readFloat(), buffer.readFloat(),
+                        buffer.readVarInt(), buffer.readVarInt(),
+                        buffer.readFloat()));
+            }
+            smokeEmitters = decodedSmoke;
+        }
         return new ProxyConfigPayload(entityId, definitionId, modelFile,
                 hitboxWidth, hitboxHeight, seatX, seatY, seatZ, camOffsetX,
                 camOffsetY, camOffsetZ, thirdPersonDistance, yawSpeed,
@@ -205,7 +229,7 @@ final class ProxyConfigCodec {
                 mouseFlightDeadzone, airplane, instanceId,
                 flightSimulatorSupported, flightSimulatorToggle, trails,
                 engineSound, engineStartSound, soundVolume, soundPitch,
-                actuators, render, loopProfile, soundAssets);
+                actuators, render, loopProfile, soundAssets, smokeEmitters);
     }
     private static void writeProxyModelRender(RegistryFriendlyByteBuf buffer,
                                               ProxyModelRenderPayload payload) {

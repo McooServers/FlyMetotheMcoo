@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.state;
 
 import com.mojang.math.Axis;
+import dev.flymetothemcoo.adapter262.client.render.VehicleSmokeTrail;
 import dev.flymetothemcoo.adapter262.client.render.WingWake;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.VehicleDefinition;
@@ -39,14 +40,32 @@ final class VehicleTrailController {
             ClientProxyState state = entry.getValue();
             Entity entity = level.getEntity(entry.getKey());
             if (!state.hasTelemetry || !state.posInitialized || state.config == null
-                    || state.config.trails().isEmpty() || entity == null || entity.isRemoved()) {
+                    || entity == null || entity.isRemoved()) {
                 state.wingWake = null;
+                state.smokeTrail = null;
                 continue;
             }
             double dx = state.posX - camera.getX();
             double dy = state.posY - camera.getY();
             double dz = state.posZ - camera.getZ();
             if (dx * dx + dy * dy + dz * dz > MAX_DISTANCE_SQ) {
+                state.wingWake = null;
+                state.smokeTrail = null;
+                continue;
+            }
+            // AIR performance smoke is independent from the wing-tip trail list and must keep
+            // ticking even when the pack declares no trails at all.
+            if (state.config.airplane()) {
+                if (state.smokeTrail == null) {
+                    state.smokeTrail = VehicleSmokeTrail.create(state);
+                }
+                if (state.smokeTrail != null) {
+                    state.smokeTrail.tick(state);
+                }
+            } else {
+                state.smokeTrail = null;
+            }
+            if (state.config.trails().isEmpty()) {
                 state.wingWake = null;
                 continue;
             }

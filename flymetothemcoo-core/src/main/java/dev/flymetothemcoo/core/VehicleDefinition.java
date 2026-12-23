@@ -75,7 +75,11 @@ public record VehicleDefinition(
         RenderConfig render,
         float engineReactionSpeed,
         GroundPhysicsConfig groundPhysics,
-        GroundTuningBounds airTuningBounds) {
+        GroundTuningBounds airTuningBounds,
+        List<TrailEmitterConfig> smokeEmitters) {
+
+    /** Hard cap on pack-declared performance smoke nozzles. */
+    public static final int MAX_SMOKE_EMITTERS = 4;
 
     /** Default impact speed (blocks/second) at or below which no durability is lost. */
     public static final float DEFAULT_COLLISION_SAFE_SPEED = 5.0f;
@@ -169,7 +173,7 @@ public record VehicleDefinition(
                 "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f,
                 0f, DEFAULT_ALLOWED_DIMENSIONS, DEFAULT_COLLISION_SAFE_SPEED,
                 DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null, ActuatorConfig.NONE,
-                RenderConfig.DEFAULT, 0f, null, null);
+                RenderConfig.DEFAULT, 0f, null, null, List.of());
     }
 
     /** Compatibility constructor matching the pre-v3.1 full surface (no distance fuel/dimensions). */
@@ -216,7 +220,7 @@ public record VehicleDefinition(
 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                  fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS,
                  DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null,
-                 ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f, null, null);
+                 ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f, null, null, List.of());
     }
 
     /** Compatibility constructor matching the v3.2 full surface (before actuators/render). */
@@ -269,7 +273,7 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                  fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
                  collisionSafeSpeed, collisionDamageScale, trails, sound, ActuatorConfig.NONE,
-                 RenderConfig.DEFAULT, 0f, null, null);
+                 RenderConfig.DEFAULT, 0f, null, null, List.of());
     }
 
     /** Compatibility constructor matching the full pre-ground-solver surface. */
@@ -323,9 +327,9 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
                 minDurability, maxAltitudeY, maxOwned, proxyEntity, proxyBaby,
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
-                fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
-                 collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
-                 engineReactionSpeed, null, null);
+                 fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
+                  collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
+                  engineReactionSpeed, null, null, List.of());
     }
 
     /** Compatibility constructor matching the pre-air-tuning surface (ground physics only). */
@@ -380,9 +384,67 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
                 minDurability, maxAltitudeY, maxOwned, proxyEntity, proxyBaby,
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
+                 fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
+                 collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
+                 engineReactionSpeed, groundPhysics, null, List.of());
+    }
+
+    /** Compatibility constructor matching the pre-smoke-emitter canonical surface. */
+    public VehicleDefinition(
+            String id,
+            VehicleType type,
+            String displayName,
+            String modelFile,
+            String textureFile,
+            VehicleProperties iaProperties,
+            boolean fuelEnabled,
+            float fuelCapacity,
+            float fuelConsumption,
+            int researchLevels,
+            List<MaterialRequirement> craftMaterials,
+            List<MaterialRequirement> repairMaterials,
+            float maxHealth,
+            float minDurability,
+            double maxAltitudeY,
+            int maxOwned,
+            String proxyEntity,
+            boolean proxyBaby,
+            String glowColor,
+            BoundingBoxDescriptor.UnifiedHitbox hitbox,
+            List<BoundingBoxDescriptor> boundingBoxes,
+            SeatCameraConfig seatCamera,
+            String author,
+            String license,
+            List<String> acceptedFuels,
+            String packId,
+            String description,
+            Map<String, String> performanceSummary,
+            String flightProfile,
+            AfterburnerConfig afterburner,
+            FlightSimulatorConfig flightSimulator,
+            ModelConfig model,
+            List<FuelEntry> fuelItems,
+            Map<String, Map<String, String>> lang,
+            float repairHealthPerBatch,
+            float blocksPerFuel,
+            List<String> allowedDimensions,
+            float collisionSafeSpeed,
+            float collisionDamageScale,
+            List<TrailEmitterConfig> trails,
+            SoundConfig sound,
+            ActuatorConfig actuators,
+            RenderConfig render,
+            float engineReactionSpeed,
+            GroundPhysicsConfig groundPhysics,
+            GroundTuningBounds airTuningBounds) {
+        this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
+                fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
+                minDurability, maxAltitudeY, maxOwned, proxyEntity, proxyBaby,
+                glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
+                description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                 fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
                 collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
-                engineReactionSpeed, groundPhysics, null);
+                engineReactionSpeed, groundPhysics, airTuningBounds, List.of());
     }
 
     public VehicleDefinition {
@@ -497,6 +559,18 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
         if (type == VehicleType.GROUND && groundPhysics == null) {
             groundPhysics = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
         }
+        if (smokeEmitters == null || smokeEmitters.isEmpty()) {
+            smokeEmitters = List.of();
+        } else {
+            List<TrailEmitterConfig> normalizedSmoke = new ArrayList<>(
+                    Math.min(smokeEmitters.size(), MAX_SMOKE_EMITTERS));
+            for (TrailEmitterConfig emitter : smokeEmitters) {
+                if (emitter != null && normalizedSmoke.size() < MAX_SMOKE_EMITTERS) {
+                    normalizedSmoke.add(emitter);
+                }
+            }
+            smokeEmitters = List.copyOf(normalizedSmoke);
+        }
     }
 
     /**
@@ -575,6 +649,11 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
 
     public boolean isGround() {
         return type == VehicleType.GROUND;
+    }
+
+    /** @return true for AIR definitions (the only type that may enable performance smoke) */
+    public boolean isAir() {
+        return type == VehicleType.AIR;
     }
 
     /**

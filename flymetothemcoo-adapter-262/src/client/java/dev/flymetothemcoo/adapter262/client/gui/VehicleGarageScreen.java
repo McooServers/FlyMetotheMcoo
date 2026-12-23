@@ -20,6 +20,7 @@ import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleToggle;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.input.ModalInputGuard;
 import dev.hiore.adapter262.HiOreHost;
@@ -91,6 +92,7 @@ public final class VehicleGarageScreen extends Screen {
     private VehicleUnlockModal unlockModal;
     private VehicleMaintenanceModal maintenanceModal;
     private VehicleTuningModal tuningModal;
+    private VehicleAppearanceModal appearanceModal;
     private VehicleStatsModal statsModal;
     private CameraSettingsModal cameraSettingsModal;
 
@@ -251,6 +253,9 @@ public final class VehicleGarageScreen extends Screen {
         if (tuningModal != null && tuningModal.modal().isOpen()) {
             tuningModal.update(payload);
         }
+        if (appearanceModal != null && appearanceModal.modal().isOpen()) {
+            appearanceModal.update(payload);
+        }
         if (statsModal != null && statsModal.modal().isOpen()) {
             statsModal.update(payload);
         }
@@ -351,6 +356,9 @@ public final class VehicleGarageScreen extends Screen {
         }
         if (listModal != null && listModal.isOpen()) {
             listModal.poll();
+        }
+        if (appearanceModal != null && appearanceModal.modal().isOpen()) {
+            appearanceModal.poll();
         }
         if (maintenanceModal != null) {
             maintenanceModal.tick();
@@ -608,6 +616,30 @@ public final class VehicleGarageScreen extends Screen {
     public boolean applyTuning(String instanceId, VehicleTuning tuning) {
         showNextResult = true;
         boolean sent = ClientGuiState.sendGroundTuning(instanceId, tuning);
+        if (!sent) {
+            showNextResult = false;
+        }
+        return sent;
+    }
+
+    /** Opens the standalone advanced appearance workshop from the warehouse floating toolbar. */
+    public void openAppearanceFromWarehouse() {
+        if (isModalCloseGuardActive()) {
+            return;
+        }
+        DefView def = selectedDef();
+        InstView instance = selectedInstance();
+        if (def == null || instance == null) {
+            return;
+        }
+        appearanceModal = new VehicleAppearanceModal(this, garageContext.context(), def, instance);
+        appearanceModal.open();
+    }
+
+    /** Sends a server-authoritative appearance draft and requests the usual result feedback. */
+    public boolean applyAppearance(String instanceId, VehicleAppearance appearance) {
+        showNextResult = true;
+        boolean sent = ClientGuiState.sendApplyAppearance(instanceId, appearance);
         if (!sent) {
             showNextResult = false;
         }

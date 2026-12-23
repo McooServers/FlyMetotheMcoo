@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.core.net;
 
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.List;
 
@@ -330,11 +331,12 @@ public final class VehicleViews {
     public record InstView(String instanceId, String defId, String name, String nameKey, float health,
                            float maxHealth, float fuel, float maxFuel, String state,
                            ToggleView toggles, StatsView stats, long lastUsedAt,
-                           VehicleTuning tuning) {
+                           VehicleTuning tuning, VehicleAppearance appearance) {
         public InstView {
             name = name == null ? "" : name;
             nameKey = nameKey == null ? "" : nameKey;
             tuning = tuning == null ? VehicleTuning.STOCK : tuning;
+            appearance = appearance == null ? VehicleAppearance.DEFAULT : appearance;
         }
 
         /** Compatibility constructor for callers that do not carry the persisted tuning. */
@@ -342,7 +344,15 @@ public final class VehicleViews {
                         float maxHealth, float fuel, float maxFuel, String state,
                         ToggleView toggles, StatsView stats, long lastUsedAt) {
             this(instanceId, defId, name, nameKey, health, maxHealth, fuel, maxFuel, state, toggles,
-                    stats, lastUsedAt, VehicleTuning.STOCK);
+                    stats, lastUsedAt, VehicleTuning.STOCK, VehicleAppearance.DEFAULT);
+        }
+
+        /** Compatibility constructor for callers that do not carry the persisted tuning/appearance. */
+        public InstView(String instanceId, String defId, String name, String nameKey, float health,
+                        float maxHealth, float fuel, float maxFuel, String state,
+                        ToggleView toggles, StatsView stats, long lastUsedAt, VehicleTuning tuning) {
+            this(instanceId, defId, name, nameKey, health, maxHealth, fuel, maxFuel, state, toggles,
+                    stats, lastUsedAt, tuning, VehicleAppearance.DEFAULT);
         }
 
         /** Compatibility constructor for callers that do not carry a localization key. */

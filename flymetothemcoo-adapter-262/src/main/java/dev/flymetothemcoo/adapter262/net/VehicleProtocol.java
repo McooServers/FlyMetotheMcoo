@@ -307,6 +307,8 @@ public final class VehicleProtocol {
                         writeStats(buffer, inst.stats());
                         buffer.writeLong(inst.lastUsedAt());
                         writeTuning(buffer, inst.tuning());
+                        dev.flymetothemcoo.adapter262.net.AppearanceCodec.write(buffer,
+                                inst.appearance());
                     }
                     List<String> favorites = payload.favorites == null ? List.of() : payload.favorites;
                     buffer.writeVarInt(favorites.size());
@@ -370,7 +372,8 @@ public final class VehicleProtocol {
                                 buffer.readFloat(), buffer.readFloat(),
                                 ProtocolStrings.readBounded(buffer, MAX_STATE_CHARS),
                                 readToggles(buffer), readStats(buffer), buffer.readLong(),
-                                readTuning(buffer)));
+                                readTuning(buffer),
+                                dev.flymetothemcoo.adapter262.net.AppearanceCodec.read(buffer)));
                     }
                     int favoriteCount = Math.min(MAX_MANIFEST_DEFINITIONS,
                             Math.max(0, buffer.readVarInt()));

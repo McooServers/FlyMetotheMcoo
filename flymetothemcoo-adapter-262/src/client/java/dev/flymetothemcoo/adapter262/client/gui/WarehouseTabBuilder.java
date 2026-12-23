@@ -29,8 +29,9 @@ final class WarehouseTabBuilder {
     static final float FLOATING_STATS_Y = 34f;
     static final float FLOATING_FAVORITES_Y = 57f;
     static final float FLOATING_TUNING_Y = 80f;
-    /** One 23px spacer slot (y=103) always separates feature actions from maintenance below. */
-    static final float FLOATING_MAINTENANCE_Y = 126f;
+    static final float FLOATING_APPEARANCE_Y = 103f;
+    /** One 23px spacer slot (y=126) always separates feature actions from maintenance below. */
+    static final float FLOATING_MAINTENANCE_Y = 149f;
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
@@ -41,6 +42,7 @@ final class WarehouseTabBuilder {
     private OreButton summonButton;
     private OreButton storeButton;
     private OreIconButton tuningButton;
+    private OreIconButton appearanceButton;
     private OreIconButton favoriteButton;
     private String previewModelId = "";
 
@@ -85,6 +87,8 @@ final class WarehouseTabBuilder {
                 screen::openFavorites);
         tuningButton = addFloating(FLOATING_TUNING_Y, GarageTexture.ACTION_TUNING,
                 isTuningAvailable(def, instance), screen::openTuningFromWarehouse);
+        appearanceButton = addFloating(FLOATING_APPEARANCE_Y, GarageTexture.ACTION_APPEARANCE,
+                isAppearanceAvailable(def, instance), screen::openAppearanceFromWarehouse);
         addFloating(FLOATING_MAINTENANCE_Y, GarageTexture.ACTION_MAINTENANCE, true,
                 screen::openMaintenance);
         if (def != null) {
@@ -167,6 +171,9 @@ final class WarehouseTabBuilder {
         if (tuningButton != null) {
             tuningButton.setEnabled(isTuningAvailable(def, instance));
         }
+        if (appearanceButton != null) {
+            appearanceButton.setEnabled(isAppearanceAvailable(def, instance));
+        }
         if (favoriteButton != null && def != null) {
             favoriteButton.setTextureId(GarageViewLogic.isFavorite(screen.favorites(), def.id())
                     ? GarageTexture.STAR_ON : GarageTexture.STAR_OFF);
@@ -181,6 +188,10 @@ final class WarehouseTabBuilder {
     private static boolean isTuningAvailable(DefView def, InstView instance) {
         return def != null && instance != null
                 && (def.tuningBounds().tunable() || def.tuningBounds().hasDrivetrain());
+    }
+
+    private static boolean isAppearanceAvailable(DefView def, InstView instance) {
+        return def != null && instance != null;
     }
 
     private OreIconButton addFloating(float y, String texture, boolean enabled, Runnable action) {

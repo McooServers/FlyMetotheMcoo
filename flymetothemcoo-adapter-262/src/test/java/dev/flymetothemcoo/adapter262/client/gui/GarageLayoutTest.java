@@ -100,10 +100,23 @@ class GarageLayoutTest {
 
         // Floating toolbar spacing rule: maintenance wrench stays at the bottom with one 23px gap above.
         assertEquals(80f, WarehouseTabBuilder.FLOATING_TUNING_Y);
-        assertEquals(126f, WarehouseTabBuilder.FLOATING_MAINTENANCE_Y);
+        assertEquals(103f, WarehouseTabBuilder.FLOATING_APPEARANCE_Y);
+        assertEquals(149f, WarehouseTabBuilder.FLOATING_MAINTENANCE_Y);
         assertEquals(46f, WarehouseTabBuilder.FLOATING_MAINTENANCE_Y
-                - WarehouseTabBuilder.FLOATING_TUNING_Y,
+                - WarehouseTabBuilder.FLOATING_APPEARANCE_Y,
                 "maintenance wrench must keep one empty 23px slot above it");
+
+        // Sister 680x380 appearance workshop invariants.
+        assertEquals(680f, VehicleAppearanceModal.WIDTH);
+        assertEquals(380f, VehicleAppearanceModal.HEIGHT);
+        assertNoOreScrollPane(VehicleAppearanceModal.class);
+        assertEquals(0x38BDF8, VehicleAppearanceModal.parseHexColor("#38bdf8"));
+        assertEquals(0xFF00AA, VehicleAppearanceModal.parseHexColor("FF00AA"));
+        assertEquals(null, VehicleAppearanceModal.parseHexColor("#12345"));
+        assertEquals(2.0f, VehicleAppearanceModal.normToCycle(-1f));
+        assertEquals(8.0f, VehicleAppearanceModal.normToCycle(2f));
+        assertEquals(0f, VehicleAppearanceModal.cycleToNorm(2.0f));
+        assertEquals(1f, VehicleAppearanceModal.cycleToNorm(8.0f));
 
         TuningStockView groundStock = new TuningStockView(
                 28f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);

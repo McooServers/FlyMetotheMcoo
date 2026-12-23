@@ -32,6 +32,9 @@ public final class VehicleKeyBindings {
     public static final KeyMapping MOUSE_CONTROL_KEY = register("mouse_control", GLFW.GLFW_KEY_M);
     public static final KeyMapping FREE_LOOK_KEY = register("free_look", GLFW.GLFW_KEY_LEFT_ALT);
     public static final KeyMapping TOGGLE_LIGHTS_KEY = register("toggle_lights", GLFW.GLFW_KEY_L);
+    public static final KeyMapping TOGGLE_AMBIENT_LIGHT_KEY = register("toggle_ambient_light",
+            GLFW.GLFW_KEY_U);
+    public static final KeyMapping TOGGLE_SMOKE_KEY = register("toggle_smoke", GLFW.GLFW_KEY_J);
     public static final KeyMapping TOGGLE_LANDING_GEAR_KEY = register("toggle_landing_gear",
             GLFW.GLFW_KEY_G);
     public static final KeyMapping PITCH_DOWN_KEY = register("pitch_down", GLFW.GLFW_KEY_W);
@@ -54,11 +57,12 @@ public final class VehicleKeyBindings {
             PITCH_DOWN_KEY, PITCH_UP_KEY, STEER_LEFT_KEY, STEER_RIGHT_KEY,
             THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
             DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY,
-            TOGGLE_FREE_CAMERA_KEY, STRAFE_LEFT_KEY, STRAFE_RIGHT_KEY);
+            TOGGLE_FREE_CAMERA_KEY, STRAFE_LEFT_KEY, STRAFE_RIGHT_KEY,
+            TOGGLE_AMBIENT_LIGHT_KEY, TOGGLE_SMOKE_KEY);
 
     private static final List<KeyMapping> ALWAYS_PILOT = List.of(TOGGLE_LIGHTS_KEY,
             TOGGLE_LANDING_GEAR_KEY, DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY,
-            OPEN_GARAGE_KEY, TOGGLE_FREE_CAMERA_KEY);
+            OPEN_GARAGE_KEY, TOGGLE_FREE_CAMERA_KEY, TOGGLE_AMBIENT_LIGHT_KEY, TOGGLE_SMOKE_KEY);
     private static final List<KeyMapping> DRIVE = List.of(PITCH_DOWN_KEY, PITCH_UP_KEY,
             STEER_LEFT_KEY, STEER_RIGHT_KEY, THROTTLE_UP_KEY, THROTTLE_DOWN_KEY);
 

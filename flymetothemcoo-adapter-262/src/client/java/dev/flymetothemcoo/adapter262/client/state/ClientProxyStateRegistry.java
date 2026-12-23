@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.state;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAppearancePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
@@ -11,6 +12,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundEngine;
 import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
@@ -23,6 +25,7 @@ import dev.flymetothemcoo.api.VehicleFlightParams;
 import dev.flymetothemcoo.adapter262.client.render.WingWake;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.net.GroundTelemetrySmoother;
 import dev.flymetothemcoo.core.physics.AircraftAttitude;
 import dev.flymetothemcoo.core.physics.GroundProfile;
@@ -78,6 +81,8 @@ public final class ClientProxyStateRegistry {
                 }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyConfigPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onConfig(context.client(), payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxyAppearancePayload.TYPE,
+                (payload, context) -> context.client().execute(() -> onAppearance(payload)));
         ClientPlayNetworking.registerGlobalReceiver(dev.flymetothemcoo.adapter262.VehicleNetworking.ProgramState.TYPE,
                 (p, context) -> context.client().execute(() -> {
                     var s = STATES.get(p.entityId());
@@ -377,6 +382,14 @@ public final class ClientProxyStateRegistry {
         state.revConfig = payload;
     }
 
+    /** Authoritative appearance snapshot; applied at tracking start and on every hot toggle. */
+    private static void onAppearance(ProxyAppearancePayload payload) {
+        ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
+                id -> new ClientProxyState());
+        state.appearance = payload.appearance();
+        state.ownerId = payload.ownerId();
+    }
+
     static void applyConfig(ClientProxyState state, ProxyConfigPayload payload) {
         ClientProxyPacketApplier.applyConfig(state, payload);
     }
@@ -404,9 +417,25 @@ public final class ClientProxyStateRegistry {
     public static final class ClientProxyState {
         public ProxyConfigPayload config;
         public WingWake wingWake;
+        public VehicleAppearance appearance = VehicleAppearance.DEFAULT;
+        public UUID ownerId;
+        /** AIR-only performance smoke ribbon state; null for GROUND vehicles. */
+        public dev.flymetothemcoo.adapter262.client.render.VehicleSmokeTrail smokeTrail;
         public boolean hasTelemetry;
         public UUID controlId;
         int telemetryTick;
+
+        /**
+         * Local preference gate for custom lights/underglow/smoke. When the player opts into
+         * hiding other players' customization, their own vehicle stays fully visible.
+         */
+        public boolean shouldRenderCustomLights(Minecraft client) {
+            if (!ClientSettings.get().hideOtherCustomLights()) {
+                return true;
+            }
+            return client != null && client.player != null && ownerId != null
+                    && ownerId.equals(client.player.getUUID());
+        }
 
         /** Allow jitter in the 10 Hz feed, never fly indefinitely on a frozen pose. */
         public boolean hasLiveTelemetry() {

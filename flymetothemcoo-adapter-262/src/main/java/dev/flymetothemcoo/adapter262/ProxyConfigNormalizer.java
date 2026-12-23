@@ -23,6 +23,12 @@ final class ProxyConfigNormalizer {
                 Math.min(trails.size(), TrailEmitterConfig.MAX_TRAILS)));
     }
 
+    /** Normalizes the AIR performance-smoke nozzle list (hard cap four). */
+    static List<TrailEmitterConfig> smokeEmitters(List<TrailEmitterConfig> emitters) {
+        return emitters == null || emitters.isEmpty() ? List.of() : List.copyOf(
+                emitters.subList(0, Math.min(emitters.size(), 4)));
+    }
+
     /** Trims an optional sound key, mapping null to the empty string. */
     static String sound(String value) {
         return value == null ? "" : value.trim();

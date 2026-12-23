@@ -15,7 +15,10 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartContext;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartRenderHandler;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.actuator.LightsConfig;
+import dev.flymetothemcoo.core.appearance.LightCustomSlot;
+import dev.flymetothemcoo.core.appearance.LightSlotClassifier;
 import dev.flymetothemcoo.core.render.LightDefinition;
 import dev.flymetothemcoo.core.render.LightEvaluator;
 import java.util.ArrayList;
@@ -53,7 +56,7 @@ import org.joml.Vector3f;
  * ever receive four vertices per emitted quad.</p>
  */
 public final class VehicleLightRenderer {
-    private static final Identifier FLARE_TEXTURE = Identifier.fromNamespaceAndPath(
+    static final Identifier FLARE_TEXTURE = Identifier.fromNamespaceAndPath(
             FlyMeToTheMcoo.MOD_ID, "dynamic/light_flare");
     private static final Identifier SOLID_TEXTURE = Identifier.fromNamespaceAndPath(
             FlyMeToTheMcoo.MOD_ID, "dynamic/light_solid");
@@ -85,6 +88,9 @@ public final class VehicleLightRenderer {
     /** Parsed light list identity -> name index; the list itself is content-cache owned. */
     private static final Map<List<LightDefinition>, Map<String, List<LightDefinition>>> BY_NAME_CACHE =
             new WeakHashMap<>();
+    /** Parsed light list identity -> per-light customization slot (immutable content cache). */
+    private static final Map<List<LightDefinition>, Map<LightDefinition, LightCustomSlot>>
+            CLASSIFY_CACHE = new WeakHashMap<>();
     private static boolean texturesRegistered;
 
     private VehicleLightRenderer() {
@@ -162,6 +168,9 @@ public final class VehicleLightRenderer {
         private final ModelPartContext context;
         private final ModelPartRenderHandler parts;
         private final Vector3f cameraLocal = new Vector3f();
+        private final boolean customLights;
+        private final VehicleType vehicleType;
+        private final Map<LightDefinition, LightCustomSlot> classification;
 
         private LightPass(ClientProxyState proxyState, List<LightDefinition> definitions,
                           DeferredRenderBuffer buffer, int packedLight, float time, float darkness,
@@ -173,6 +182,11 @@ public final class VehicleLightRenderer {
             this.packedLight = packedLight;
             this.time = time;
             this.darkness = darkness;
+            Minecraft client = Minecraft.getInstance();
+            this.customLights = proxyState.shouldRenderCustomLights(client);
+            this.vehicleType = proxyState.config != null && proxyState.config.airplane()
+                    ? VehicleType.AIR : VehicleType.GROUND;
+            this.classification = classifyCache(definitions);
             this.flightSpeedMps = proxyState.hasLiveTelemetry() && !proxyState.onGround
                     ? 20f * (float) Math.sqrt(proxyState.vx * proxyState.vx
                         + proxyState.vy * proxyState.vy + proxyState.vz * proxyState.vz) : 0f;
@@ -209,9 +223,10 @@ public final class VehicleLightRenderer {
                     continue;
                 }
                 float brightness = BRIGHTNESS.brightness;
-                float red = ((light.colorRgb() >> 16) & 0xFF) / 255f;
-                float green = ((light.colorRgb() >> 8) & 0xFF) / 255f;
-                float blue = (light.colorRgb() & 0xFF) / 255f;
+                int color = resolveLightColor(light);
+                float red = ((color >> 16) & 0xFF) / 255f;
+                float green = ((color >> 8) & 0xFF) / 255f;
+                float blue = (color & 0xFF) / 255f;
                 if (light.emissive()) {
                     renderLampFaces(container, matrix, red, green, blue, brightness);
                 }
@@ -241,15 +256,34 @@ public final class VehicleLightRenderer {
                     continue;
                 }
                 float brightness = BRIGHTNESS.brightness;
-                float red = ((light.colorRgb() >> 16) & 0xFF) / 255f;
-                float green = ((light.colorRgb() >> 8) & 0xFF) / 255f;
-                float blue = (light.colorRgb() & 0xFF) / 255f;
+                int color = resolveLightColor(light);
+                float red = ((color >> 16) & 0xFF) / 255f;
+                float green = ((color >> 8) & 0xFF) / 255f;
+                float blue = (color & 0xFF) / 255f;
                 for (LightDefinition.BlendableComponent component : light.blendableComponents()) {
                     boneComponentLocal(component.pos(), light.center(), SCRATCH_COMPONENT);
                     emitComponent(matrix, SCRATCH_COMPONENT, component,
                             red, green, blue, brightness);
                 }
             }
+        }
+
+        /**
+         * Applies the player's custom primary/accent slot color when the classifier allows it and
+         * the appearance defines a color; otherwise the pack's factory color is preserved.
+         */
+        private int resolveLightColor(LightDefinition light) {
+            if (!customLights || proxyState.appearance == null) {
+                return light.colorRgb();
+            }
+            LightCustomSlot slot = classification.getOrDefault(light, LightCustomSlot.NONE);
+            if (slot == LightCustomSlot.PRIMARY && proxyState.appearance.primaryLightRgb() >= 0) {
+                return proxyState.appearance.primaryLightRgb();
+            }
+            if (slot == LightCustomSlot.ACCENT && proxyState.appearance.accentLightRgb() >= 0) {
+                return proxyState.appearance.accentLightRgb();
+            }
+            return light.colorRgb();
         }
 
         /** Builds the object-name index once per parsed light list instead of once per frame. */
@@ -267,6 +301,24 @@ public final class VehicleLightRenderer {
                 }
             }
             BY_NAME_CACHE.put(definitions, index);
+            return index;
+        }
+
+        /** Per-light customization slots are content-stable; classify once per parsed list. */
+        private Map<LightDefinition, LightCustomSlot> classifyCache(
+                List<LightDefinition> definitions) {
+            Map<LightDefinition, LightCustomSlot> cached = CLASSIFY_CACHE.get(definitions);
+            if (cached != null) {
+                return cached;
+            }
+            Map<LightDefinition, LightCustomSlot> index =
+                    new java.util.IdentityHashMap<>(definitions.size());
+            for (LightDefinition light : definitions) {
+                if (light != null) {
+                    index.put(light, LightSlotClassifier.classify(light, vehicleType));
+                }
+            }
+            CLASSIFY_CACHE.put(definitions, index);
             return index;
         }
 
@@ -537,7 +589,7 @@ public final class VehicleLightRenderer {
                 .setNormal(0f, 1f, 0f);
     }
 
-    private static void ensureTextures(Minecraft client) {
+    static void ensureTextures(Minecraft client) {
         if (texturesRegistered && client.getTextureManager().getTexture(FLARE_TEXTURE) != null
                 && client.getTextureManager().getTexture(SOLID_TEXTURE) != null) {
             return;

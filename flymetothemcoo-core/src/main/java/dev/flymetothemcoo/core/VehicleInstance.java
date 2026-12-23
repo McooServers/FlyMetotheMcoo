@@ -2,6 +2,7 @@ package dev.flymetothemcoo.core;
 
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.UUID;
 
@@ -24,6 +25,7 @@ public final class VehicleInstance {
     private int actuatorFlags;
     private long lastUsedAt;
     private VehicleTuning tuning;
+    private VehicleAppearance appearance;
 
     public VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health, float fuel,
                            String dimension, double x, double y, double z, float yaw, float pitch,
@@ -91,6 +93,7 @@ public final class VehicleInstance {
         this.actuatorDefaultsPending = actuatorDefaultsPending;
         this.lastUsedAt = Math.max(0L, lastUsedAt);
         this.tuning = tuning == null ? VehicleTuning.STOCK : tuning;
+        this.appearance = VehicleAppearance.DEFAULT;
     }
 
     public static VehicleInstance create(String definitionId, UUID owner, float maxHealth, float fuel,
@@ -266,6 +269,30 @@ public final class VehicleInstance {
     public void setActuatorFlags(int flags) {
         this.actuatorFlags = flags & ActuatorFlags.KNOWN_MASK;
         this.actuatorDefaultsPending = false;
+    }
+
+    /** @return the persisted visual appearance; never null, defaults to factory colors */
+    public VehicleAppearance appearance() {
+        return appearance;
+    }
+
+    public void setAppearance(VehicleAppearance appearance) {
+        this.appearance = appearance == null ? VehicleAppearance.DEFAULT : appearance;
+    }
+
+    /**
+     * Re-applies definition capability invariants after a pack load or reload: a GROUND vehicle
+     * can never keep the AIR-only performance smoke enabled.
+     *
+     * @return true when the appearance changed and the caller should persist the instance
+     */
+    public boolean sanitizeAppearance(VehicleType type) {
+        VehicleAppearance sanitized = appearance.sanitize(type);
+        if (sanitized.equals(appearance)) {
+            return false;
+        }
+        appearance = sanitized;
+        return true;
     }
 
     public boolean isDoorOpen(int index) {

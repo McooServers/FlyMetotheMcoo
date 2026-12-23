@@ -75,8 +75,10 @@ public final class ProxyModelRenderer<T extends Entity>
             return true;
         }
         ClientProxyState state = ClientProxyStateRegistry.get(entity);
-        return state != null && state.wingWake != null && state.wingWake.hasTrail()
-                && state.wingWake.isVisible(frustum, cameraX, cameraY, cameraZ);
+        return state != null && ((state.wingWake != null && state.wingWake.hasTrail()
+                && state.wingWake.isVisible(frustum, cameraX, cameraY, cameraZ))
+                || (state.smokeTrail != null && state.smokeTrail.hasTrail()
+                && state.smokeTrail.isVisible(frustum, cameraX, cameraY, cameraZ)));
     }
 
     @Override
@@ -192,6 +194,10 @@ public final class ProxyModelRenderer<T extends Entity>
                 && client.player != null && client.getCameraEntity() == client.player
                 && state.entity != null && state.entity.getFirstPassenger() == client.player;
         BBModel model = state.proxy && state.modelId != null ? BBModelLoader.get(state.modelId) : null;
+        if (state.proxy && state.proxyState != null && state.proxyState.smokeTrail != null) {
+            VehicleSmokeRenderer.submit(state.proxyState.smokeTrail, state, matrixStack, collector,
+                    cameraState.pos);
+        }
         if (firstPersonPilot && model != null && model.meta.hideInFirstPerson) {
             return;
         }
@@ -264,6 +270,10 @@ public final class ProxyModelRenderer<T extends Entity>
             matrixStack.mulPose(Axis.YP.rotationDegrees(-state.yaw));
             matrixStack.mulPose(Axis.XP.rotationDegrees(state.pitch));
             matrixStack.mulPose(Axis.ZP.rotationDegrees(state.roll));
+            if (state.proxyState != null) {
+                VehicleUnderglowRenderer.submit(state.proxyState, state, matrixStack, collector,
+                        cameraState.pos, model);
+            }
             float scale = Float.isFinite(state.modelScale) && state.modelScale > 0f
                     ? state.modelScale : 1.0f;
             ProxyModelRenderPayload modelRender = state.proxyState == null

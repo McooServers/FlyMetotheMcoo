@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.net;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ApplyAppearancePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
@@ -11,6 +12,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleToggle;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -108,6 +110,28 @@ public final class ClientGuiState {
                 tuning.suspension(), tuning.steeringRatio(), tuning.diffSplit(),
                 tuning.diffAccel(), tuning.diffCoast(), tuning.presetName(), requestId,
                 tuning.advanced()));
+        return true;
+    }
+
+    /**
+     * Sends an appearance draft through the dedicated server-authoritative channel.
+     *
+     * <p>Step 2's advanced customization screen calls this after editing its local draft; the
+     * server normalizes, persists and broadcasts the authoritative result, so the client must not
+     * mutate any cached appearance directly.</p>
+     *
+     * @return true when the handshake is operational and the payload was handed to Fabric
+     */
+    public static boolean sendApplyAppearance(String instanceId, VehicleAppearance appearance) {
+        if (instanceId == null || instanceId.isBlank() || appearance == null) {
+            return false;
+        }
+        if (!ClientHandshake.isOperational() || !ClientPlayNetworking.canSend(
+                ApplyAppearancePayload.TYPE)) {
+            return false;
+        }
+        ClientPlayNetworking.send(new ApplyAppearancePayload(instanceId,
+                UUID.randomUUID().toString(), appearance));
         return true;
     }
 

@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAppearancePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
@@ -45,6 +46,15 @@ final class VehicleRuntimeTransport {
                 throw error;
             } catch (Throwable failure) {
                 logTransportFailure(player, runtime, "config", failure);
+            }
+        }
+        if (ServerPlayNetworking.canSend(player, ProxyAppearancePayload.TYPE)) {
+            try {
+                ServerPlayNetworking.send(player, buildAppearancePayload(runtime));
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "appearance", failure);
             }
         }
         if (ServerPlayNetworking.canSend(player, ProxyFlightParamsPayload.TYPE)) {
@@ -162,6 +172,40 @@ final class VehicleRuntimeTransport {
         }
         for (ServerPlayer viewer : recipients) {
             sendConfigAndTelemetry(viewer, runtime);
+        }
+    }
+
+    /** Builds the authoritative appearance frame for one runtime. */
+    static ProxyAppearancePayload buildAppearancePayload(VehicleRuntime runtime) {
+        return new ProxyAppearancePayload(runtime.proxy().getId(),
+                runtime.instance().owner(), runtime.instance().appearance());
+    }
+
+    /** Broadcasts a changed appearance/hot-toggle to every tracking modded client. */
+    static void broadcastAppearance(VehicleRuntime runtime) {
+        if (runtime == null) {
+            return;
+        }
+        Entity proxy = runtime.proxy();
+        Set<ServerPlayer> recipients = new LinkedHashSet<>(PlayerLookup.tracking(proxy));
+        if (proxy.level() instanceof ServerLevel level && level.getServer() != null) {
+            ServerPlayer ownerPlayer = level.getServer().getPlayerList()
+                    .getPlayer(runtime.instance().owner());
+            if (ownerPlayer != null && ownerPlayer.level() == level) {
+                recipients.add(ownerPlayer);
+            }
+        }
+        ProxyAppearancePayload payload = buildAppearancePayload(runtime);
+        for (ServerPlayer viewer : recipients) {
+            if (ServerPlayNetworking.canSend(viewer, ProxyAppearancePayload.TYPE)) {
+                try {
+                    ServerPlayNetworking.send(viewer, payload);
+                } catch (VirtualMachineError error) {
+                    throw error;
+                } catch (Throwable failure) {
+                    logTransportFailure(viewer, runtime, "appearance", failure);
+                }
+            }
         }
     }
 

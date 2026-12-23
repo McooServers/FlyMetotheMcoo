@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.UnknownKeys;
+import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
@@ -50,23 +51,41 @@ final class MediaActuatorSectionReader {
      * accepted as a lifetime fallback ({@code length / 2}, clamped 2..100 ticks).
      */
     static List<TrailEmitterConfig> readTrails(JsonObject root, VehicleType type) {
-        if (!root.has("trails") || root.get("trails").isJsonNull()) {
+        return readEmitterArray(root, "trails", TrailEmitterConfig.MAX_TRAILS,
+                "TRAILS_INVALID", type);
+    }
+
+    /**
+     * Reads the optional {@code smoke_emitters} root array for AIR performance smoke nozzles.
+     *
+     * <p>Same entry grammar as {@code trails}; at most
+     * {@link VehicleDefinition#MAX_SMOKE_EMITTERS} nozzles are accepted and omitted values use the
+     * AIR trail defaults. A malformed entry rejects the whole pack (single-pack isolation).</p>
+     */
+    static List<TrailEmitterConfig> readSmokeEmitters(JsonObject root) {
+        return readEmitterArray(root, "smoke_emitters", VehicleDefinition.MAX_SMOKE_EMITTERS,
+                "SMOKE_EMITTERS_INVALID", VehicleType.AIR);
+    }
+
+    private static List<TrailEmitterConfig> readEmitterArray(JsonObject root, String key, int max,
+                                                             String errorPrefix, VehicleType type) {
+        if (!root.has(key) || root.get(key).isJsonNull()) {
             return List.of();
         }
-        JsonElement element = root.get("trails");
+        JsonElement element = root.get(key);
         if (!element.isJsonArray()) {
-            throw new IllegalArgumentException("TRAILS_INVALID: trails must be an array");
+            throw new IllegalArgumentException(errorPrefix + ": " + key + " must be an array");
         }
         JsonArray array = element.getAsJsonArray();
-        if (array.size() > TrailEmitterConfig.MAX_TRAILS) {
-            throw new IllegalArgumentException("TRAILS_INVALID: at most "
-                    + TrailEmitterConfig.MAX_TRAILS + " trail emitters are allowed");
+        if (array.size() > max) {
+            throw new IllegalArgumentException(errorPrefix + ": at most " + max
+                    + " emitters are allowed");
         }
         List<TrailEmitterConfig> trails = new ArrayList<>(array.size());
         for (JsonElement entry : array) {
             if (entry == null || !entry.isJsonObject()) {
                 throw new IllegalArgumentException(
-                        "TRAILS_INVALID: each trail emitter must be an object");
+                        errorPrefix + ": each emitter must be an object");
             }
             JsonObject object = entry.getAsJsonObject();
             float x = readTrailNumber(object, "x", Float.NaN);
@@ -74,25 +93,25 @@ final class MediaActuatorSectionReader {
             float z = readTrailNumber(object, "z", Float.NaN);
             if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) {
                 throw new IllegalArgumentException(
-                        "TRAILS_INVALID: x, y and z must be finite numbers");
+                        errorPrefix + ": x, y and z must be finite numbers");
             }
             float minSpeed = readTrailNumber(object, "min_speed",
                     TrailEmitterConfig.defaultMinSpeed(type == VehicleType.AIR));
             if (minSpeed < 0f) {
                 throw new IllegalArgumentException(
-                        "TRAILS_INVALID: min_speed must be >= 0");
+                        errorPrefix + ": min_speed must be >= 0");
             }
             int interval = readTrailInt(object, "interval", TrailEmitterConfig.DEFAULT_INTERVAL);
             int lifetime;
             if (object.has("lifetime")) {
                 lifetime = readTrailInt(object, "lifetime", TrailEmitterConfig.DEFAULT_LIFETIME);
                 if (lifetime < 0) {
-                    throw new IllegalArgumentException("TRAILS_INVALID: lifetime must be >= 0");
+                    throw new IllegalArgumentException(errorPrefix + ": lifetime must be >= 0");
                 }
             } else if (object.has("length")) {
                 int length = readTrailInt(object, "length", TrailEmitterConfig.DEFAULT_LIFETIME * 2);
                 if (length < 0) {
-                    throw new IllegalArgumentException("TRAILS_INVALID: length must be >= 0");
+                    throw new IllegalArgumentException(errorPrefix + ": length must be >= 0");
                 }
                 lifetime = Math.max(TrailEmitterConfig.MIN_LIFETIME,
                         Math.min(TrailEmitterConfig.MAX_LIFETIME, length / 2));
@@ -101,7 +120,7 @@ final class MediaActuatorSectionReader {
             }
             float spread = readTrailNumber(object, "spread", TrailEmitterConfig.DEFAULT_SPREAD);
             if (spread < 0f) {
-                throw new IllegalArgumentException("TRAILS_INVALID: spread must be >= 0");
+                throw new IllegalArgumentException(errorPrefix + ": spread must be >= 0");
             }
             trails.add(new TrailEmitterConfig(x, y, z, minSpeed, interval, lifetime, spread));
         }

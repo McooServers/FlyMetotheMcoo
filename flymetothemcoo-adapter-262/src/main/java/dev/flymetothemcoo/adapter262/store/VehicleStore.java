@@ -7,6 +7,8 @@ import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleInstanceStats;
 import dev.flymetothemcoo.core.VehicleInstanceToggles;
+import dev.flymetothemcoo.core.appearance.AmbientLightMode;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.ArrayList;
@@ -41,6 +43,7 @@ public final class VehicleStore extends SavedData {
     private static final String KEY_CRAFT = "craft";
     private static final String KEY_SUBMITTED_CRAFT = "submittedCraft";
     private static final String KEY_TUNING = "tuning";
+    private static final String KEY_APPEARANCE = "appearance";
     static final int SCHEMA_VERSION = 3;
 
     private final Map<UUID, VehicleInstance> instances = new LinkedHashMap<>();
@@ -297,7 +300,72 @@ public final class VehicleStore extends SavedData {
         if (!instance.tuning().isStock() || !instance.tuning().presetName().isEmpty()) {
             tag.put(KEY_TUNING, tuningToTag(instance.tuning()));
         }
+        // Sparse appearance: factory-colored vehicles keep the exact historical byte size.
+        if (!instance.appearance().isDefault()) {
+            tag.put(KEY_APPEARANCE, appearanceToTag(instance.appearance()));
+        }
         return tag;
+    }
+
+    private static CompoundTag appearanceToTag(VehicleAppearance appearance) {
+        CompoundTag tag = new CompoundTag();
+        VehicleAppearance defaults = VehicleAppearance.DEFAULT;
+        if (appearance.primaryLightRgb() != defaults.primaryLightRgb()) {
+            tag.putInt("primary_light_rgb", appearance.primaryLightRgb());
+        }
+        if (appearance.accentLightRgb() != defaults.accentLightRgb()) {
+            tag.putInt("accent_light_rgb", appearance.accentLightRgb());
+        }
+        if (appearance.ambientEnabled() != defaults.ambientEnabled()) {
+            tag.putBoolean("ambient_enabled", appearance.ambientEnabled());
+        }
+        if (appearance.ambientMode() != defaults.ambientMode()) {
+            tag.putInt("ambient_mode", appearance.ambientMode().wireId());
+        }
+        if (appearance.ambientPrimaryRgb() != defaults.ambientPrimaryRgb()) {
+            tag.putInt("ambient_primary_rgb", appearance.ambientPrimaryRgb());
+        }
+        if (appearance.ambientSecondaryRgb() != defaults.ambientSecondaryRgb()) {
+            tag.putInt("ambient_secondary_rgb", appearance.ambientSecondaryRgb());
+        }
+        if (Float.compare(appearance.ambientCycleSeconds(),
+                defaults.ambientCycleSeconds()) != 0) {
+            tag.putFloat("ambient_cycle_seconds", appearance.ambientCycleSeconds());
+        }
+        if (appearance.smokeEnabled() != defaults.smokeEnabled()) {
+            tag.putBoolean("smoke_enabled", appearance.smokeEnabled());
+        }
+        if (appearance.smokeRgb() != defaults.smokeRgb()) {
+            tag.putInt("smoke_rgb", appearance.smokeRgb());
+        }
+        return tag;
+    }
+
+    /**
+     * Reads the optional appearance sub-tag. Every missing key uses the factory default, so old
+     * saves and sparse new saves are both valid; a corrupt sub-tag degrades to
+     * {@link VehicleAppearance#DEFAULT} instead of dropping the vehicle.
+     */
+    private static VehicleAppearance appearanceFromTag(CompoundTag tag) {
+        if (tag == null || tag.isEmpty()) {
+            return VehicleAppearance.DEFAULT;
+        }
+        try {
+            VehicleAppearance defaults = VehicleAppearance.DEFAULT;
+            return new VehicleAppearance(
+                    tag.getIntOr("primary_light_rgb", defaults.primaryLightRgb()),
+                    tag.getIntOr("accent_light_rgb", defaults.accentLightRgb()),
+                    tag.getBooleanOr("ambient_enabled", defaults.ambientEnabled()),
+                    AmbientLightMode.fromWireId(tag.getIntOr("ambient_mode",
+                            defaults.ambientMode().wireId())),
+                    tag.getIntOr("ambient_primary_rgb", defaults.ambientPrimaryRgb()),
+                    tag.getIntOr("ambient_secondary_rgb", defaults.ambientSecondaryRgb()),
+                    tag.getFloatOr("ambient_cycle_seconds", defaults.ambientCycleSeconds()),
+                    tag.getBooleanOr("smoke_enabled", defaults.smokeEnabled()),
+                    tag.getIntOr("smoke_rgb", defaults.smokeRgb()));
+        } catch (RuntimeException exception) {
+            return VehicleAppearance.DEFAULT;
+        }
     }
 
     private static final String[] ADVANCED_TUNING_KEYS = {
@@ -406,6 +474,8 @@ public final class VehicleStore extends SavedData {
                     Math.max(0L, tag.getLongOr("lastUsedAt", 0L)),
                     hasActuatorFlags ? actuatorFlags : 0,
                     tuning);
+            instance.setAppearance(appearanceFromTag(
+                    tag.getCompound(KEY_APPEARANCE).orElse(null)));
             if (!hasActuatorFlags) {
                 return new VehicleInstance(instance.instanceId(), instance.definitionId(),
                         instance.owner(), instance.health(), instance.fuel(), instance.dimension(),

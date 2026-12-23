@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.core.render;
 
+import dev.flymetothemcoo.core.appearance.LightCustomSlot;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.pack.StrictJson;
 import java.util.ArrayList;
@@ -27,16 +28,28 @@ public final class LightDefinition {
     private final float[] center;
     private final List<BrightnessAnimation> brightnessAnimations;
     private final List<BlendableComponent> blendableComponents;
+    private final LightCustomSlot customSlot;
 
     public LightDefinition(String objectName, boolean emissive, int colorRgb, float[] center,
                            List<BrightnessAnimation> brightnessAnimations,
                            List<BlendableComponent> blendableComponents) {
-        this(objectName, emissive, false, colorRgb, center, brightnessAnimations, blendableComponents);
+        this(objectName, emissive, false, colorRgb, center, brightnessAnimations,
+                blendableComponents, null);
+    }
+
+    /** Full constructor with the optional pack-authored customization slot override. */
+    public LightDefinition(String objectName, boolean emissive, int colorRgb, float[] center,
+                           List<BrightnessAnimation> brightnessAnimations,
+                           List<BlendableComponent> blendableComponents,
+                           LightCustomSlot customSlot) {
+        this(objectName, emissive, false, colorRgb, center, brightnessAnimations,
+                blendableComponents, customSlot);
     }
 
     private LightDefinition(String objectName, boolean emissive, boolean independent, int colorRgb, float[] center,
                             List<BrightnessAnimation> brightnessAnimations,
-                            List<BlendableComponent> blendableComponents) {
+                            List<BlendableComponent> blendableComponents,
+                            LightCustomSlot customSlot) {
         this.objectName = normalizeObjectName(objectName);
         this.emissive = emissive;
         this.independent = independent;
@@ -47,6 +60,7 @@ public final class LightDefinition {
         this.center = center == null ? null : normalizeVector(center, "center");
         this.brightnessAnimations = copyAnimations(brightnessAnimations);
         this.blendableComponents = copyComponents(blendableComponents);
+        this.customSlot = customSlot;
     }
 
     public String objectName() {
@@ -75,6 +89,11 @@ public final class LightDefinition {
 
     public List<BlendableComponent> blendableComponents() {
         return blendableComponents;
+    }
+
+    /** @return the pack-authored custom color slot override, or {@code null} for automatic rules */
+    public LightCustomSlot customSlot() {
+        return customSlot;
     }
 
     /** Parsed file plus non-fatal warnings (currently reserved for future tolerant checks). */
@@ -224,7 +243,25 @@ public final class LightDefinition {
                 ? readVector(object.get("center"), 3, "center") : null;
         List<BrightnessAnimation> animations = readAnimations(object, index, warnings);
         List<BlendableComponent> components = readComponents(object, index);
-        return new LightDefinition(objectName, emissive, independent, color, center, animations, components);
+        LightCustomSlot customSlot = readCustomSlot(object);
+        return new LightDefinition(objectName, emissive, independent, color, center, animations,
+                components, customSlot);
+    }
+
+    private static LightCustomSlot readCustomSlot(Map<String, Object> object) {
+        Object raw = firstPresent(object, "customSlot", "custom_slot");
+        if (raw == null) {
+            return null;
+        }
+        if (!(raw instanceof String text)) {
+            throw new IllegalArgumentException(
+                    "LIGHTS_INVALID: custom_slot must be a string");
+        }
+        try {
+            return LightCustomSlot.fromName(text);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException(exception.getMessage(), exception);
+        }
     }
 
     private static List<BrightnessAnimation> readAnimations(Map<String, Object> object, int index,

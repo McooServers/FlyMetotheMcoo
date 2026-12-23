@@ -261,6 +261,6 @@ class AirTuningMathTest {
                 VehicleDefinition.DEFAULT_ALLOWED_DIMENSIONS,
                 VehicleDefinition.DEFAULT_COLLISION_SAFE_SPEED,
                 VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null,
-                ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f, null, airBounds);
+                ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f, null, airBounds, List.of());
     }
 }

@@ -8,10 +8,12 @@ import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
 import dev.flymetothemcoo.core.actuator.LightsConfig;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -111,13 +113,99 @@ public final class ActuatorRequestHandler {
                 boolean changed = runtime.toggleGear();
                 finish(player, request, runtime, changed, "gear=" + runtime.gearDeployed());
             }
+            case ActuatorActionPayload.ACTION_TOGGLE_AMBIENT ->
+                    handleAppearanceToggle(player, request, runtime, riding, true);
+            case ActuatorActionPayload.ACTION_TOGGLE_SMOKE ->
+                    handleAppearanceToggle(player, request, runtime, riding, false);
             default -> reject(player, request, "invalid_action");
         }
     }
 
+    /**
+     * Shared ambient-light / performance-smoke hot toggle.
+     *
+     * <p>Both are free convenience switches: owner and riding checks already ran, the server flips
+     * the persisted appearance, broadcasts it to tracking clients and emits a one-line action-bar
+     * confirmation. GROUND vehicles reject smoke before mutating anything.</p>
+     */
+    private static void handleAppearanceToggle(ServerPlayer player, ActuatorActionPayload request,
+                                               VehicleRuntime runtime, boolean riding,
+                                               boolean ambient) {
+        if (!riding) {
+            reject(player, request, "not_riding");
+            return;
+        }
+        if (!ambient && !smokeToggleAllowed(runtime.definition())) {
+            reject(player, request, "smoke_ground_disabled");
+            sendFeedback(player, "flymetothemcoo.actuator.smoke.ground_rejected",
+                    "地面载具不支持表演拉烟");
+            return;
+        }
+        VehicleAppearance current = runtime.instance().appearance();
+        VehicleAppearance next = nextAppearanceToggle(current, ambient,
+                runtime.definition().type());
+        boolean changed = !next.equals(current);
+        if (changed) {
+            runtime.instance().setAppearance(next);
+        }
+        finishAppearance(player, request, runtime, changed);
+        if (ambient) {
+            sendFeedback(player, next.ambientEnabled()
+                            ? "flymetothemcoo.actuator.ambient.on"
+                            : "flymetothemcoo.actuator.ambient.off",
+                    next.ambientEnabled() ? "氛围灯：开" : "氛围灯：关");
+        } else {
+            sendFeedback(player, next.smokeEnabled()
+                            ? "flymetothemcoo.actuator.smoke.on"
+                            : "flymetothemcoo.actuator.smoke.off",
+                    next.smokeEnabled() ? "表演拉烟：开" : "表演拉烟：关");
+        }
+    }
+
+    private static void finishAppearance(ServerPlayer player, ActuatorActionPayload request,
+                                         VehicleRuntime runtime, boolean changed) {
+        if (!changed) {
+            LOGGER.debug("event=actuator.noop player={} entity={} action={} state=appearance",
+                    player.getScoreboardName(), request.entityId(), request.action());
+            return;
+        }
+        runtime.markDirty();
+        MinecraftServer server = player.level().getServer();
+        VehicleStore store = server == null ? null : VehicleStoreManager.get(server);
+        if (store != null) {
+            store.setDirty();
+        }
+        VehicleRuntimeTransport.broadcastAppearance(runtime);
+        LOGGER.info("event=actuator.appearance player={} instance={} action={} ambient={} smoke={}",
+                player.getScoreboardName(), runtime.instance().instanceId(), request.action(),
+                runtime.instance().appearance().ambientEnabled(),
+                runtime.instance().appearance().smokeEnabled());
+    }
+
+    private static void sendFeedback(ServerPlayer player, String key, String fallback) {
+        if (player == null) {
+            return;
+        }
+        player.sendSystemMessage(Component.translatableWithFallback(key, fallback), true);
+    }
+
+    /** Pure hot-toggle transition, shared with the regression tests. */
+    static VehicleAppearance nextAppearanceToggle(VehicleAppearance current, boolean ambient,
+                                                  dev.flymetothemcoo.core.VehicleType type) {
+        VehicleAppearance value = current == null ? VehicleAppearance.DEFAULT : current;
+        VehicleAppearance next = ambient
+                ? value.withAmbientEnabled(!value.ambientEnabled())
+                : value.withSmokeEnabled(!value.smokeEnabled());
+        return next.sanitize(type);
+    }
+
+    /** Performance smoke is an AIR-only feature. */
+    static boolean smokeToggleAllowed(dev.flymetothemcoo.core.VehicleDefinition definition) {
+        return definition != null && definition.isAir();
+    }
+
     private static void handleDoor(ServerPlayer player, ActuatorActionPayload request,
-                                   VehicleRuntime runtime, boolean riding) {
-        int index = request.targetIndex();
+                                   VehicleRuntime runtime, boolean riding) {        int index = request.targetIndex();
         DoorConfig door = runtime.door(index);
         if (door == null) {
             reject(player, request, "door_index");

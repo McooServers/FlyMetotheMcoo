@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.input;
 
 import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorActionPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
@@ -40,6 +41,8 @@ public final class VehicleInputSender {
     private static final SampleSink SAMPLE_SINK = new SampleSink();
     private static final VehicleInputSink SIMPLE_SINK = SAMPLE_SINK::set;
     private static final RoutingState ROUTING = new RoutingState();
+    /** Dedicated request sequence for the appearance hot keys (the replay window is global). */
+    private static int appearanceRequestSequence = (int) (System.nanoTime() & 0x3FFFFFFF);
 
     /** Per-connection routing state, extracted so sequence/reset contracts are unit-testable. */
     static final class RoutingState {
@@ -87,6 +90,7 @@ public final class VehicleInputSender {
     }
 
     public static void tick(Minecraft minecraft) {
+        handleAppearanceKeys(minecraft);
         Entity vehicle = pilotVehicle(minecraft);
         if (vehicle == null) {
             ROUTING.resetTransient();
@@ -163,8 +167,43 @@ public final class VehicleInputSender {
         T5TrafficProbe.onInputSent();
     }
 
-    static Entity pilotVehicle(Minecraft client) {
-        LocalPlayer player = client.player;
+    /**
+     * Consumes the ambient-light and smoke hot keys even when no vehicle is ridden, so the click
+     * queue never leaks into a later mount. A frame is only sent while seated in an owned proxy
+     * with an operational handshake; the server remains the authority for the actual toggle.
+     */
+    private static void handleAppearanceKeys(Minecraft minecraft) {
+        boolean accepts = minecraft != null && minecraft.gui != null
+                && minecraft.gui.screen() == null && minecraft.isWindowActive();
+        while (VehicleKeyBindings.TOGGLE_AMBIENT_LIGHT_KEY.consumeClick()) {
+            if (accepts) {
+                sendAppearanceToggle(minecraft, ActuatorActionPayload.ACTION_TOGGLE_AMBIENT);
+            }
+        }
+        while (VehicleKeyBindings.TOGGLE_SMOKE_KEY.consumeClick()) {
+            if (accepts) {
+                sendAppearanceToggle(minecraft, ActuatorActionPayload.ACTION_TOGGLE_SMOKE);
+            }
+        }
+    }
+
+    private static void sendAppearanceToggle(Minecraft minecraft, int action) {
+        Entity vehicle = pilotVehicle(minecraft);
+        if (vehicle == null) {
+            return;
+        }
+        ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
+        if (state == null || state.config == null
+                || !ClientHandshake.isOperational()
+                || !ClientPlayNetworking.canSend(ActuatorActionPayload.TYPE)) {
+            return;
+        }
+        appearanceRequestSequence = (appearanceRequestSequence + 1) & 0x3FFFFFFF;
+        ClientPlayNetworking.send(new ActuatorActionPayload(state.config.entityId(), action, -1,
+                appearanceRequestSequence));
+    }
+
+    static Entity pilotVehicle(Minecraft client) {        LocalPlayer player = client.player;
         Entity vehicle = player == null ? null : player.getVehicle();
         return vehicle != null && !vehicle.isRemoved() && vehicle.level() == client.level
                 && vehicle.getFirstPassenger() == player && isProxy(vehicle)

@@ -122,7 +122,8 @@ public final class TuningTelemetrySimulator {
                     "", "", java.util.List.of(), "", "", Map.of(),
                     VehicleDefinition.FLIGHT_PROFILE_GROUND_BASIC, null, null, null,
                     java.util.List.of(), Map.of(), 0f, 0f, java.util.List.of(), 5f, 3f,
-                    java.util.List.of(), null, null, null, 0f, synthetic, bounds);
+                    java.util.List.of(), null, null, null, 0f, synthetic, bounds,
+                    java.util.List.of());
             return simulateGround(syntheticDef, tuning);
         }
         String profile = AirPhysicsSolver.normalizeFlightProfile(def.flightProfile());
@@ -177,7 +178,7 @@ public final class TuningTelemetrySimulator {
                 null, java.util.List.of(), null, "", "", java.util.List.of(), "", "", Map.of(),
                 profile, null, null, null, java.util.List.of(), Map.of(), 0f, 0f,
                 java.util.List.of(), 5f, 3f, java.util.List.of(), null, null, null, 0f, null,
-                bounds);
+                bounds, java.util.List.of());
         return simulateAir(syntheticAir, tuning);
     }
 
