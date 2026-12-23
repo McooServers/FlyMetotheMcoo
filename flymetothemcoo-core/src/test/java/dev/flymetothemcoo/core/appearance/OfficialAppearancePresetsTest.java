@@ -34,6 +34,14 @@ class OfficialAppearancePresetsTest {
         for (OfficialAppearancePresets.AppearancePreset preset : presets) {
             assertTrue(preset.appearance().smokeEnabled(),
                     preset.id() + " is an AIR preset and should enable smoke");
+            assertFalse(preset.appearance().ambientEnabled(),
+                    preset.id() + " must not enable ambient light on AIR vehicles");
+            assertEquals(AmbientLightMode.OFF, preset.appearance().ambientMode(),
+                    preset.id() + " must keep ambient mode OFF on AIR vehicles");
+            assertEquals(preset.appearance(), preset.appearance().sanitize(VehicleType.AIR),
+                    preset.id() + " must already satisfy the AIR capability set");
+            assertFalse(preset.fallbackDesc().contains("机腹"),
+                    preset.id() + " fallback description must not advertise belly ambient light");
         }
     }
 

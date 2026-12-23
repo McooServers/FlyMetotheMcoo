@@ -9,7 +9,8 @@ import java.util.List;
  * <p>Each preset is a complete {@link VehicleAppearance} snapshot, so applying one is a single
  * authoritative appearance update. Factory presets use {@link VehicleAppearance#DEFAULT}; every
  * colour is a valid 24-bit value and ambient animation cycles respect the platform anti-flicker
- * bounds. Ground presets never enable smoke (the platform rejects it for ground vehicles).</p>
+ * bounds. Ground presets never enable smoke (the platform rejects it for ground vehicles), and
+ * AIR presets never enable chassis ambient light (the platform rejects it for AIR vehicles).</p>
  */
 public final class OfficialAppearancePresets {
     /** Stable descriptor shown by the appearance GUI. */
@@ -40,17 +41,17 @@ public final class OfficialAppearancePresets {
                             0x38BDF8, 0xA855F7, 6.0f, false, 0xFFFFFF)));
 
     private static final List<AppearancePreset> AIR = List.of(
-            preset("sky_display", "蓝天白烟", "暖白着陆灯、冰蓝机腹呼吸灯与经典白烟",
-                    appearance(0xFFF6E4, -1, true, AmbientLightMode.BREATHE,
+            preset("sky_display", "蓝天白烟", "暖白着陆灯与经典白色特技拉烟",
+                    appearance(0xFFF6E4, -1, false, AmbientLightMode.OFF,
                             0x38BDF8, 0x93C5FD, 4.5f, true, 0xFFFFFF)),
-            preset("red_arrows", "红箭特技", "纯白着陆灯、绯红机腹灯与绯红特技拉烟",
-                    appearance(0xFFFFFF, 0xEF4444, true, AmbientLightMode.STATIC,
+            preset("red_arrows", "红箭特技", "纯白着陆灯、绯红防撞灯与绯红特技拉烟",
+                    appearance(0xFFFFFF, 0xEF4444, false, AmbientLightMode.OFF,
                             0xEF4444, 0xF97316, 4.0f, true, 0xEF4444)),
-            preset("golden_wing", "金翼流光", "琥珀金着陆灯、金橙呼吸灯与金黄拉烟",
-                    appearance(0xFBBF24, 0xFDE047, true, AmbientLightMode.BREATHE,
+            preset("golden_wing", "金翼流光", "琥珀金着陆灯、暖金防撞灯与金黄拉烟",
+                    appearance(0xFBBF24, 0xFDE047, false, AmbientLightMode.OFF,
                             0xF59E0B, 0xFDE047, 4.0f, true, 0xFACC15)),
-            preset("aurora_night", "极光夜航", "冰青着陆灯、彩虹机腹流光与青蓝拉烟",
-                    appearance(0x67E8F9, 0xA855F7, true, AmbientLightMode.RAINBOW,
+            preset("aurora_night", "极光夜航", "冰青着陆灯、紫罗兰防撞灯与青蓝拉烟",
+                    appearance(0x67E8F9, 0xA855F7, false, AmbientLightMode.OFF,
                             0x38BDF8, 0xA855F7, 6.0f, true, 0x38BDF8)));
 
     private OfficialAppearancePresets() {

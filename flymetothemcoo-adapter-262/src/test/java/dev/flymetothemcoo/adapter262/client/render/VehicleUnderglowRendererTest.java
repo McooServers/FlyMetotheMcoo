@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParser;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
@@ -8,7 +9,7 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
-/** Geometry contracts for the full-perimeter underglow footprint resolver. */
+/** Geometry contracts for the underglow footprint resolver and four-orb layout. */
 class VehicleUnderglowRendererTest {
     private static final float EPS = 1.0e-5f;
 
@@ -110,6 +111,86 @@ class VehicleUnderglowRendererTest {
         assertEquals(7f, footprint.maxX(), EPS);
         assertEquals(-12f, footprint.minZ(), EPS);
         assertEquals(12f, footprint.maxZ(), EPS);
+    }
+
+    @Test
+    void compactVehicleOrbsStayStrictlyInsideTheFootprint() {
+        VehicleUnderglowRenderer.Footprint footprint =
+                new VehicleUnderglowRenderer.Footprint(-0.9f, 0.9f, -1.7f, 1.7f, 0f);
+        VehicleUnderglowRenderer.OrbLayout orbs =
+                VehicleUnderglowRenderer.computeGroundOrbs(footprint);
+        assertEquals(0f, orbs.centerX(), EPS);
+        assertEquals(0f, orbs.centerZ(), EPS);
+        assertEquals(0.432f, orbs.insetX(), EPS);
+        assertEquals(0.782f, orbs.insetZ(), EPS);
+        assertEquals(0.765f, orbs.radiusX(), EPS);
+        assertEquals(1.02f, orbs.radiusZ(), EPS);
+        assertOrbsInside(footprint, orbs);
+    }
+
+    @Test
+    void standardVehicleOrbsStayStrictlyInsideTheFootprint() {
+        VehicleUnderglowRenderer.Footprint footprint =
+                new VehicleUnderglowRenderer.Footprint(-1f, 1f, -2.25f, 2.25f, 0f);
+        VehicleUnderglowRenderer.OrbLayout orbs =
+                VehicleUnderglowRenderer.computeGroundOrbs(footprint);
+        assertEquals(0f, orbs.centerX(), EPS);
+        assertEquals(0f, orbs.centerZ(), EPS);
+        assertEquals(0.48f, orbs.insetX(), EPS);
+        assertEquals(1.035f, orbs.insetZ(), EPS);
+        assertEquals(0.85f, orbs.radiusX(), EPS);
+        assertEquals(1.35f, orbs.radiusZ(), EPS);
+        assertOrbsInside(footprint, orbs);
+    }
+
+    @Test
+    void largeVehicleOrbsStayStrictlyInsideTheFootprint() {
+        VehicleUnderglowRenderer.Footprint footprint =
+                new VehicleUnderglowRenderer.Footprint(-2.2f, 2.2f, -6f, 6f, 0f);
+        VehicleUnderglowRenderer.OrbLayout orbs =
+                VehicleUnderglowRenderer.computeGroundOrbs(footprint);
+        assertEquals(0f, orbs.centerX(), EPS);
+        assertEquals(0f, orbs.centerZ(), EPS);
+        assertEquals(1.056f, orbs.insetX(), EPS);
+        assertEquals(2.76f, orbs.insetZ(), EPS);
+        assertEquals(1.87f, orbs.radiusX(), EPS);
+        assertEquals(2.4f, orbs.radiusZ(), EPS);
+        assertOrbsInside(footprint, orbs);
+    }
+
+    @Test
+    void tinyFootprintClampsOrbRadiiToTheAdvertisedMinimums() {
+        VehicleUnderglowRenderer.Footprint footprint =
+                new VehicleUnderglowRenderer.Footprint(-0.3f, 0.3f, -0.6f, 0.6f, 0f);
+        VehicleUnderglowRenderer.OrbLayout orbs =
+                VehicleUnderglowRenderer.computeGroundOrbs(footprint);
+        assertEquals(0.52f, orbs.radiusX(), EPS);
+        assertEquals(0.62f, orbs.radiusZ(), EPS);
+        assertOrbsInside(footprint, orbs);
+    }
+
+    private static void assertOrbsInside(VehicleUnderglowRenderer.Footprint footprint,
+                                         VehicleUnderglowRenderer.OrbLayout orbs) {
+        assertTrue(Float.isFinite(orbs.radiusX()) && orbs.radiusX() > 0f,
+                "orb radiusX must be finite and positive");
+        assertTrue(Float.isFinite(orbs.radiusZ()) && orbs.radiusZ() > 0f,
+                "orb radiusZ must be finite and positive");
+        assertTrue(orbs.insetX() > 0f && orbs.insetX() < footprint.width() * 0.5f,
+                "orb insetX must stay inside the half width");
+        assertTrue(orbs.insetZ() > 0f && orbs.insetZ() < footprint.length() * 0.5f,
+                "orb insetZ must stay inside the half length");
+        for (float offset : new float[] {-orbs.insetX(), orbs.insetX()}) {
+            float x = orbs.centerX() + offset;
+            assertTrue(x > footprint.minX() && x < footprint.maxX(),
+                    "orb x " + x + " must be strictly inside [" + footprint.minX()
+                            + ", " + footprint.maxX() + "]");
+        }
+        for (float offset : new float[] {-orbs.insetZ(), orbs.insetZ()}) {
+            float z = orbs.centerZ() + offset;
+            assertTrue(z > footprint.minZ() && z < footprint.maxZ(),
+                    "orb z " + z + " must be strictly inside [" + footprint.minZ()
+                            + ", " + footprint.maxZ() + "]");
+        }
     }
 
     private static BBModel model(float minX, float minY, float minZ,
