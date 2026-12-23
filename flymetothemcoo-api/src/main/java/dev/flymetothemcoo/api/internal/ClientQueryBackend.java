@@ -6,6 +6,7 @@ import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
+import dev.flymetothemcoo.api.GroundWheelTelemetry;
 import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.api.ShipProgram;
 import dev.flymetothemcoo.api.VehicleAppearance;
@@ -22,6 +23,8 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
+    default Optional<GroundWheelTelemetry> groundWheelTelemetry(int entityId) { return Optional.empty(); }
+
     /**
      * {@return whether the current server negotiated the absolute collective channel}
      * @since 1.7

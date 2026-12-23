@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.34（2026-12-23）**（Phase 7A + API 1.10：新增 `VehicleAppearance` 实例外观、`v4/apply_appearance` 与 `v4/proxy_appearance` 协议、`custom_slot` 灯组语义、`smoke_emitters` AIR 表演拉烟喷口、载具包内置 `tuning.presets` / `appearance_presets`（每类最多 4 套）与 reload 非致命告警；`appearance` NBT 稀疏子标签；地面底盘氛围灯采用基于模型足迹的左右双柔光贴地灯带（严格平行地面、恒 ≥ 1 MC 像素离地，GROUND-only，AIR 强制 `false`/`OFF`，与 GROUND 的 `smoke_enabled` 限制对称）与 AIR 多瓣体积扩散拉烟；API 1.10 开放外观查询/热切换、`AppearanceAddon`、官方/车包预设目录、底盘灯/拉烟自定义渲染接管与服务端销毁事件）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.35（2026-12-23）**（PR #12 + API 1.11：新增地面动态漂移失控与惯性滑停、服务端 `server.json` `driftSpin` 配置、`v4/pilot_wheel_feedback` 驾驶员四轮反馈通道与 API 1.11 `GroundWheelTelemetry`/`WheelTelemetry`/`FlyMeApi.getGroundWheelTelemetry`；延续 Phase 7A + API 1.10 外观/预设/自定义 VFX/销毁事件契约）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1119,6 +1119,8 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 
 ### 4.10 GROUND 地面物理（`ground`）
 
+仅地面特技驾驶默认允许失控。`config/flymetothemcoo/server.json` 中 `driftSpin` 缺省为 `true`，显式 `false` 或非布尔字段禁用，支持 `/flymetothemcoo reload`。仅对接地、非水中或熔岩中且正在请求动态漂移的驾驶输入生效。普通驾驶和单独启用轮式转向均不触发。水平速度超过 8 m/s、前进中持续手刹或大油门且未反打时，过度转向可突破原有侧滑上限；侧滑达到 78° 且仍向外旋转时进入惯性滑行。此前可收油松手刹或反打救车。失控时车身在原运动方向上继续旋转，油门不能再加速，脚刹可加快滑停。低速停车、倒车和弹射起步不会主动触发。无需修改车包。
+
 漂移模式在轮胎表查值后、左右平均前，淋雨车轮乘 `1 - 0.25 × rainLevel`。摩擦圆按每单位车重的加速度求解，假定静态前后各半，重心高度为轴距的 18%，前轴载荷占比限制 30%–70%。脚刹按前 60% 后 40% 分配，驱动和手刹作用于后轴。
 
 `ground.tire_type` 可省略，默认 `DEFAULT`，不从 `profile` 推断。`DEFAULT` 的普通驾驶仅在硬地上沿用原有中心摩擦手感；在松散路面上（砂砾/混凝土粉末/沙类）普通驾驶与漂移驾驶一致，同步使用 `ROAD` 基线的四轮路面表；显式选择 `ROAD`/`RACE`/`OFFROAD`/`SNOW` 后，普通与漂移驾驶都按四轮路面表计算。下表为基础附着系数，仍受车辆地表敏感度影响。
@@ -1923,4 +1925,10 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.34（2026-12-23）*
+## API 1.11 · 地面驾驶反馈
+
+仅声明驱动布局的车辆在驾驶员请求动态驾驶时提供。服务端按现有 HUD 节拍（最高 10 Hz）向支持 `pilot_wheel_feedback` 的驾驶员单播，原控制帧与车包格式不变。UUID、实体 VarInt、模拟 tick VarLong、失控布尔值、偏航角速度（度/秒 float），随后固定 FL/FR/RL/RR 各一字节标记（位 0 接地、1 驱动、2 抱死）和有符号 short 滑移率（除以 32767）。客户端超过 6 tick 无更新、实例不符或离开驾驶位时返回空。
+
+`FlyMeApi.getGroundWheelTelemetry(entityId, partialTick)` 返回最近完整采样，不插值离散控制信号。滑移率为服务端根据逐轮驱动力、制动力和附着预算估算的轮缘速度相对地速差，沿行驶方向归一到 [-1,1]，正为空转、负为制动；离地归零。地面材料沿用求解器的前后轴平均抓地。估算只读，不参与车身积分。`spinning` 直接读取服务端失控状态，独立于附属预警。
+
+*v1.35（2026-12-23）*

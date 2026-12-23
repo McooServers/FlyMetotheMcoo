@@ -2,14 +2,35 @@ package dev.flymetothemcoo.core.physics;
 
 /** Arcade axle model. Local +X is left, positive yaw turns right. Speeds in m/s. */
 final class DriftDynamics {
+    private static final double SPIN_ANGLE = Math.toRadians(78);
+    private static final double MIN_SPIN_SPEED = 8.0;
     double blend;
     double forward, side, rate;
+    boolean spinning;
     private double release, reversal, previousSteer;
     private final AxleGrip axles = new AxleGrip();
 
     void reset() {
+        spinning = false;
         rate = release = blend = reversal = previousSteer = 0;
         forward = side = 0;
+    }
+
+    // Rotate the body under the world-space momentum. Neither throttle nor
+    // steering can inject energy once the spin has started.
+    void coastSpin(double longitudinal, double lateral, double grip, double brake) {
+        double remaining = Math.max(0, Math.hypot(longitudinal, lateral)
+                - .05 * (9.81 * Math.max(.15, grip) + brake));
+        if (remaining < .1) {
+            reset();
+            blend = 1;
+            return;
+        }
+        rate *= Math.exp(-.05 * (1.4 * Math.max(.15, grip) + brake * .04));
+        double beta = Math.atan2(lateral, longitudinal) + Math.toRadians(rate * .05);
+        forward = remaining * Math.cos(beta);
+        side = remaining * Math.sin(beta);
+        blend = 1;
     }
 
     /** True while the rear axle still carries real sideways momentum worth carrying over. */
@@ -43,6 +64,13 @@ final class DriftDynamics {
     void step(GroundPhysicsConfig c, double speed, double lateral, double angle, double drive,
               boolean handbrake, double frontSurface, double rearSurface, double speedFactor,
               double footDecel, double handDecel, boolean released) {
+        step(c, speed, lateral, angle, drive, handbrake, frontSurface, rearSurface,
+                speedFactor, footDecel, handDecel, released, false);
+    }
+
+    void step(GroundPhysicsConfig c, double speed, double lateral, double angle, double drive,
+              boolean handbrake, double frontSurface, double rearSurface, double speedFactor,
+              double footDecel, double handDecel, boolean released, boolean allowSpin) {
         double limit = c.turnRateMax() * speedFactor;
         double steer = angle / WheelMotion.FULL_LOCK;
         double roadGrip = c.grip() * 1.18;
@@ -106,6 +134,13 @@ final class DriftDynamics {
         double omega = previous * carry + requestedYaw * (1 - carry);
         double sum = 0;
         double magnitude = Math.min(c.maxForwardSpeed(), Math.hypot(speed, lateral));
+        // A parking turn, launch or reversing manoeuvre cannot start a spin.
+        boolean committed = allowSpin && !released && !counter && magnitude > MIN_SPIN_SPEED
+                && (handbrake || drive > .55) && speed > 0;
+        double powerSlide = committed ? Math.clamp((Math.abs(beta) - .45) / .4, 0, 1)
+                * Math.clamp((magnitude - MIN_SPIN_SPEED) / 5, 0, 1)
+                * Math.clamp((roadGrip * rearSurface - rearGrip) / .45, 0, 1) : 0;
+        target = Math.max(target, powerSlide);
         for (int i = 0; i < 4; i++) {
             release += (target - release) * dt * (handbrake ? 55 : target > release ? 18 : recovery);
             double front = Math.atan2(lateral - omega * axle, speed) - Math.toRadians(angle);
@@ -117,6 +152,11 @@ final class DriftDynamics {
             double yawTarget = requestedYaw * (frontResponse + (1 - frontResponse) * release * frontSurface);
             // Axle torque sustains oversteer after the initiating input. Countersteer unloads it.
             yawTarget += (rearForce - frontForce) * release * c.driftYawGain() * .65;
+            if (powerSlide > 0) {
+                double oversteer = (rearForce - frontForce) * c.driftYawGain() * 1.25
+                        - steer * Math.toRadians(limit);
+                yawTarget += powerSlide * release * (oversteer - yawTarget);
+            }
             if (handbrake) yawTarget *= c.driftYawGain();
             double cap = Math.toRadians(limit * (1 + (handbrake ? .65 : .32) * release));
             double response = handbrake ? 22 : counter ? 16 : 18 - 13 * slide * (1 - Math.abs(steer));
@@ -135,8 +175,13 @@ final class DriftDynamics {
             if (!counter && (!released || !unwind)) {
                 damping *= 1 - .42 * slide * (1 - Math.abs(steer));
             }
-            beta += ((omega + (frontForce + rearForce) * .18) * blend - beta * damping) * dt;
-            beta = Math.clamp(beta, -1.12, 1.12);
+            double resistance = powerSlide == 0 ? beta
+                    : beta - powerSlide * (beta - Math.clamp(beta, -.85, .85));
+            double oldBeta = beta;
+            beta += ((omega + (frontForce + rearForce) * .18) * blend - resistance * damping) * dt;
+            double bound = !allowSpin ? 1.12 : powerSlide > 0 ? Math.PI / 2 : Math.max(1.12, Math.abs(oldBeta));
+            beta = Math.clamp(beta, -bound, bound);
+            if (powerSlide > 0 && Math.abs(beta) >= SPIN_ANGLE && omega * beta > 0) spinning = true;
             double speedLoss = handbrake ? (drive > .05 ? .03 * rearSurface : .25 * rearSurface) : 0;
             double slipDrag = drive > .05 ? .26 : .32;
             magnitude *= Math.exp(-dt * Math.abs(beta) * (slipDrag + speedLoss));
