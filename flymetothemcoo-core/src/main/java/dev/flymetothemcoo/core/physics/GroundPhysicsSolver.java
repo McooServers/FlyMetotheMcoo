@@ -502,7 +502,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 && Math.abs(forwardSpeed) > DRIFT_MIN_SPEED_MPS
                 && Math.abs(rawSteer) > config.steeringDeadzone();
         if (sport && config.drivetrain() != null && sample.hasFourWheelHeights() && driveForces.valid()) {
-            feedback.solveContacts(driveForces, config.drivetrain(), forwardSpeed, serviceBrake,
+            feedback.solveContacts(driveForces, config.drivetrain(), spinning ? incomingForward : forwardSpeed,
+                    spinning ? footDecel : serviceBrake,
                     handbrakePedal, launchRequest, spinning);
         } else {
             feedback.reset();
@@ -569,6 +570,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean wheelMode = sport || input.wheelSteering() && hasControl && onGround && !inWater && !input.inLava();
         boolean rolling = wheelMode && !drifting && !dynamic;
         wheelSteerDeg = smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
+        double rearOverspeed = 0;
         if (dynamic) {
             float driftDrive = poweredHandbrake ? throttle
                     : (forwardDrive ? throttle : 0f);
@@ -580,6 +582,10 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 // that could otherwise fire a surprise launchRelease after the slide ends.
                 launching = false;
                 launchCharge = 0f;
+                boolean connected = feedback.drivenRearContact() && powered && !handbrakePedal;
+                double share = connected ? 1 - config.drivetrain().frontTorqueRatio() : 0;
+                double drive = brake > 0 ? 0 : Math.max(0, throttle) * config.acceleration() * share;
+                rearOverspeed = drift.spinRearWheels(connected, drive, config.driftGrip() * rearSurface, brake);
                 drift.coastSpin(incomingForward, lateralSpeed, surfaceGripMultiplier * (handbrakePedal ? .5 : 1), brake);
                 yawRateDeg = drift.rate;
             } else {
@@ -619,8 +625,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
         }
 
+        if (rearOverspeed > 0) feedback.rearWheelspin(forwardSpeed, rearOverspeed);
         feedback.finishMotion(drift.spinning, yawRateDeg);
-        updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier);
+        updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier, rearOverspeed);
 
         velocityX = rolling ? wheels.vx : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
         velocityZ = rolling ? wheels.vz : (forwardZ * forwardSpeed + rightZ * lateralSpeed) / TICKS_PER_SECOND;
@@ -773,8 +780,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     private void updateWheelAndBodyDynamics(double forwardSpeed, double lateralSpeed,
-                                            double yawRateDeg, double surfaceGripMultiplier) {
-        double wheelDistance = forwardSpeed * SECONDS_PER_TICK;
+                                            double yawRateDeg, double surfaceGripMultiplier, double rearOverspeed) {
+        double wheelDistance = (rearOverspeed > 0 ? Math.max(0, forwardSpeed) + rearOverspeed : forwardSpeed)
+                * SECONDS_PER_TICK;
         wheelSpinDeg += (float) (wheelDistance / (2.0 * Math.PI * config.wheelRadius()) * 360.0);
         if (surfaceGripMultiplier < 0.8 && Math.abs(forwardSpeed) > 1.0) {
             wheelSpinDeg += (float) (Math.signum(forwardSpeed)

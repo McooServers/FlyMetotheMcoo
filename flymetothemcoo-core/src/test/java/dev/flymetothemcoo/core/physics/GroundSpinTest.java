@@ -208,6 +208,47 @@ class GroundSpinTest {
         assertTrue(sawSpin, "the fixture must stay in the spin phase long enough to check");
     }
 
+    private static GroundPhysicsSolver poweredSpin(DriveLayout layout) {
+        var car = new GroundPhysicsSolver(withDrivetrain(STREET, layout), 0, 64, 0, 0);
+        car.setDriftSpinEnabled(true);
+        for (int t = 0; t < 240; t++) {
+            stepFourWheel(car, t, 1, t >= 120 ? -1 : 0, false, t >= 125);
+            if (car.driftSpinning() && car.groundState().forwardSpeedMps() < -1) return car;
+        }
+        throw new AssertionError("spin entry");
+    }
+
+    @Test void continuedPowerSpinsRearTyresAtRestUntilLiftOrBraking() {
+        for (var layout : new DriveLayout[]{DriveLayout.rwd(), DriveLayout.awd(.45f,0,0)}) {
+            for (boolean foot : new boolean[]{false,true}) {
+                var car = poweredSpin(layout);
+                for (int t = 240; t < 340; t++) stepFourWheel(car, t, 1, 0, false, false);
+                float angle = car.groundState().wheelSpinDeg();
+                for (int t = 340; t < 400; t++) {
+                    stepFourWheel(car, t, 1, 0, false, false);
+                    assertTrue(car.driftSpinning() && car.wheelFeedback().spinning());
+                    assertEquals(0, car.speedBlocksPerTick(), 1e-6);
+                    assertFalse(car.groundState().reversing());
+                    assertEquals(0, car.groundState().launchCharge());
+                    for (int i=0; i<4; i++) assertEquals(i >= 2, car.wheelFeedback().slip(i) > .5f);
+                }
+                assertTrue(car.groundState().wheelSpinDeg() > angle);
+                for (int t = 400; t < 420; t++) stepFourWheel(car, t, 0, 0, foot, false);
+                assertFalse(car.driftSpinning());
+                assertEquals(0, car.wheelFeedback().slip(2), 1e-5);
+                for (int t = 420; t < 440; t++) stepFourWheel(car, t, 1, 0, false, false);
+                assertTrue(car.groundState().forwardSpeedMps() > 1);
+            }
+        }
+    }
+
+    @Test void frontDriveCannotSustainRearWheelspin() {
+        var car = poweredSpin(DriveLayout.fwd());
+        for (int t = 240; t < 340; t++) stepFourWheel(car, t, 1, 0, false, false);
+        assertFalse(car.driftSpinning());
+        assertTrue(car.groundState().forwardSpeedMps() > 1);
+    }
+
     @Test void wheelFeedbackTracksOnlyDeclaredDrivetrains() {
         var drivetrain = new GroundPhysicsSolver(withDrivetrain(STREET, DriveLayout.awd(.5f, 0, 0)),
                 0, 64, 0, 0);

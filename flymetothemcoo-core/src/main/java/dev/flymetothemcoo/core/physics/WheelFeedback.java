@@ -23,6 +23,19 @@ public final class WheelFeedback {
         return front == 0 ? 1 : 1 - .8 * Integer.bitCount(locks & front) / Integer.bitCount(front);
     }
 
+    boolean drivenRearContact() {
+        return (contacts & drives & 0b1100) != 0;
+    }
+
+    void rearWheelspin(double speed, double overspeed) {
+        for (int i = 2; i < 4; i++) {
+            if (!grounded(i) || !driven(i)) continue;
+            // Positive torque spins the tyres forward even while sliding backwards.
+            slip[i] = (float) (overspeed / Math.max(.5, Math.max(0, speed) + overspeed));
+            locks &= ~(1 << i);
+        }
+    }
+
     void finishMotion(boolean spin, double rate) {
         if (!valid) return;
         if (!Float.isFinite((float) rate)) {

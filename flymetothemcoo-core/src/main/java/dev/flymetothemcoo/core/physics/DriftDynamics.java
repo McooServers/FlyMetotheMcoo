@@ -7,13 +7,25 @@ final class DriftDynamics {
     double blend;
     double forward, side, rate;
     boolean spinning;
+    private double rearOverspeed;
     private double release, reversal, previousSteer;
     private final AxleGrip axles = new AxleGrip();
 
     void reset() {
         spinning = false;
+        rearOverspeed = 0;
         rate = release = blend = reversal = previousSteer = 0;
         forward = side = 0;
+    }
+
+    // Both rear tyres have already broken traction. Integrate excess rim speed
+    // separately from translation using the same effective mass as WheelFeedback.
+    double spinRearWheels(boolean connected, double drive, double rearGrip, double brake) {
+        if (!connected) return rearOverspeed = 0;
+        double resistance = .5 * 9.81 * rearGrip + .4 * brake;
+        rearOverspeed = Math.clamp(rearOverspeed + (drive - resistance) / (2 * .015 * 20), 0, 20);
+        if (rearOverspeed < .1 && drive <= resistance) rearOverspeed = 0;
+        return rearOverspeed;
     }
 
     // Rotate the body under the world-space momentum. Neither throttle nor
@@ -22,7 +34,8 @@ final class DriftDynamics {
         double remaining = Math.max(0, Math.hypot(longitudinal, lateral)
                 - .05 * (9.81 * Math.max(.15, grip) + brake));
         if (remaining < .1) {
-            reset();
+            if (rearOverspeed > 0) forward = side = rate = 0;
+            else reset();
             blend = 1;
             return;
         }
