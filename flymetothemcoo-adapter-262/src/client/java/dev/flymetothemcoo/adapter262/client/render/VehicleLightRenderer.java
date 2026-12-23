@@ -74,6 +74,7 @@ public final class VehicleLightRenderer {
     // Vector3f allocations from the per-frame path without changing any visual math.
     private static final Vector3f SCRATCH_AXIS = new Vector3f();
     private static final Vector3f SCRATCH_CENTER = new Vector3f();
+    private static final Vector3f SCRATCH_FLARE_CENTER = new Vector3f();
     private static final Vector3f SCRATCH_COMPONENT = new Vector3f();
     private static final Vector3f SCRATCH_DIRECTION = new Vector3f();
     private static final Vector3f SCRATCH_START = new Vector3f();
@@ -102,6 +103,7 @@ public final class VehicleLightRenderer {
         Minecraft client = Minecraft.getInstance();
         if (client != null) {
             ensureTextures(client);
+            VehicleUnderglowRenderer.ensureStripTexture(client);
         }
     }
 
@@ -405,12 +407,24 @@ public final class VehicleLightRenderer {
             if (flareWidth <= 0f || flareHeight <= 0f) {
                 return;
             }
-            TOWARD_CAMERA.set(cameraLocal).sub(center);
+            SCRATCH_AXIS.set(axis[0], axis[1], axis[2]);
+            if (SCRATCH_AXIS.lengthSquared() < 1.0E-6f) {
+                return;
+            }
+            SCRATCH_AXIS.normalize();
+            // Recessed lamp housings swallow a flare emitted exactly at the authored center
+            // (the Mustang tail cube protrudes one pixel past its lens). Pull it outward along
+            // the authored axis with a size-proportional, bounded bias.
+            float axisOffset = flareAxisOffset(flareWidth, flareHeight);
+            Vector3f flareCenter = SCRATCH_FLARE_CENTER.set(center)
+                    .add(SCRATCH_AXIS.x * axisOffset, SCRATCH_AXIS.y * axisOffset,
+                            SCRATCH_AXIS.z * axisOffset);
+            TOWARD_CAMERA.set(cameraLocal).sub(flareCenter);
             if (TOWARD_CAMERA.lengthSquared() < 1.0E-6f) {
                 return;
             }
             TOWARD_CAMERA.normalize();
-            float facing = SCRATCH_AXIS.set(axis[0], axis[1], axis[2]).dot(TOWARD_CAMERA);
+            float facing = SCRATCH_AXIS.dot(TOWARD_CAMERA);
             if (facing <= 0f) {
                 return;
             }
@@ -431,13 +445,13 @@ public final class VehicleLightRenderer {
             int packedGreen = Math.round(255f * Mth.clamp(green * alpha, 0f, 1f));
             int packedBlue = Math.round(255f * Mth.clamp(blue * alpha, 0f, 1f));
             VertexConsumer vertices = buffer.getBuffer(GlowRenderTypes.glow(FLARE_TEXTURE));
-            addCorner(vertices, matrix, center, RIGHT, UP, -width, -height,
+            addCorner(vertices, matrix, flareCenter, RIGHT, UP, -width, -height,
                     packedRed, packedGreen, packedBlue, 0f, 0f);
-            addCorner(vertices, matrix, center, RIGHT, UP, width, -height,
+            addCorner(vertices, matrix, flareCenter, RIGHT, UP, width, -height,
                     packedRed, packedGreen, packedBlue, 1f, 0f);
-            addCorner(vertices, matrix, center, RIGHT, UP, width, height,
+            addCorner(vertices, matrix, flareCenter, RIGHT, UP, width, height,
                     packedRed, packedGreen, packedBlue, 1f, 1f);
-            addCorner(vertices, matrix, center, RIGHT, UP, -width, height,
+            addCorner(vertices, matrix, flareCenter, RIGHT, UP, -width, height,
                     packedRed, packedGreen, packedBlue, 0f, 1f);
         }
 
@@ -503,6 +517,21 @@ public final class VehicleLightRenderer {
             }
             return Mth.clamp(hud.fuel() / hud.maxFuel(), 0f, 1f);
         }
+    }
+
+    /**
+     * Outward bias applied to a flare along its authored axis so a recessed lamp lens is not
+     * swallowed by the opaque housing in front of it.
+     *
+     * <p>Proportional to the largest flare dimension with a hard floor for tiny cockpit
+     * indicators and a ceiling for oversized beacons. Package-private for the regression test.</p>
+     */
+    static float flareAxisOffset(float flareWidth, float flareHeight) {
+        float largest = Math.max(flareWidth, flareHeight);
+        if (!Float.isFinite(largest) || largest <= 0f) {
+            return 0.02f;
+        }
+        return Math.clamp(largest * 0.28f, 0.02f, 0.075f);
     }
 
     /**

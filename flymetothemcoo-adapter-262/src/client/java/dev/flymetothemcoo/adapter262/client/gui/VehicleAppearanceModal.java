@@ -213,8 +213,18 @@ final class VehicleAppearanceModal {
     }
 
     void close() {
+        releaseTextFocus();
         modal.setOpen(false);
         screen.overlayManager().remove(modal);
+    }
+
+    private void releaseTextFocus() {
+        if (hexField != null) {
+            hexField.setFocused(false);
+        }
+        if (presetNameField != null) {
+            presetNameField.setFocused(false);
+        }
     }
 
     /** Polls the live {@code #RRGGBB} field once per tick so typed/pasted hex updates immediately. */
@@ -269,6 +279,7 @@ final class VehicleAppearanceModal {
     }
 
     private void rebuildTabBody() {
+        releaseTextFocus();
         for (OreWidget child : tabChildren) {
             tabBody.removeChild(child);
         }
@@ -516,7 +527,7 @@ final class VehicleAppearanceModal {
                 LEFT_WIDTH, WorkshopPresetWidgets.NAME_ROW_H);
         addTabChild(nameRow);
 
-        presetNameField = new OreTextField(context, InputValidation.SEARCH,
+        presetNameField = new OreTextField(context, InputValidation.TEXT,
                 ClientPresetSlotStore.MAX_NAME_CHARS);
         GaragePlacement.place(presetNameField, WorkshopPresetWidgets.NAME_FIELD_X,
                 WorkshopPresetWidgets.NAME_ROW_Y, WorkshopPresetWidgets.NAME_FIELD_W,
@@ -1446,7 +1457,7 @@ final class VehicleAppearanceModal {
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.air_only_title",
                     "仅飞行载具支持表演拉烟"), x + w * 0.5f, y + 108f, TypeRole.BODY, TEXT_PRIMARY);
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.air_only_desc",
-                    "地面载具可使用前两页自定义大灯、尾灯与底盘氛围灯"),
+                    "地面载具仅可设置「灯光改色」与「底盘氛围灯」"),
                     x + w * 0.5f, y + 128f, TypeRole.CAPTION, MUTED);
         }
     }
@@ -1467,7 +1478,7 @@ final class VehicleAppearanceModal {
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.ground_only_title",
                     "仅地面载具支持底盘氛围灯"), x + w * 0.5f, y + 108f, TypeRole.BODY, TEXT_PRIMARY);
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.ground_only_desc",
-                    "飞行载具可使用「灯光改色」与「表演拉烟」自定义外观"),
+                    "飞行载具仅可设置「灯光改色」与「表演拉烟」"),
                     x + w * 0.5f, y + 128f, TypeRole.CAPTION, MUTED);
         }
     }

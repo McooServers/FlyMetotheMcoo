@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.render;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
@@ -7,36 +8,57 @@ import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer.ProxyRenderState;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.appearance.AmbientLightMode;
 import dev.flymetothemcoo.core.appearance.AppearanceColorMath;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Ground-only chassis underbody soft glow (Phase 7A, four inset orb redesign in Issue 20).
+ * Ground-only chassis underbody soft glow (Phase 7A, dual side strips since Issue 21).
  *
- * <p>The effect resolves the real model footprint so four radial flare quads are placed under the
- * inner chassis floor of any vehicle, regardless of model size. Orbs share the radial soft
- * quadratic-falloff flare texture and add pre-multiplied RGB, so their bright centres sit strictly
- * beneath the body and their falloff feathers onto the road without ever reading as a floating
- * rectangle / parking-space outline. AIR vehicles never render a chassis glow at all; their
- * ambient-light capability is rejected server-side.</p>
+ * <p>The effect resolves the real model footprint and lays one feathered glow strip under each
+ * rocker panel, spanning between the wheel arches. The procedural strip texture is transparent at
+ * both transverse edges and at both longitudinal tips, so the light reads as a soft underbody
+ * wash rather than four radial orbs or a floating parking-space outline. The strip height is
+ * adaptive: it starts at a strictly-above-one-pixel clearance and adds a bounded lift while the
+ * body pitches/rolls under braking, acceleration or cornering so a low-slung race car can never
+ * sink its glow into the ground block.</p>
+ *
+ * <p>AIR vehicles never render a chassis glow at all; their ambient-light capability is rejected
+ * server-side.</p>
  *
  * <p>The effect stays client-only: no light blocks, particles, payloads or registry entries are
  * involved. All geometry is submitted through {@link SubmitNodeCollector#submitCustomGeometry}
  * with a Blaze3D glow pipeline; no raw OpenGL is used.</p>
  */
 public final class VehicleUnderglowRenderer {
-    private static final float GROUND_ORB_HEIGHT = 0.045f;
+    /** Strictly above one Minecraft pixel (1/16 = 0.0625) plus an anti-z-fighting margin. */
+    static final float MIN_GROUND_CLEARANCE = 0.072f;
+    /** Flat-ground clearance cap for tall off-roaders so their glow never floats visibly. */
+    private static final float MAX_FLAT_CLEARANCE = 0.14f;
+    /** Bounded suspension-tilt compensation for braking squat / body roll. */
+    private static final float MAX_TILT_LIFT = 0.10f;
+    /** Absolute strip-height ceiling, including the tilt lift. */
+    private static final float MAX_STRIP_HEIGHT = 0.22f;
+    private static final float STRIP_LENGTH_FACTOR = 0.76f;
+    private static final float STRIP_EDGE_FACTOR = 0.92f;
     private static final float DEFAULT_LOD_DISTANCE = 96.0f;
     private static final float MIN_FOOTPRINT_WIDTH = 0.7f;
     private static final float MAX_FOOTPRINT_WIDTH = 14.0f;
     private static final float MIN_FOOTPRINT_LENGTH = 1.4f;
     private static final float MAX_FOOTPRINT_LENGTH = 24.0f;
+    /** Dedicated 64x64 strip: transverse soft glow x longitudinal rounded-tip fade. */
+    static final Identifier UNDERGLOW_STRIP_TEXTURE = Identifier.fromNamespaceAndPath(
+            FlyMeToTheMcoo.MOD_ID, "dynamic/underglow_strip");
+    private static final int STRIP_TEXTURE_SIZE = 64;
+    private static boolean stripTextureRegistered;
 
     private VehicleUnderglowRenderer() {
     }
@@ -56,11 +78,19 @@ public final class VehicleUnderglowRenderer {
     }
 
     /**
-     * Four inset underbody orb positions plus their feathered radii, all derived from the model
-     * footprint so any vehicle size gets a proportionally correct layout.
+     * Left/right side-strip extents and shared height. Both strips share {@code minZ/maxZ}; the
+     * left strip spans {@code [leftMinX, leftMaxX]} and the right one
+     * {@code [rightMinX, rightMaxX]}, mirror-symmetric around the footprint centre.
      */
-    record OrbLayout(float centerX, float centerZ, float insetX, float insetZ,
-                     float radiusX, float radiusZ) {
+    record SideStripLayout(float leftMinX, float leftMaxX, float rightMinX, float rightMaxX,
+                           float minZ, float maxZ, float y) {
+        float leftWidth() {
+            return leftMaxX - leftMinX;
+        }
+
+        float rightWidth() {
+            return rightMaxX - rightMinX;
+        }
     }
 
     static void submit(ClientProxyState proxyState, ProxyRenderState<?> state, PoseStack stack,
@@ -109,27 +139,39 @@ public final class VehicleUnderglowRenderer {
         if (totalAlpha <= 0.01f) {
             return;
         }
+        float pitchDeg = bodyTiltDegrees(proxyState, state.partialTick, true, state.pitch);
+        float rollDeg = bodyTiltDegrees(proxyState, state.partialTick, false, state.roll);
         Footprint footprint = resolveFootprint(model, proxyState.modelRender,
                 state.modelScale, proxyState.config.hitboxWidth(), false);
-        OrbLayout orbs = computeGroundOrbs(footprint);
-        float scale = Math.clamp(totalAlpha * 0.62f, 0f, 1f);
-        VehicleLightRenderer.ensureTextures(client);
+        SideStripLayout strips = computeSideStrips(footprint, pitchDeg, rollDeg);
+        float scale = Math.clamp(totalAlpha * 0.82f, 0f, 1f);
+        ensureStripTexture(client);
         collector.submitCustomGeometry(stack,
-                GlowRenderTypes.glow(VehicleLightRenderer.FLARE_TEXTURE),
+                GlowRenderTypes.glow(UNDERGLOW_STRIP_TEXTURE),
                 (pose, vertices) -> {
-                    orb(vertices, pose, orbs.centerX() - orbs.insetX(),
-                            orbs.centerZ() - orbs.insetZ(), orbs.radiusX(), orbs.radiusZ(),
-                            rgb, scale);
-                    orb(vertices, pose, orbs.centerX() + orbs.insetX(),
-                            orbs.centerZ() - orbs.insetZ(), orbs.radiusX(), orbs.radiusZ(),
-                            rgb, scale);
-                    orb(vertices, pose, orbs.centerX() - orbs.insetX(),
-                            orbs.centerZ() + orbs.insetZ(), orbs.radiusX(), orbs.radiusZ(),
-                            rgb, scale);
-                    orb(vertices, pose, orbs.centerX() + orbs.insetX(),
-                            orbs.centerZ() + orbs.insetZ(), orbs.radiusX(), orbs.radiusZ(),
-                            rgb, scale);
+                    strip(vertices, pose, strips.leftMinX(), strips.leftMaxX(),
+                            strips.minZ(), strips.maxZ(), strips.y(), rgb, scale);
+                    strip(vertices, pose, strips.rightMinX(), strips.rightMaxX(),
+                            strips.minZ(), strips.maxZ(), strips.y(), rgb, scale);
                 });
+    }
+
+    /**
+     * Prefers the smoothed dynamic body attitude (suspension squat / body roll only) so a car
+     * parked on a slope does not lift its ground glow by the terrain angle itself. Falls back to
+     * the full render attitude when ground telemetry is unavailable.
+     */
+    private static float bodyTiltDegrees(ClientProxyState proxyState, float partialTick,
+                                         boolean pitchAxis, float fallbackDegrees) {
+        if (proxyState.hasGroundTelemetry && proxyState.groundTelemetry.isInitialized()) {
+            float dynamic = pitchAxis
+                    ? proxyState.groundTelemetry.bodyPitchDynDeg(partialTick)
+                    : proxyState.groundTelemetry.bodyRollDynDeg(partialTick);
+            if (Float.isFinite(dynamic)) {
+                return dynamic;
+            }
+        }
+        return Float.isFinite(fallbackDegrees) ? fallbackDegrees : 0f;
     }
 
     private static boolean isFirstPersonHiddenSelf(Minecraft client, ProxyRenderState<?> state,
@@ -199,48 +241,64 @@ public final class VehicleUnderglowRenderer {
     }
 
     /**
-     * Pure four-orb layout shared with the geometry regression test. Each orb sits at the centre
-     * of one chassis quadrant, strictly inside the footprint, with radii proportional to the
-     * vehicle so compact coupes, standard sports cars, tall off-roaders and long trucks all read
-     * the same.
+     * Pure dual-side-strip layout shared with the geometry regression test.
+     *
+     * <p>Each strip hugs one rocker-panel edge ({@code edgeX = halfW * 0.92}) and feathers both
+     * inward under the skirt and outward onto the road. The strips span 76% of the footprint
+     * length, ending well inside the bumpers, so they never form a parking-space rectangle.</p>
+     *
+     * <p>Height: the flat-ground base clears one full Minecraft pixel ({@link
+     * #MIN_GROUND_CLEARANCE} = 0.072 > 1/16) plus the model's authored {@code minY}; tall models
+     * are capped at 0.14 so the glow stays under the chassis. A bounded tilt lift (max 0.10)
+     * compensates brake dive / acceleration squat / body roll, with an absolute 0.22 ceiling.</p>
      */
-    static OrbLayout computeGroundOrbs(Footprint footprint) {
+    static SideStripLayout computeSideStrips(Footprint footprint, float pitchDeg, float rollDeg) {
         float centerX = (footprint.minX() + footprint.maxX()) * 0.5f;
         float centerZ = (footprint.minZ() + footprint.maxZ()) * 0.5f;
         float halfW = footprint.width() * 0.5f;
         float halfL = footprint.length() * 0.5f;
-        return new OrbLayout(centerX, centerZ,
-                halfW * 0.48f, halfL * 0.46f,
-                Math.clamp(halfW * 0.85f, 0.52f, 2.0f),
-                Math.clamp(halfL * 0.60f, 0.62f, 2.4f));
+        float edgeX = halfW * STRIP_EDGE_FACTOR;
+        float inward = Math.clamp(halfW * 0.42f, 0.25f, 0.70f);
+        float outward = Math.clamp(halfW * 0.45f, 0.32f, 0.62f);
+        float stripHalfLen = halfL * STRIP_LENGTH_FACTOR;
+        float baseY = Math.clamp(footprint.minY() + MIN_GROUND_CLEARANCE,
+                MIN_GROUND_CLEARANCE, MAX_FLAT_CLEARANCE);
+        float sinPitch = Math.abs((float) Math.sin(Math.toRadians(
+                Float.isFinite(pitchDeg) ? pitchDeg : 0f)));
+        float sinRoll = Math.abs((float) Math.sin(Math.toRadians(
+                Float.isFinite(rollDeg) ? rollDeg : 0f)));
+        float tiltDrop = stripHalfLen * sinPitch + (edgeX + outward) * sinRoll;
+        float y = Math.clamp(baseY + Math.min(MAX_TILT_LIFT, tiltDrop),
+                MIN_GROUND_CLEARANCE, MAX_STRIP_HEIGHT);
+        return new SideStripLayout(
+                centerX - edgeX - outward, centerX - edgeX + inward,
+                centerX + edgeX - inward, centerX + edgeX + outward,
+                centerZ - stripHalfLen, centerZ + stripHalfLen, y);
     }
 
-    /** Emits one horizontal radial flare quad centred on {@code (x, z)}. */
-    private static void orb(VertexConsumer vertices, PoseStack.Pose pose, float x, float z,
-                            float radiusX, float radiusZ, int rgb, float scale) {
-        float minX = x - radiusX;
-        float maxX = x + radiusX;
-        float minZ = z - radiusZ;
-        float maxZ = z + radiusZ;
+    /** Emits one horizontal side strip quad with the soft transverse/tip texture. */
+    private static void strip(VertexConsumer vertices, PoseStack.Pose pose,
+                              float minX, float maxX, float minZ, float maxZ, float y,
+                              int rgb, float scale) {
         float red = Math.clamp(AppearanceColorMath.red(rgb) / 255f * scale, 0f, 1f);
         float green = Math.clamp(AppearanceColorMath.green(rgb) / 255f * scale, 0f, 1f);
         float blue = Math.clamp(AppearanceColorMath.blue(rgb) / 255f * scale, 0f, 1f);
         int packedRed = Math.round(red * 255f);
         int packedGreen = Math.round(green * 255f);
         int packedBlue = Math.round(blue * 255f);
-        vertex(vertices, pose, minX, GROUND_ORB_HEIGHT, minZ,
+        vertex(vertices, pose, minX, y, minZ,
                 packedRed, packedGreen, packedBlue, 0f, 0f);
-        vertex(vertices, pose, maxX, GROUND_ORB_HEIGHT, minZ,
+        vertex(vertices, pose, maxX, y, minZ,
                 packedRed, packedGreen, packedBlue, 1f, 0f);
-        vertex(vertices, pose, maxX, GROUND_ORB_HEIGHT, maxZ,
+        vertex(vertices, pose, maxX, y, maxZ,
                 packedRed, packedGreen, packedBlue, 1f, 1f);
-        vertex(vertices, pose, minX, GROUND_ORB_HEIGHT, maxZ,
+        vertex(vertices, pose, minX, y, maxZ,
                 packedRed, packedGreen, packedBlue, 0f, 1f);
     }
 
     private static void vertex(VertexConsumer vertices, PoseStack.Pose pose, float x, float y,
                                float z, int red, int green, int blue, float u, float v) {
-        // LIGHTNING is SRC_ALPHA, ONE and the flare texture bakes its radial falloff into
+        // LIGHTNING is SRC_ALPHA, ONE and the strip texture bakes its soft falloff into
         // premultiplied RGB, so the vertex alpha stays fully opaque (same convention as the light
         // flare pass).
         vertices.addVertex(pose, x, y, z)
@@ -249,5 +307,59 @@ public final class VehicleUnderglowRenderer {
                 .setOverlay(OverlayTexture.NO_OVERLAY)
                 .setLight(LightCoordsUtil.FULL_BRIGHT)
                 .setNormal(pose, 0f, 1f, 0f);
+    }
+
+    /**
+     * Creates/registers the 64x64 dual-strip glow texture. Transverse profile is a smooth cubic
+     * window peaking at u=0.5 and reaching exact zero at both u edges; longitudinal profile is a
+     * bright body with cosine-smoothed rounded tips. All falloff is baked into premultiplied RGB
+     * with alpha 255, matching {@link GlowRenderTypes}' LIGHTNING blend.
+     */
+    static void ensureStripTexture(Minecraft client) {
+        if (stripTextureRegistered
+                && client.getTextureManager().getTexture(UNDERGLOW_STRIP_TEXTURE) != null) {
+            return;
+        }
+        try {
+            NativeImage image = new NativeImage(NativeImage.Format.RGBA, STRIP_TEXTURE_SIZE,
+                    STRIP_TEXTURE_SIZE, false);
+            for (int y = 0; y < STRIP_TEXTURE_SIZE; y++) {
+                float v = (y + 0.5f) / STRIP_TEXTURE_SIZE;
+                float tip = tipFade(v);
+                for (int x = 0; x < STRIP_TEXTURE_SIZE; x++) {
+                    float u = (x + 0.5f) / STRIP_TEXTURE_SIZE;
+                    int value = Math.round(255f * transverseFade(u) * tip);
+                    image.setPixelABGR(x, y,
+                            0xFF000000 | (value << 16) | (value << 8) | value);
+                }
+            }
+            DynamicTexture texture = new DynamicTexture(() -> "flyme_underglow_strip", image);
+            texture.upload();
+            client.getTextureManager().register(UNDERGLOW_STRIP_TEXTURE, texture);
+            stripTextureRegistered = true;
+        } catch (RuntimeException exception) {
+            stripTextureRegistered = false;
+        }
+    }
+
+    private static float transverseFade(float u) {
+        float distance = 1f - Math.abs(2f * Math.clamp(u, 0f, 1f) - 1f);
+        float smooth = distance * distance * (3f - 2f * distance);
+        return smooth * smooth;
+    }
+
+    private static float tipFade(float v) {
+        if (v <= 0.16f || v >= 0.84f) {
+            return 0f;
+        }
+        float t = (v - 0.16f) / 0.68f;
+        float rise = cosineRamp(t / 0.22f);
+        float fall = 1f - cosineRamp((t - 0.78f) / 0.22f);
+        return rise * fall;
+    }
+
+    private static float cosineRamp(float value) {
+        float t = Math.clamp(value, 0f, 1f);
+        return 0.5f - 0.5f * (float) Math.cos(Math.PI * t);
     }
 }

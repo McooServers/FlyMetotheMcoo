@@ -223,6 +223,9 @@ final class VehicleTuningModal {
     }
 
     void close() {
+        if (presetNameField != null) {
+            presetNameField.setFocused(false);
+        }
         modal.setOpen(false);
         screen.overlayManager().remove(modal);
     }
@@ -314,6 +317,9 @@ final class VehicleTuningModal {
     }
 
     private void clearPresetChildren() {
+        if (presetNameField != null) {
+            presetNameField.setFocused(false);
+        }
         for (OreWidget child : presetChildren) {
             presetPane.removeChild(child);
         }
@@ -389,7 +395,7 @@ final class VehicleTuningModal {
                 LEFT_WIDTH, WorkshopPresetWidgets.NAME_ROW_H);
         addPresetChild(nameRow);
 
-        presetNameField = new OreTextField(context, InputValidation.SEARCH,
+        presetNameField = new OreTextField(context, InputValidation.TEXT,
                 ClientPresetSlotStore.MAX_NAME_CHARS);
         GaragePlacement.place(presetNameField, WorkshopPresetWidgets.NAME_FIELD_X,
                 WorkshopPresetWidgets.NAME_ROW_Y, WorkshopPresetWidgets.NAME_FIELD_W,

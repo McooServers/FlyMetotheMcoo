@@ -8,47 +8,41 @@ import org.spongepowered.asm.mixin.Unique;
 @Mixin(LivingEntityRenderState.class)
 public class LivingEntityRenderStateMixin implements PassengerLivingEntityRenderState {
     @Unique
-    private boolean flyme$hasVehicleAttitude;
-
-    @Unique
-    private float flyme$vehicleYaw;
-
-    @Unique
-    private float flyme$vehiclePitch;
-
-    @Unique
-    private float flyme$vehicleRoll;
+    private PassengerLivingEntityRenderState.Store flyme$vehicleAttitude =
+            new PassengerLivingEntityRenderState.Store();
 
     @Override
-    public void flyme$setVehicleAttitude(float yaw, float pitch, float roll) {
-        this.flyme$vehicleYaw = yaw;
-        this.flyme$vehiclePitch = pitch;
-        this.flyme$vehicleRoll = roll;
-        this.flyme$hasVehicleAttitude = true;
+    public void flyme$setVehicleAttitude(float yaw, float pitch, float roll, float heave) {
+        this.flyme$vehicleAttitude.set(yaw, pitch, roll, heave);
     }
 
     @Override
     public void flyme$clearVehicleAttitude() {
-        this.flyme$hasVehicleAttitude = false;
+        this.flyme$vehicleAttitude.clear();
     }
 
     @Override
     public boolean flyme$hasVehicleAttitude() {
-        return flyme$hasVehicleAttitude;
+        return this.flyme$vehicleAttitude.active();
     }
 
     @Override
     public float flyme$vehicleYaw() {
-        return flyme$vehicleYaw;
+        return this.flyme$vehicleAttitude.yaw();
     }
 
     @Override
     public float flyme$vehiclePitch() {
-        return flyme$vehiclePitch;
+        return this.flyme$vehicleAttitude.pitch();
     }
 
     @Override
     public float flyme$vehicleRoll() {
-        return flyme$vehicleRoll;
+        return this.flyme$vehicleAttitude.roll();
+    }
+
+    @Override
+    public float flyme$vehicleHeave() {
+        return this.flyme$vehicleAttitude.heave();
     }
 }

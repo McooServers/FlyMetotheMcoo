@@ -5,6 +5,7 @@ import dev.hiore.adapter262.Fabric26Clipboard;
 import dev.hiore.adapter262.Fabric26KeybindBridge;
 import dev.hiore.adapter262.Fabric26ResourceProvider;
 import dev.hiore.adapter262.Fabric26SoundBridge;
+import dev.hiore.adapter262.Fabric26TextFieldHost;
 import dev.hiore.adapter262.Fabric26TextMeasurer;
 import dev.hiore.adapter262.Fabric26TextSource;
 import dev.hiore.adapter262.Fabric26TimeSource;
@@ -12,6 +13,7 @@ import dev.hiore.components.ComponentContext;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
@@ -36,7 +38,9 @@ final class GarageContext {
         context = new ComponentContext(THEME, textSource, measurer,
                 new Fabric26Clipboard(), new Fabric26SoundBridge(), new Fabric26KeybindBridge(),
                 new Fabric26TimeSource(), gameObjectRenderer)
-                .setResourceProvider(new Fabric26ResourceProvider(THEME));
+                .setResourceProvider(new Fabric26ResourceProvider(THEME))
+                .setTextInputFactory(maxLength -> Minecraft.getInstance() == null
+                        ? null : new Fabric26TextFieldHost(maxLength));
     }
 
     ComponentContext context() {
