@@ -104,6 +104,7 @@ final class VehicleListModal {
     }
 
     void close() {
+        clearFocus();
         modal.setOpen(false);
         screen.overlayManager().remove(modal);
     }
@@ -139,7 +140,7 @@ final class VehicleListModal {
     }
 
     private void buildFilters() {
-        searchField = new OreTextField(context, InputValidation.SEARCH, 64);
+        searchField = GarageContext.newTextField(context, InputValidation.SEARCH, 64);
         searchField.setText(lastSearch);
         place(searchField, 14f, 314f, 430f, 20f);
         content.addChild(searchField);

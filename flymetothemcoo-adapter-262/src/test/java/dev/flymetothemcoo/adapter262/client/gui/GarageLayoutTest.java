@@ -246,4 +246,17 @@ class GarageLayoutTest {
             }
         }
     }
+
+    @Test
+    void garageContextRemainsBinaryCompatibleWithInitialHiOre265362Release() throws IOException {
+        Path garageContext = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/gui/GarageContext.java");
+        for (String line : Files.readAllLines(garageContext)) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
+                continue;
+            }
+            assertFalse(trimmed.contains("setTextInputFactory("),
+                    "GarageContext must not call ComponentContext.setTextInputFactory (absent in initial 26.53.62+26.2 standalone JAR); use the 4-arg OreTextField constructor");
+        }
+    }
 }

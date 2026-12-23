@@ -10,6 +10,9 @@ import dev.hiore.adapter262.Fabric26TextMeasurer;
 import dev.hiore.adapter262.Fabric26TextSource;
 import dev.hiore.adapter262.Fabric26TimeSource;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.InputValidation;
+import dev.hiore.components.OreTextField;
+import dev.hiore.components.platform.ITextInputHost;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
@@ -38,9 +41,20 @@ final class GarageContext {
         context = new ComponentContext(THEME, textSource, measurer,
                 new Fabric26Clipboard(), new Fabric26SoundBridge(), new Fabric26KeybindBridge(),
                 new Fabric26TimeSource(), gameObjectRenderer)
-                .setResourceProvider(new Fabric26ResourceProvider(THEME))
-                .setTextInputFactory(maxLength -> Minecraft.getInstance() == null
-                        ? null : new Fabric26TextFieldHost(maxLength));
+                .setResourceProvider(new Fabric26ResourceProvider(THEME));
+    }
+
+    /**
+     * Creates an {@link OreTextField} backed by HiOre's native {@link Fabric26TextFieldHost}
+     * (Minecraft 26.2 {@code EditBox} + IME preedit) via the 4-argument constructor present in
+     * every {@code 26.53.62+26.2} and newer HiOre release, avoiding {@code setTextInputFactory}
+     * which was added after the initial {@code 26.53.62+26.2} standalone build.
+     */
+    static OreTextField newTextField(ComponentContext context, InputValidation validation,
+                                     int maxLength) {
+        ITextInputHost host = Minecraft.getInstance() == null
+                ? null : new Fabric26TextFieldHost(maxLength);
+        return new OreTextField(context, validation, maxLength, host);
     }
 
     ComponentContext context() {

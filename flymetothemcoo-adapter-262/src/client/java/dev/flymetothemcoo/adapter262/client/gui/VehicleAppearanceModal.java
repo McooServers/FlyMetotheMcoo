@@ -527,7 +527,7 @@ final class VehicleAppearanceModal {
                 LEFT_WIDTH, WorkshopPresetWidgets.NAME_ROW_H);
         addTabChild(nameRow);
 
-        presetNameField = new OreTextField(context, InputValidation.TEXT,
+        presetNameField = GarageContext.newTextField(context, InputValidation.TEXT,
                 ClientPresetSlotStore.MAX_NAME_CHARS);
         GaragePlacement.place(presetNameField, WorkshopPresetWidgets.NAME_FIELD_X,
                 WorkshopPresetWidgets.NAME_ROW_Y, WorkshopPresetWidgets.NAME_FIELD_W,
@@ -664,7 +664,7 @@ final class VehicleAppearanceModal {
         GaragePlacement.place(colorReadout, 0f, slidersTop + 64f, LEFT_WIDTH - 104f, 20f);
         addTabChild(colorReadout);
 
-        hexField = new OreTextField(context, InputValidation.SEARCH, 7);
+        hexField = GarageContext.newTextField(context, InputValidation.SEARCH, 7);
         GaragePlacement.place(hexField, LEFT_WIDTH - 96f, slidersTop + 64f, 96f, 18f);
         addTabChild(hexField);
     }
