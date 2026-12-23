@@ -48,23 +48,29 @@ class ClientPresetSlotStoreTest {
     }
 
     @Test
-    void appearanceSlotsRoundTripAndGroundSmokeIsSanitized() throws IOException {
-        VehicleAppearance air = new VehicleAppearance(0x112233, 0x445566, true,
+    void appearanceSlotsRoundTripAndTypeCapabilitiesAreSanitized() throws IOException {
+        VehicleAppearance source = new VehicleAppearance(0x112233, 0x445566, true,
                 AmbientLightMode.RAINBOW, 0x778899, 0xAABBCC, 5.5f, true, 0x00FF00);
-        ClientPresetSlotStore.saveAppearanceSlot(tempDir, VehicleType.AIR, 2, "Air", air);
+        ClientPresetSlotStore.saveAppearanceSlot(tempDir, VehicleType.AIR, 2, "Air", source);
         ClientPresetSlotStore.AppearanceSlot[] loaded =
                 ClientPresetSlotStore.loadAppearanceSlots(tempDir, VehicleType.AIR);
         assertNotNull(loaded[2]);
-        assertEquals(air, loaded[2].appearance());
+        assertEquals(source.sanitize(VehicleType.AIR), loaded[2].appearance());
+        assertFalse(loaded[2].appearance().ambientEnabled(),
+                "AIR appearance slots must sanitize ambient light off");
+        assertEquals(AmbientLightMode.OFF, loaded[2].appearance().ambientMode());
+        assertTrue(loaded[2].appearance().smokeEnabled(),
+                "AIR appearance slots must keep performance smoke");
         assertTrue(Files.isRegularFile(tempDir.resolve("appearance").resolve("air.json")));
 
-        VehicleAppearance groundInput = air;
         ClientPresetSlotStore.saveAppearanceSlot(tempDir, VehicleType.GROUND, 0, "Ground",
-                groundInput);
+                source);
         loaded = ClientPresetSlotStore.loadAppearanceSlots(tempDir, VehicleType.GROUND);
         assertNotNull(loaded[0]);
         assertFalse(loaded[0].appearance().smokeEnabled());
-        assertEquals(groundInput.sanitize(VehicleType.GROUND), loaded[0].appearance());
+        assertTrue(loaded[0].appearance().ambientEnabled(),
+                "GROUND appearance slots must keep ambient light");
+        assertEquals(source.sanitize(VehicleType.GROUND), loaded[0].appearance());
 
         ClientPresetSlotStore.clearAppearanceSlot(tempDir, VehicleType.AIR, 2);
         loaded = ClientPresetSlotStore.loadAppearanceSlots(tempDir, VehicleType.AIR);

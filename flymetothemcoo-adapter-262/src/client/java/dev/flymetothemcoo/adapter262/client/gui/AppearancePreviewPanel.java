@@ -91,7 +91,8 @@ final class AppearancePreviewPanel extends GarageWidget {
         String typeTag = air
                 ? GarageTexts.tr("flymetothemcoo.gui.appearance.badge_air", "航空")
                 : GarageTexts.tr("flymetothemcoo.gui.appearance.badge_ground", "地面");
-        if (appearance.ambientEnabled() && appearance.ambientMode() != AmbientLightMode.OFF) {
+        if (!air && appearance.ambientEnabled()
+                && appearance.ambientMode() != AmbientLightMode.OFF) {
             String mode = modeShortLabel(appearance.ambientMode());
             if (appearance.ambientMode() == AmbientLightMode.STATIC) {
                 return typeTag + " · " + mode;
@@ -207,16 +208,7 @@ final class AppearancePreviewPanel extends GarageWidget {
         float airX = cx - airW * 0.5f;
         float airY = cy - airH * 0.5f;
 
-        // 1) Smooth belly & swept wing-root ambient glow
-        if (appearance.ambientEnabled() && appearance.ambientMode() != AmbientLightMode.OFF) {
-            int ambientRgb = AppearanceColorMath.resolveAmbientRgb(appearance, timeSeconds);
-            float ambientAlpha = AppearanceColorMath.resolveAmbientAlpha(appearance, timeSeconds);
-            int glowArgb = withAlpha(ambientRgb, Math.round(ambientAlpha * 215f));
-            textured(ctx, GarageTexture.PREVIEW_GLOW_AIR,
-                    cx - 102f, cy - 72f, 204f, 148f, glowArgb);
-        }
-
-        // 2) Billowing volumetric smoke puffs drifting behind exhaust (+Y = aft)
+        // 1) Billowing volumetric smoke puffs drifting behind exhaust (+Y = aft)
         if (appearance.smokeEnabled()) {
             float tailOriginY = airY + airH - 10f;
             float availLength = (y + h - 16f) - tailOriginY;
@@ -322,14 +314,16 @@ final class AppearancePreviewPanel extends GarageWidget {
                         : GarageTexts.tr("flymetothemcoo.gui.appearance.factory", "原厂色"),
                 accentSwatch, accentCustom);
 
-        // Card 3: Ambient underglow
+        // Card 3: Ambient underglow (ground vehicles only)
         float row2Y = y + CARD_H + CARD_GAP_Y;
-        boolean ambientOn = appearance.ambientEnabled()
+        boolean ambientOn = !air && appearance.ambientEnabled()
                 && appearance.ambientMode() != AmbientLightMode.OFF;
         int ambientSwatch = ambientOn
                 ? AppearanceColorMath.resolveAmbientRgb(appearance, timeSeconds)
                 : 0x353942;
-        String ambientValue = !ambientOn
+        String ambientValue = air
+                ? GarageTexts.tr("flymetothemcoo.gui.appearance.ground_only_short", "仅地面载具")
+                : !ambientOn
                 ? GarageTexts.tr("flymetothemcoo.gui.appearance.off", "已关闭")
                 : appearance.ambientMode() == AmbientLightMode.STATIC
                 ? modeShortLabel(appearance.ambientMode()) + " " + formatHex(ambientSwatch)

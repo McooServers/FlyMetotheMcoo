@@ -333,12 +333,19 @@ final class VehicleAppearanceModal {
         refreshPreviewAndStatus();
     }
 
-    // ---- Tab 1: Universal Chassis / Belly Ambient Underglow ----------------------------------
+    // ---- Tab 1: Ground Chassis Ambient Underglow ---------------------------------------------
 
     private void buildAmbientTab() {
+        if (isAir()) {
+            GroundOnlyNotice notice = new GroundOnlyNotice(context);
+            GaragePlacement.place(notice, 0f, 0f, LEFT_WIDTH, BODY_HEIGHT);
+            addTabChild(notice);
+            return;
+        }
+
         ToggleCardHeader header = new ToggleCardHeader(context,
                 GarageTexts.tr("flymetothemcoo.gui.appearance.ambient_toggle_title",
-                        "底盘 / 机腹氛围灯"),
+                        "底盘氛围灯"),
                 GarageTexts.tr("flymetothemcoo.gui.appearance.ambient_toggle_sub",
                         "纯视觉柔光效果，驾驶中按 U 一键开关"));
         GaragePlacement.place(header, 0f, 0f, LEFT_WIDTH, 32f);
@@ -463,8 +470,8 @@ final class VehicleAppearanceModal {
                         : GarageTexts.tr("flymetothemcoo.gui.preset.official_title", "官方推荐预设"),
                 packPresets
                         ? GarageTexts.tr("flymetothemcoo.gui.preset.badge_pack", "载具包")
-                        : GarageTexts.tr("flymetothemcoo.gui.preset.badge_official", "官方"),
-                GarageTexts.tr("flymetothemcoo.gui.preset.click_preview", "点击立即预览"),
+                        : GarageTexts.tr("flymetothemcoo.gui.preset.badge_official", "预设"),
+                "",
                 packPresets ? ACCENT_CYAN : ACCENT_GREEN);
         GaragePlacement.place(officialHeader, 0f, WorkshopPresetWidgets.OFFICIAL_HEADER_Y,
                 LEFT_WIDTH, WorkshopPresetWidgets.OFFICIAL_HEADER_H);
@@ -495,8 +502,7 @@ final class VehicleAppearanceModal {
                 context,
                 GarageTexts.tr("flymetothemcoo.gui.preset.custom_title", "我的自定义槽位"),
                 "",
-                GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint_appearance",
-                        "按载具类型本地保存 · 跨存档复用"),
+                GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint", "本地保存，可跨存档生效"),
                 ACCENT_CYAN);
         GaragePlacement.place(customHeader, 0f, WorkshopPresetWidgets.CUSTOM_HEADER_Y,
                 LEFT_WIDTH, WorkshopPresetWidgets.CUSTOM_HEADER_H);
@@ -602,13 +608,15 @@ final class VehicleAppearanceModal {
 
     private static int[] appearanceSwatches(VehicleAppearance appearance, boolean air) {
         int primary = appearance.primaryLightRgb();
+        if (air) {
+            int accent = appearance.accentLightRgb();
+            int smoke = appearance.smokeEnabled() ? appearance.smokeRgb() : -1;
+            return new int[] {primary, accent, smoke};
+        }
         int ambient = appearance.ambientEnabled()
                 && appearance.ambientMode() != AmbientLightMode.OFF
                 ? appearance.ambientPrimaryRgb() : -1;
-        int third = air
-                ? (appearance.smokeEnabled() ? appearance.smokeRgb() : -1)
-                : appearance.accentLightRgb();
-        return new int[] {primary, ambient, third};
+        return new int[] {primary, ambient, appearance.accentLightRgb()};
     }
 
     private static String resolvePresetText(String key, String fallback) {
@@ -934,7 +942,7 @@ final class VehicleAppearanceModal {
                 float tx = x + i * (w + 4f);
                 boolean active = i == activeTab;
                 boolean hover = i == hovered;
-                boolean dim = i == TAB_SMOKE && !isAir();
+                boolean dim = (i == TAB_SMOKE && !isAir()) || (i == TAB_AMBIENT && isAir());
                 int bg = active ? TAB_ACTIVE_BG : hover ? TAB_HOVER_BG : TAB_BG;
                 rect(ctx, tx, y, w, h, bg);
                 outline(ctx, tx, y, w, h, 1f, active ? 0xFF5A6170 : CARD_BORDER);
@@ -1439,6 +1447,27 @@ final class VehicleAppearanceModal {
                     "仅飞行载具支持表演拉烟"), x + w * 0.5f, y + 108f, TypeRole.BODY, TEXT_PRIMARY);
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.air_only_desc",
                     "地面载具可使用前两页自定义大灯、尾灯与底盘氛围灯"),
+                    x + w * 0.5f, y + 128f, TypeRole.CAPTION, MUTED);
+        }
+    }
+
+    private static final class GroundOnlyNotice extends GarageWidget {
+        GroundOnlyNotice(ComponentContext context) {
+            super(context);
+        }
+
+        @Override
+        public void renderBackground(IRenderContext ctx) {
+            float x = bounds().x();
+            float y = bounds().y();
+            float w = bounds().width();
+            float h = bounds().height();
+            rect(ctx, x, y, w, h, CARD_BG);
+            outline(ctx, x, y, w, h, 1f, CARD_BORDER);
+            textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.ground_only_title",
+                    "仅地面载具支持底盘氛围灯"), x + w * 0.5f, y + 108f, TypeRole.BODY, TEXT_PRIMARY);
+            textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.ground_only_desc",
+                    "飞行载具可使用「灯光改色」与「表演拉烟」自定义外观"),
                     x + w * 0.5f, y + 128f, TypeRole.CAPTION, MUTED);
         }
     }

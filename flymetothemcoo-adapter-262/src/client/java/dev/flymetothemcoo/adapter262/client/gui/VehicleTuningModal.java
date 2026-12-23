@@ -341,8 +341,8 @@ final class VehicleTuningModal {
                         : GarageTexts.tr("flymetothemcoo.gui.preset.official_title", "官方推荐预设"),
                 packPresets
                         ? GarageTexts.tr("flymetothemcoo.gui.preset.badge_pack", "载具包")
-                        : GarageTexts.tr("flymetothemcoo.gui.preset.badge_official", "官方"),
-                GarageTexts.tr("flymetothemcoo.gui.preset.click_preview", "点击立即预览"),
+                        : GarageTexts.tr("flymetothemcoo.gui.preset.badge_official", "预设"),
+                "",
                 packPresets ? 0xFF38BDF8 : 0xFF4ADE80);
         GaragePlacement.place(officialHeader, 0f, WorkshopPresetWidgets.OFFICIAL_HEADER_Y,
                 LEFT_WIDTH, WorkshopPresetWidgets.OFFICIAL_HEADER_H);
@@ -375,8 +375,7 @@ final class VehicleTuningModal {
                 context,
                 GarageTexts.tr("flymetothemcoo.gui.preset.custom_title", "我的自定义槽位"),
                 "",
-                GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint_tuning",
-                        "按当前车型本地保存 · 跨存档复用"),
+                GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint", "本地保存，可跨存档生效"),
                 0xFF38BDF8);
         GaragePlacement.place(customHeader, 0f, WorkshopPresetWidgets.CUSTOM_HEADER_Y,
                 LEFT_WIDTH, WorkshopPresetWidgets.CUSTOM_HEADER_H);

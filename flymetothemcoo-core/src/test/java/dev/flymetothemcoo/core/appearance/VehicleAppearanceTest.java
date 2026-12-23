@@ -54,14 +54,30 @@ class VehicleAppearanceTest {
     }
 
     @Test
-    void groundSanitizeDisablesSmokeOnly() {
-        VehicleAppearance air = new VehicleAppearance(0x112233, 0x445566, true,
+    void groundSanitizeStripsSmokeButPreservesAmbient() {
+        VehicleAppearance appearance = new VehicleAppearance(0x112233, 0x445566, true,
                 AmbientLightMode.BREATHE, 0x778899, 0xAABBCC, 3f, true, 0x00FF00);
-        VehicleAppearance ground = air.sanitize(VehicleType.GROUND);
+        VehicleAppearance ground = appearance.sanitize(VehicleType.GROUND);
         assertFalse(ground.smokeEnabled());
         assertEquals(0x112233, ground.primaryLightRgb());
+        assertTrue(ground.ambientEnabled());
         assertEquals(AmbientLightMode.BREATHE, ground.ambientMode());
-        assertEquals(air, air.sanitize(VehicleType.AIR));
+        assertEquals(0xAABBCC, ground.ambientSecondaryRgb());
+    }
+
+    @Test
+    void airSanitizeDisablesAmbientLightAndKeepsEverythingElse() {
+        VehicleAppearance appearance = new VehicleAppearance(0x112233, 0x445566, true,
+                AmbientLightMode.BREATHE, 0x778899, 0xAABBCC, 3f, true, 0x00FF00);
+        VehicleAppearance air = appearance.sanitize(VehicleType.AIR);
+        assertFalse(air.ambientEnabled());
+        assertEquals(AmbientLightMode.OFF, air.ambientMode());
+        assertTrue(air.smokeEnabled(), "AIR smoke must stay enabled");
+        assertEquals(0x112233, air.primaryLightRgb());
+        assertEquals(0x778899, air.ambientPrimaryRgb());
+        assertEquals(0x00FF00, air.smokeRgb());
+        assertTrue(air == air.sanitize(VehicleType.AIR),
+                "an already-valid AIR appearance must be returned unchanged");
     }
 
     @Test

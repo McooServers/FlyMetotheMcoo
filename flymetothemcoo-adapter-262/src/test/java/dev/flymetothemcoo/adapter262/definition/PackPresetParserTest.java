@@ -9,6 +9,7 @@ import com.google.gson.JsonParser;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.appearance.AmbientLightMode;
+import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import java.util.List;
@@ -105,6 +106,8 @@ class PackPresetParserTest {
                     {
                       "name": "Air Smoke",
                       "primary_light_rgb": 123,
+                      "ambient_enabled": true,
+                      "ambient_mode": "BREATHE",
                       "smoke_enabled": true,
                       "smoke_rgb": 255
                     }
@@ -120,8 +123,12 @@ class PackPresetParserTest {
         assertEquals(0.8f, tuning.gearRatio(), 1.0e-5f,
                 "AIR gear ratio must clamp to the AIRPLANE tuning bounds");
         assertTrue(tuning.advanced().isStock(), "AIR presets must discard advanced axes");
-        assertTrue(result.appearancePresets().get(0).appearance().smokeEnabled(),
-                "AIR appearance presets may enable smoke");
+        VehicleAppearance appearance = result.appearancePresets().get(0).appearance();
+        assertTrue(appearance.smokeEnabled(), "AIR appearance presets may enable smoke");
+        assertFalse(appearance.ambientEnabled(),
+                "AIR appearance presets must sanitize ambient light off");
+        assertEquals(AmbientLightMode.OFF, appearance.ambientMode(),
+                "AIR appearance presets must sanitize ambient mode to OFF");
     }
 
     @Test

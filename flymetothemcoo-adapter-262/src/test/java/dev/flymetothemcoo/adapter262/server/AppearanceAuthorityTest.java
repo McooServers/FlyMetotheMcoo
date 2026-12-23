@@ -46,14 +46,42 @@ class AppearanceAuthorityTest {
     }
 
     @Test
-    void firstAmbientTogglePromotesOffToStatic() {
+    void firstAmbientTogglePromotesOffToStaticOnGround() {
         VehicleAppearance next = ActuatorRequestHandler.nextAppearanceToggle(
-                VehicleAppearance.DEFAULT, true, VehicleType.AIR);
+                VehicleAppearance.DEFAULT, true, VehicleType.GROUND);
         assertTrue(next.ambientEnabled());
         assertEquals(AmbientLightMode.STATIC, next.ambientMode());
         VehicleAppearance off = ActuatorRequestHandler.nextAppearanceToggle(
-                next, true, VehicleType.AIR);
+                next, true, VehicleType.GROUND);
         assertFalse(off.ambientEnabled());
+    }
+
+    @Test
+    void airAmbientIsRejectedBeforeMutation() {
+        VehicleDefinition air = definition("example:jet", VehicleType.AIR);
+        VehicleDefinition ground = definition("example:car", VehicleType.GROUND);
+        assertFalse(ActuatorRequestHandler.ambientToggleAllowed(air));
+        assertTrue(ActuatorRequestHandler.ambientToggleAllowed(ground));
+        assertFalse(ActuatorRequestHandler.ambientToggleAllowed(null));
+
+        VehicleAppearance enabled = VehicleAppearance.DEFAULT.withAmbientEnabled(true);
+        assertTrue(enabled.ambientEnabled());
+        VehicleAppearance next = ActuatorRequestHandler.nextAppearanceToggle(
+                enabled, true, VehicleType.AIR);
+        assertFalse(next.ambientEnabled(), "AIR sanitize must force ambient off");
+        assertEquals(AmbientLightMode.OFF, next.ambientMode());
+
+        VehicleStore store = new VehicleStore();
+        UUID owner = UUID.randomUUID();
+        VehicleInstance instance = new VehicleInstance(UUID.randomUUID(), "example:jet", owner,
+                100f, 50f, "minecraft:overworld", 0, 64, 0, 0, 0, InstanceState.ACTIVE);
+        store.put(instance);
+        VehicleService.AppearanceApplyResult result = VehicleService.applyAppearanceToStore(
+                store, air, owner, instance.instanceId().toString(), enabled);
+        assertTrue(result.ok());
+        assertFalse(result.applied().ambientEnabled());
+        assertFalse(instance.appearance().ambientEnabled());
+        assertEquals(AmbientLightMode.OFF, instance.appearance().ambientMode());
     }
 
     @Test
@@ -75,7 +103,7 @@ class AppearanceAuthorityTest {
     }
 
     @Test
-    void successfulApplyPersistsAndKeepsAirSmoke() {
+    void successfulApplyKeepsAirSmokeButStripsAirAmbient() {
         VehicleStore store = new VehicleStore();
         UUID owner = UUID.randomUUID();
         VehicleInstance instance = new VehicleInstance(UUID.randomUUID(), "example:jet", owner,
@@ -91,8 +119,9 @@ class AppearanceAuthorityTest {
         assertTrue(result.ok());
         assertTrue(result.applied().smokeEnabled());
         assertTrue(instance.appearance().smokeEnabled());
-        assertTrue(instance.appearance().ambientEnabled());
-        assertEquals(AmbientLightMode.STATIC, instance.appearance().ambientMode());
+        assertFalse(instance.appearance().ambientEnabled(),
+                "AIR vehicles must never persist ambient light");
+        assertEquals(AmbientLightMode.OFF, instance.appearance().ambientMode());
     }
 
     private static VehicleDefinition definition(String id, VehicleType type) {

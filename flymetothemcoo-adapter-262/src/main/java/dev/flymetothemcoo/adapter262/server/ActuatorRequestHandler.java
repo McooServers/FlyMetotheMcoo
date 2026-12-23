@@ -126,13 +126,20 @@ public final class ActuatorRequestHandler {
      *
      * <p>Both are free convenience switches: owner and riding checks already ran, the server flips
      * the persisted appearance, broadcasts it to tracking clients and emits a one-line action-bar
-     * confirmation. GROUND vehicles reject smoke before mutating anything.</p>
+     * confirmation. GROUND vehicles reject smoke and AIR vehicles reject ambient light before
+     * mutating anything.</p>
      */
     private static void handleAppearanceToggle(ServerPlayer player, ActuatorActionPayload request,
                                                VehicleRuntime runtime, boolean riding,
                                                boolean ambient) {
         if (!riding) {
             reject(player, request, "not_riding");
+            return;
+        }
+        if (ambient && !ambientToggleAllowed(runtime.definition())) {
+            reject(player, request, "ambient_air_disabled");
+            sendFeedback(player, "flymetothemcoo.actuator.ambient.air_rejected",
+                    "飞行载具不支持底盘氛围灯");
             return;
         }
         if (!ambient && !smokeToggleAllowed(runtime.definition())) {
@@ -202,6 +209,11 @@ public final class ActuatorRequestHandler {
     /** Performance smoke is an AIR-only feature. */
     static boolean smokeToggleAllowed(dev.flymetothemcoo.core.VehicleDefinition definition) {
         return definition != null && definition.isAir();
+    }
+
+    /** Chassis ambient light is a GROUND-only feature. */
+    static boolean ambientToggleAllowed(dev.flymetothemcoo.core.VehicleDefinition definition) {
+        return definition != null && !definition.isAir();
     }
 
     private static void handleDoor(ServerPlayer player, ActuatorActionPayload request,

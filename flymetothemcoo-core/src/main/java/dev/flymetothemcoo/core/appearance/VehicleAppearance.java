@@ -54,14 +54,26 @@ public record VehicleAppearance(
         return DEFAULT.equals(this);
     }
 
-    /** @return an appearance whose smoke toggle is impossible on ground vehicles */
+    /**
+     * Applies the platform's per-type capability constraints: GROUND vehicles can never enable
+     * performance smoke, and AIR vehicles (airplanes, helicopters, rotorcraft, spaceships) can
+     * never enable chassis ambient light. Every other field is preserved, so sanitizing an
+     * already-valid appearance is a no-op that returns {@code this}.
+     *
+     * @return an appearance that satisfies the vehicle type's capability set
+     */
     public VehicleAppearance sanitize(VehicleType type) {
-        if (type == VehicleType.GROUND && smokeEnabled) {
-            return new VehicleAppearance(primaryLightRgb, accentLightRgb, ambientEnabled,
-                    ambientMode, ambientPrimaryRgb, ambientSecondaryRgb, ambientCycleSeconds,
-                    false, smokeRgb);
+        boolean stripSmoke = type == VehicleType.GROUND && smokeEnabled;
+        boolean stripAmbient = type == VehicleType.AIR
+                && (ambientEnabled || ambientMode != AmbientLightMode.OFF);
+        if (!stripSmoke && !stripAmbient) {
+            return this;
         }
-        return this;
+        return new VehicleAppearance(primaryLightRgb, accentLightRgb,
+                stripAmbient ? false : ambientEnabled,
+                stripAmbient ? AmbientLightMode.OFF : ambientMode,
+                ambientPrimaryRgb, ambientSecondaryRgb, ambientCycleSeconds,
+                stripSmoke ? false : smokeEnabled, smokeRgb);
     }
 
     /**

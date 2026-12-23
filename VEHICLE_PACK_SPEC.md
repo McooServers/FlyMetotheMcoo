@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.32（2026-12-23）**（Phase 7A：新增 `VehicleAppearance` 实例外观、`v4/apply_appearance` 与 `v4/proxy_appearance` 协议、`custom_slot` 灯组语义、`smoke_emitters` AIR 表演拉烟喷口、载具包内置 `tuning.presets` / `appearance_presets`（每类最多 4 套）与 reload 非致命告警；`appearance` NBT 稀疏子标签；世界渲染新增通用底盘/氛围灯与客户端拉烟带）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.33（2026-12-23）**（Phase 7A：新增 `VehicleAppearance` 实例外观、`v4/apply_appearance` 与 `v4/proxy_appearance` 协议、`custom_slot` 灯组语义、`smoke_emitters` AIR 表演拉烟喷口、载具包内置 `tuning.presets` / `appearance_presets`（每类最多 4 套）与 reload 非致命告警；`appearance` NBT 稀疏子标签；世界渲染新增通用底盘/氛围灯与客户端拉烟带；v1.33 起 `ambient_enabled`/`ambient_mode` 为 GROUND-only，AIR 强制 `false`/`OFF`（与 GROUND 的 `smoke_enabled` 限制对称），地面底盘氛围灯改为 4 颗内嵌软光球）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1193,7 +1193,7 @@ API 1.5 允许获胜地面提供方请求 `v4/control_drift`，布局同 `contro
 载具包可在 `vehicle.jsonc` 中可选声明两类工坊预设；**每类最多 4 套，按数组从上到下优先保留**，超出部分忽略并产生非致命 reload 告警（不影响该包加载）。非空时 GUI 以包内预设覆盖 Mod 内置预设列表；原厂恢复仍由工坊底部的「恢复原厂」按钮独立提供。
 
 - `tuning.presets`（对象 `tuning` 内的数组）每项支持：可选 `id`（缺省 `pack_tuning_<序号>`）、必填非空 `name`（≤32 字符、控制字符剔除）、可选 `name_key`、可选 `description`（≤80 字符）与 `description_key`；legacy 8 轴 `gear_ratio`/`drift_balance`/`brake_bias`/`suspension`/`steering_ratio`/`diff_split`/`diff_accel`/`diff_coast`（缺省 `0f`）；可选嵌套 `advanced` 对象或同名平铺键（21 个 `GroundTuningAxes` snake_case 轴）。所有数值先 sanitize，再按该载具的 `ground.tuning_bounds`/`physics.tuning_bounds` 与 `ground.drivetrain` 通过 `VehicleTuning.clampTo(...)` 钳制；`AIR` 的高级轴不生效。
-- `appearance_presets`（顶层数组）每项支持：可选 `id`（缺省 `pack_appearance_<序号>`）、必填非空 `name`（≤32 字符）、可选 `name_key`、`description`（≤80 字符）与 `description_key`；`primary_light_rgb`/`accent_light_rgb` 支持 `"#RRGGBB"` 或整数（缺省 `-1` 原厂色）；`ambient_enabled`、`ambient_mode`（`OFF`/`STATIC`/`BREATHE`/`RAINBOW`/`DUAL_CYCLE`）、`ambient_primary_rgb`、`ambient_secondary_rgb`、`ambient_cycle_seconds`（钳制 `[2.0, 8.0]`）、`smoke_enabled`、`smoke_rgb`；GROUND 强制 `smoke_enabled=false`。
+- `appearance_presets`（顶层数组）每项支持：可选 `id`（缺省 `pack_appearance_<序号>`）、必填非空 `name`（≤32 字符）、可选 `name_key`、`description`（≤80 字符）与 `description_key`；`primary_light_rgb`/`accent_light_rgb` 支持 `"#RRGGBB"` 或整数（缺省 `-1` 原厂色）；`ambient_enabled`、`ambient_mode`（`OFF`/`STATIC`/`BREATHE`/`RAINBOW`/`DUAL_CYCLE`）、`ambient_primary_rgb`、`ambient_secondary_rgb`、`ambient_cycle_seconds`（钳制 `[2.0, 8.0]`）、`smoke_enabled`、`smoke_rgb`；GROUND 强制 `smoke_enabled=false`，AIR 强制 `ambient_enabled=false` 且 `ambient_mode=OFF`（底盘氛围灯为 GROUND-only，与 GROUND 的拉烟限制对称）。
 - 单条预设格式错误只跳过该条并产生非致命告警，不拒绝整包；同一列表条目数超过 4 时记录 `event=pack.presets_capped` 结构化日志，并在 `/flymetothemcoo reload` 输出黄色非致命告警摘要。
 
 ```json
@@ -1615,16 +1615,16 @@ root {
 | :--- | :--- | :--- | :--- | :--- |
 | `primary_light_rgb` | int | 否 | `-1` | 主灯（前大灯等）颜色；`-1` 保持原厂，否则 `0x000000..0xFFFFFF` |
 | `accent_light_rgb` | int | 否 | `-1` | 辅灯（尾灯/频闪等）颜色；`-1` 保持原厂 |
-| `ambient_enabled` | byte boolean | 否 | `false` | 通用底盘/氛围灯热开关 |
-| `ambient_mode` | int | 否 | `0` | `0=OFF`、`1=STATIC`、`2=BREATHE`、`3=RAINBOW`、`4=DUAL_CYCLE`；无爆闪模式；`OFF` 时强制 `ambient_enabled=false` |
-| `ambient_primary_rgb` | int | 否 | `0x38BDF8` | 底盘灯主色 |
-| `ambient_secondary_rgb` | int | 否 | `0xA855F7` | 双色循环副色 |
+| `ambient_enabled` | byte boolean | 否 | `false` | GROUND 底盘氛围灯热开关；AIR 载具加载/保存/GUI 提交/热切换时强制 `false` |
+| `ambient_mode` | int | 否 | `0` | `0=OFF`、`1=STATIC`、`2=BREATHE`、`3=RAINBOW`、`4=DUAL_CYCLE`；无爆闪模式；`OFF` 时强制 `ambient_enabled=false`；AIR 强制 `OFF` |
+| `ambient_primary_rgb` | int | 否 | `0x38BDF8` | GROUND 底盘灯主色 |
+| `ambient_secondary_rgb` | int | 否 | `0xA855F7` | GROUND 双色循环副色 |
 | `ambient_cycle_seconds` | float | 否 | `4.0` | 动画周期，硬钳制 `[2.0, 8.0]` 秒（防闪烁下限双端强制）；非有限回退 `4.0` |
 | `smoke_enabled` | byte boolean | 否 | `false` | AIR 表演拉烟热开关；GROUND 载具加载/保存时强制 `false` |
 | `smoke_rgb` | int | 否 | `0xFFFFFF` | 拉烟颜色，24-bit RGB |
 
 - 加载时逐字段宽容修复：越界 RGB 取低 24 位、非法枚举回退 `OFF`、非有限周期回退默认、周期钳制到 `[2.0, 8.0]`，单个坏字段不丢弃整个实例。
-- 服务端在召唤、GUI 打开、`/fmtm reload` 与外观提交时以 `appearance.sanitize(definition.type())` 重新施加能力约束并持久化；在线 runtime 与其 `VehicleInstance` 共享同一对象，立即生效并广播 `v4/proxy_appearance`。
+- 服务端在召唤、GUI 打开、`/fmtm reload` 与外观提交时以 `appearance.sanitize(definition.type())` 重新施加能力约束并持久化（GROUND 去表演拉烟、AIR 去底盘氛围灯）；在线 runtime 与其 `VehicleInstance` 共享同一对象，立即生效并广播 `v4/proxy_appearance`。
 - 换色与开关均完全免费，不扣材料/经验；所有写入必须经 `v4/apply_appearance` 或 `v4/actuator_action` 的服务端裁决。
 
 ### 7.3 `PlayerProfile`
@@ -1830,7 +1830,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.32`（2026-12-23） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.33`（2026-12-23） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -1923,4 +1923,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.32（2026-12-23）*
+*v1.33（2026-12-23）*
