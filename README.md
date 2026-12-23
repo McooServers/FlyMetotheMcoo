@@ -1,258 +1,172 @@
 # Fly Me to the Mcoo
 
-**Minecraft Java Edition 26.2（Fabric）的通用载具平台。** 服务端权威、载具包驱动：解锁、制造、
-维修、燃料、召唤与收纳全部由服务端裁决；装备客户端的玩家可以驾驶带 3D 模型、动画、相机与
-HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进服游玩。
+<p align="center">
+  <strong>面向 Minecraft Java Edition 26.2（Fabric）的通用载具平台</strong><br/>
+  服务端权威 · 载具包热加载驱动 · 零同步注册表污染 · 纯原版客户端直连
+</p>
 
-- [GitHub Releases](https://github.com/McooServers/FlyMetotheMcoo/releases)
-- [GitHub Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)
-- [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)
+<p align="center">
+  <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
+  <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
+  <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
+  <img alt="Version 26.76.147+26.2" src="https://img.shields.io/badge/Version-26.76.147%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="API 1.11" src="https://img.shields.io/badge/Public%20API-1.11-6E56CF?style=flat-square"/>
+  <img alt="License GPL-3.0-only" src="https://img.shields.io/badge/License-GPL--3.0--only-B42318?style=flat-square"/>
+</p>
 
-当前版本 **26.76.147+26.2**
-
-配合 Aerobatics 1.6.1，特技直升机角落仪表显示总距、旋翼转速、负载和升降速度。正值为爬升，负值为下降。两端均需支持旋翼遥测。
-
-航天器按住 Alt 自由视角时，鼠标上下可垂向环顾，镜头横滚仍跟随船身。
-
-航天器停机为 IDLE（0），巡航和空中悬停为 CRUISE（7），起降编号 1–6 保持不变。
-
-配合 Aerobatics 1.5.3，载具模型可读取起降状态与动画进度。
-
-航天器撞墙后自动收油，松开推进再按可恢复，反向输入可直接退离。配合 Aerobatics 1.5.2 清除巡航。
-
-航天器离地后喷口亮起，零油门仅显示环形流光。前推或反推时焰长随仪表油门变化。服务器和客户端需同步更新。
-
-水滴 1.0.5 保留发动机流光与尾环。飞机和有翼航天器的翼尖扰流仅在主世界显示。
-
-航天器尾焰默认带有向外流动的亮纹，加力时流动加快。现有 `SPACESHIP` 喷口自动生效。
-
-水滴模型使用 `SPACESHIP` 喷口。修改 `.bbmodel` 的 `meta.fly_exhausts` 各项 `color` 可独立设置尾焰颜色，例如 `#68DFFF`。无需安装光影。
-
-配合 Aerobatics 1.5.0，特技模式长按上升半秒起飞，低空长按下降半秒降落。普通擦地时可继续操纵。
-
-航天器特技模式的升降随机身俯仰、横滚旋转。普通模式保持世界竖直升降。
-
-航天器的油门百分比表示前推或反推指令的大小。纯升降和悬停显示 0%。
-
-航天器着陆停稳后不会继续横移。兼容附属可请求临时加力和观察偏角，仍受载具包及燃料限制。
-
-## Aerobatics 兼容
-
-兼容的 Aerobatics 客户端附属可启用固定翼机身轴、直升机连续旋转与独立横移、航天器三轴特技和临时镜头调整。API 1.4 允许附属接管载具包的固定喷口与加力尾焰渲染，API 1.5 允许地面驾驶附属请求漂移驾驶与第三人称跟随镜头，API 1.7 允许旋翼附属提交绝对总距并读取旋翼遥测，API 1.8/1.9 开放全部 29 项地面高级调校轴、差速器与 5 项航空调校轴及外部附属调教编辑器扩展，API 1.10 开放外观查询/热切换、外观编辑器 Add-on、官方与载具包预设目录、底盘灯/拉烟自定义渲染接管及服务端载具销毁事件，API 1.11 新增地面四轮反馈（接地/驱动/抱死/估算滑移与偏航角速度）与动态漂移失控状态查询。多人模式请在服务器和玩家客户端安装支持对应能力的 FlyMe 版本，并在玩家客户端安装 Aerobatics。载具包需允许飞控接管。
+<p align="center">
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/releases">下载 Releases</a> ·
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki">完整文档 Wiki</a> ·
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart">载具包制作教程</a> ·
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Flight-Control-API">飞行 API 1.11</a> ·
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Ground-Vehicle-API">地面 API 1.11</a>
+</p>
 
 ---
 
-## 核心特性
+**Fly Me to the Mcoo** 是一套以「载具包（Vehicle Pack）」为核心驱动的 Minecraft 26.2 陆空载具平台。平台本体不内置第三方载具模型，也不注册任何参与网络同步的自定义实体、物品、方块或粒子——服务端使用原版实体代理并裁决全部物理与经济逻辑，装了 Mod 的客户端可体验完整的 3D Blockbench 模型、骨骼动画、音效、双工坊界面与 HUD，而**未安装任何 Mod 的纯原版 26.2 客户端也能无缝直连服务器**。
 
-- **服务端权威防作弊**：客户端只发送输入与操作请求，不直接修改位置、耐久、燃料、材料、经验或
-  解锁状态；所有成本扣除与结算均由服务端完成。
-- **零同步注册表污染**：不注册任何 `EntityType`、`Item`、`ParticleType` 等同步 registry 内容，
-  载具以原版实体作为服务端代理，因此**纯原版客户端可直连**。
-- **1 包 1 载具 `.zip`**：载具的模型、纹理、动画、物理参数、相机、碰撞箱、经济与燃料全部写在
-  包内；投放后执行 `/flymetothemcoo reload` 即可热加载，单包损坏只隔离该包。
-- **SHA-256 差量同步**：客户端只下载缺失资产并按哈希校验缓存；服务器是唯一事实源。
-- **地面载具三剖面与松散路面阻力**：`STREET`/`RACE`/`OFFROAD` 分别提供街道抓地、赛道漂移与越野台阶能力；
-  `OFFROAD` 使用长行程弹簧-阻尼悬挂，跨台阶与连续起伏地形时先由悬挂吸收冲击再平顺回弹，
-  `RACE` 保持紧致硬朗、`STREET` 适中；跨 1 格台阶时车身、第三人称玩家模型与第一/第三人称相机一起柔和吸震，
-  越障严格受各剖面的 `step_height` 限制（越野车也只能跨越 1 格台阶，不会爬上一整堵 2 格墙）；
-  驶入砂砾、沙子、红沙或混凝土粉末时按四轮接触加权施加连续松散路面阻力；
-  W 前进、Space 脚刹减速、S 刹停后倒车、A/D 转向并自动打对应侧转向灯、Shift 纯手刹连续漂移、L 车灯、U 底盘氛围灯、G 喇叭；
-  `W + Space` 或 `W + Shift` 原地拉转蓄力，松开刹车/手刹弹射起步；支持轰油门音频的载具包会根据起步、收油/重刹后再补油、漂移出弯与急加速中段自动触发长/短轰油门声浪；
-  耐久低于 20% 时自动开启双闪警示，无人停放状态也保持。载具包可选 `ground.tire_type`
-  （`ROAD`/`RACE`/`OFFROAD`/`SNOW`）调整路面附着；机库「设置 → 操作」可开启轮式转向，
-  前轮大舵角转向并支持高速渐进回中。地面载具**开进水中会立即进水损坏**：
-  耐久归零、失去动力并进入待维修状态（不摧毁、不掉落），必须在陆地收纳后维修再使用。
-- **地面与航空载具性能调校（高级改装工坊）**：仓库右侧独立改装工坊提供 680×380 专业调校界面，覆盖 29 项地面模块（传动、轮胎、四轮定位、防倾杆、弹簧/车高、压缩与回弹阻尼、空力下压力、刹车、驱动与差速器）与 5 项航空剖面调校，并带实时模拟指标、双曲线图与四轮驱动分配图；支持官方/载具包专属预设（最多 4 套）与 4 个本地跨存档自定义槽位、`.txt`/`.json`/`.jsonc` 导入导出、`FMTM2:`/`FMTM1:` 剪贴板分享码与服务器权威应用；外部附属可通过 API 1.10 的 `GroundTuningAddon` / `AirTuningAddon` 接管编辑器并读写全量调校轴与官方/载具包预设，所有提交仍走服务端校验。
-- **高级幻化工坊（全载具自定义灯光、底盘氛围灯与表演拉烟）**：仓库右侧调色盘入口提供 680×380 独立外观工坊，全部免费且纯客户端视觉渲染（零真光源方块、零自定义粒子、绝不向原版同步任何光效或粒子）；支持已有灯组语义改色（安全灯/航行灯/仪表告警灯严格锁原厂）、地面载具左右双柔光贴地底盘氛围灯（`U` 键热切换，支持常亮/呼吸/彩虹/双色交替与 2.0s–8.0s 防闪烁平滑周期）、航空载具多瓣体积扩散表演拉烟（`J` 键热切换，最远 220 格视距）、官方/载具包预设与 4 个本地自定义槽位（支持原生中文输入法命名），以及机库「设置」页「屏蔽他人自定义灯光」开关；外部附属可通过 API 1.10 读写外观、接管外观编辑器或自定义底盘灯/拉烟渲染。
-- **平滑载具列表**：机库「全部载具」与「收藏」列表支持鼠标滚轮连续平滑滚动和右侧滚动条拖拽，
-  3D 预览随卡片布局同步裁剪，长列表浏览不再跳格。
-- **按距离耗油**：以 `blocks_per_fuel` 计算实际行驶/飞行距离消耗；每件燃料默认 +1 点，维护页
-  按住「加注燃料」可连续补充。
-- **可配置维度限制**：`allowed_dimensions` 决定载具可以在哪些维度召唤，默认仅主世界。
-- **撞击安全速度与全服播报**：低速碰撞不扣耐久；超过包内安全速度后按超速量递增扣耐久，载具**永不永久
-  销毁**，耐久见底只会停机，可维修恢复。服务端可在 `config/flymetothemcoo/server.json` 配置
-  `broadcastVehicleDestroyed`（默认开启），玩家驾驶载具使耐久跌至 ≤1% 或入水归零时全服播报。
-- **漂移失控**：仅在地面特技驾驶时默认开启，普通驾驶和单独开启轮式转向均不触发。持续大角度动态漂移可能甩过横向；提前松手刹、收油反打可以救车，失控后踩脚刹可缩短滑行距离。服主可在 `config/flymetothemcoo/server.json` 设置 `"driftSpin": false` 后执行 `/flymetothemcoo reload` 关闭；该字段缺省为 `true`，显式 `false` 或非布尔值即禁用。
-- **载具间碰撞**：服务端权威的载具↔载具 OBB 碰撞，不需要任何客户端组件。地面载具使用完整车身紧凑包围盒，航空载具自动从 `.bbmodel` 提取核心机身（剔除机翼、旋翼与螺旋桨），也支持 `collision_box` 手动覆写。相撞时按质量比分离并做防穿墙校验；双方按相对法向速度分别对照各自 `collision_safe_speed` 扣耐久（独立 10 tick 冷却）；停放无人载具可被撞移后自然停稳。服主可在 `server.json` 设置 `"vehicleCollision": false` 后执行 `/flymetothemcoo reload` 关闭；缺省 `true`，显式 `false` 或非布尔值即禁用。
-- **地面驾驶反馈**：双端支持 API 1.11，车包声明 `ground.drivetrain` 且驾驶员请求动态驾驶时，驾驶员可读取四轮接地、驱动、估算滑移和抱死，以及偏航角速度和服务端失控状态；`physicsTick` 为服务端世界 `gameTime`。旧服或不支持的车包沿用原有驾驶。
-- **固定翼起降**由载具包的 `physics.takeoff_roll_distance` 和 `physics.landing_brake_distance`
-  分别配置，服务器负责计算实际滑跑与落地全刹。
-- **翼尖凝结雾**由装 Mod 的客户端沿固定翼航迹绘制。低速时贴着翼尖，高速时拉长，逐渐变宽、卷绕并散开。
-- **节流引擎声**：移植 Immersive Aircraft 的螺旋桨/引擎录音，油门越高脉冲越密、音高与音量随
-  动力上扬；载具包可用 `sound` 块选择音色或静音。仅装 Mod 的客户端可听，不注册任何同步音效。
-- **低燃料 / 低耐久屏幕告警**：低于阈值时屏幕顶部居中显示脉冲高亮横幅（低燃料琥珀黄、低耐久
-  赤红，并带实时剩余百分比；两类同时触发时垂直堆叠）。告警由各载具实例的开关控制，即使关闭
-  角落数值 HUD 仍会提醒，角落 HUD 开启时对应行同步高亮。
-- **飞行/地面附属兼容**：驾驶允许飞控的飞行载具时，直接在附属 Mod 中启停飞控，无需逐架开启。
-  地面载具可通过 API 1.3 读取轮速、滑移、悬挂与包线参数，赛车仪表盘与辅助驾驶可接管油门、转向、
-  手刹并临时调整镜头。附属仪表可以单独隐藏角落数值，保留顶部告警和鼠标飞行准星。
-- **HiOre 机库 GUI**：仓库、设置、关于三大页面，以及「全部载具」列表、解锁、维护、统计等弹窗；
-  支持跨 Mod 抽屉、载具记忆、原版控制页与机库设置页双向改键。
-- **Sodium / Iris 兼容**：世界与 GUI 渲染走 26.2 标准渲染管线，支持远距离 LOD 降级。
+## 核心亮点
+
+### 平台架构与联机安全
+- **服务端权威**：位置、物理、耐久、燃料、解锁、制造、维修、召唤与收纳全部由服务端裁决，客户端仅发送输入与操作请求。
+- **零注册表污染**：不向同步 registry 注册任何内容，纯原版客户端直连不报协议错误；资产按当前服务器隔离缓存并经 SHA-256 差量同步（默认 256 MiB LRU 配额）。
+- **1 包 1 载具热加载**：模型、贴图、动画、物理、灯光、音效与材料全部封装在单个 `.zip` 中，放入 `config/flymetothemcoo/packs/` 后执行 `/flymetothemcoo reload` 即刻生效，单包异常自动隔离。
+
+### 航空与地面载具物理
+- **全谱系飞行剖面**：支持固定翼（可配起降滑跑与翼尖凝结雾）、飞艇、旋翼机、四旋翼、直升机与航天器（可配彩色喷口、起降程序与三轴悬停），内置油门响应引擎声与鼠标飞行。
+- **地面三剖面与真实路感**：提供 `STREET` / `RACE` / `OFFROAD` 三种剖面与 4 类轮胎（`ROAD` / `RACE` / `OFFROAD` / `SNOW`），支持长行程悬挂、1 格越障限高与平滑吸震、砂砾/沙类松散路面阻力、原生轮式转向、手刹连续漂移、可选动态漂移失控、原地拉转弹射起步、自动轰油门声浪及入水即损。
+- **服务端载具间 OBB 碰撞**：自动从 `.bbmodel` 提取地面完整车身与航空核心机身边界（支持 `collision_box` 覆写），相撞时按质量比安全分离并校验不穿墙，停放载具可被撞移，双方按相对法向速度扣耐久并在跌破 1% 时触发停机与全服摧毁播报（载具永不永久销毁，可维修恢复）。
+
+### 机库与双专业工坊
+- **HiOre 机库 GUI**：提供平滑滚动载具列表、实时 3D 预览、解锁/制造/维护/统计弹窗及原版控制页双向改键。
+- **高级改装工坊（680×380）**：覆盖 29 项地面专业调校轴与 5 项航空调校轴，附带实时性能模拟读数、双曲线图与四轮驱动分配图，支持官方/车包预设、跨存档自定义槽位、文件导入导出与分享码。
+- **高级幻化工坊（680×380）**：全部免费且纯客户端视觉渲染（零真光源方块与自定义粒子），支持灯组语义改色（安全灯与航行灯锁原厂）、地面双侧柔光贴地底盘氛围灯（`U`）、航空多瓣体积表演拉烟（`J`）及「屏蔽他人自定义灯光」开关。
+
+---
+
+## 前置与生态附属
+
+本平台提供独立的纯 Java 公开契约模块 **`flymetothemcoo-api`（当前 API 1.11）**，支持第三方附属扩展飞控、地面高级驾驶、仪表、调校/外观编辑器与光影视觉效果。
+
+| 项目 | 类型 | 一句话简介 |
+| :--- | :--- | :--- |
+| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | Minecraft Fabric 下的 Ore 风格 UI 库；用于机库与双工坊界面（需 `>= 26.56.79+26.2`，服务端无需安装） |
+| [Mcoo Like Jagger](https://github.com/RSEGordon/Mcoo-Like-Jagger) | 客户端附属 | 面向本平台的特技飞控与地面高级驾驶附属，提供特技轴操纵、辅助回正、悬停、漂移控制与跟踪镜头 |
+| [Mcoo Flight Simulator](https://github.com/RSDPolarbear/Mcoo-Flight-Simulator) | 生态附属 | 提供 Minecraft 模拟飞行相关的插件与扩展支持 |
+| [Clair de Mcoo](https://github.com/RSEGordon/Clair-de-Mcoo) | 客户端光影附属 | 面向 Fabric 与 Iris 的光影视觉增强附属，提供体积光、PBR 反射、折射与飞行尾迹效果 |
 
 ---
 
 ## 环境要求
 
-| 组件 | 要求 |
-| :--- | :--- |
-| Minecraft Java Edition | **26.2** |
-| Fabric Loader | **>= 0.19.3** |
-| Fabric API | **>= 0.153.0+26.2** |
-| Java | **25** |
-| 可选客户端 GUI 前置 HiOre | **>= 26.56.79+26.2**（独立下载，从不内置） |
+| 组件 | 最低要求 | 说明 |
+| :--- | :--- | :--- |
+| Minecraft Java Edition | **26.2** | 服务端与客户端一致 |
+| Java | **25** | 运行环境 |
+| Fabric Loader | **>= 0.19.3** | 服务端与装 Mod 客户端 |
+| Fabric API | **>= 0.153.0+26.2** | 服务端与装 Mod 客户端 |
+| HiOre（可选） | **>= 26.56.79+26.2** | 仅客户端机库 GUI 需要，独立下载、从不内置 |
 
-> HiOre 只服务客户端。专用服务器不需要、也不应安装 HiOre。
+> 专用服务器**不需要、也不应安装** HiOre。未安装 HiOre 的客户端仍可正常看见载具模型、驾驶与使用 HUD，仅打开机库时会提示安装。
 
 ---
 
-## 安装
+## 快速安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.76.147+26.2.jar`。请以 Releases 页面
-实际提供的文件名为准。
+前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 JAR（文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.76.147+26.2.jar`）。
 
-### 服务端
-
-1. 安装 Fabric Loader 0.19.3+ 与 Fabric API 0.153.0+26.2+。
-2. 把 `flymetothemcoo-<version>.jar` 放入服务端 `mods/`。
-3. 把载具包 `*.zip` 放入服务端 `config/flymetothemcoo/packs/`（首次启动后目录会自动创建）。
-4. 执行 `/flymetothemcoo reload`。
-
-**服务端不需要安装 HiOre。**
+### 多人服务器
+1. 安装 Fabric Loader `0.19.3+` 与 Fabric API `0.153.0+26.2+`。
+2. 将 `flymetothemcoo-26.76.147+26.2.jar` 放入服务端 `mods/`。
+3. 将载具包 `.zip` 原样放入服务端 `config/flymetothemcoo/packs/`（不要解压，也不要多套一层文件夹）。
+4. 启动服务器或在游戏内执行 `/flymetothemcoo reload`。
 
 ### 装了 Mod 的客户端（连接多人服务器）
+1. 安装 Fabric Loader `0.19.3+`、Fabric API `0.153.0+26.2+`、本 Mod 与 HiOre `>= 26.56.79+26.2`。
+2. 直接进服即可自动同步服务端载具包，**无需在客户端手动投放载具包**。
 
-1. 安装 Fabric Loader 0.19.3+、Fabric API 0.153.0+26.2+ 与本 Mod。
-2. 把 `hiore-<version>.jar`（>= 26.56.79+26.2）放入 `mods/`。
-3. 进服后自动同步服务端资产，**无需手动放载具包**（若所连服务器未安装本 Mod，客户端本地放包不会生效，仅按原版安全降级）。
-4. 未安装 HiOre 时仍可看到载具模型、驾驶、使用 HUD；打开机库时会提示安装 HiOre。
-
-### 单人游玩 / 局域网联机（仅客户端可用）
-
-单人存档和局域网联机自带本地内置服务端，**只装客户端即可直接游玩**：
-
-1. 安装 Fabric Loader 0.19.3+、Fabric API 0.153.0+26.2+、本 Mod 与 `hiore-<version>.jar`（>= 26.56.79+26.2）。
-2. 把载具包 `*.zip` 直接放入客户端游戏目录的 `config/flymetothemcoo/packs/`。
-3. 进入单人存档即可自动识别使用（变更载具包后在游戏内执行 `/flymetothemcoo reload` 即可热加载；开启局域网联机时同样由房主自动向客机同步资产）。
+### 单人存档 / 局域网联机
+1. 按上述客户端步骤装好依赖与本 Mod。
+2. 将载具包 `.zip` 放入客户端游戏目录的 `config/flymetothemcoo/packs/`。
+3. 进入存档即可使用；替换包后执行 `/flymetothemcoo reload` 热加载，开局域网时自动向客机同步资产。
 
 ### 纯原版 26.2 客户端
-
-不安装 Fabric 或任何 Mod，直接进服。载具显示为发光的原版代理实体（空中为幼年快乐恶魂，地面
-为矿车），可正常与服务器交互，但无法驾驶或打开机库。
+无需安装 Fabric 或任何 Mod 即可直接加入装有本 Mod 的服务器；载具以发光原版代理实体（空中幼年快乐恶魂 / 地面矿车）呈现，保证世界交互兼容，但不提供模型渲染、驾驶与机库功能。
 
 ---
 
-## 载具包快速使用
+## 示例载具包
 
-本版提供四个可直接使用的示例包（3 个飞行载具 + 1 个地面载具）。下载方式见发行说明。
+Releases 附带 `public-example-packs.zip`，内含 4 个开箱即用的版本化示例包（3 个航空 + 1 个地面）：
 
-- `双翼机_v1.1.0.zip` — 双翼机（AIR，GPL-3.0-only）
-- `竹跃机_v1.1.0.zip` — 竹跃机（AIR，GPL-3.0-only）
-- `水滴_v1.0.5.zip` — 水滴航天器（`aerobatics:droplet`，GPL-3.0-only，仅可在末地召唤）
-- `福特野马65_v1.1.0.zip` — 福特野马 65（GROUND / `STREET`，CC-BY-4.0 模型 by `@9greenworks` + MIT 音效 by Polaris-Vehicle）
+| 载具包 | 类型 | 许可与说明 |
+| :--- | :--- | :--- |
+| `双翼机_v1.1.0.zip` | 固定翼（AIR） | GPL-3.0-only，预设起降滑跑距离 |
+| `竹跃机_v1.1.0.zip` | 旋翼/轻型飞行器（AIR） | GPL-3.0-only |
+| `水滴_v1.0.5.zip` | 航天器（AIR） | GPL-3.0-only，默认仅限末地召唤 |
+| `福特野马65_v1.1.0.zip` | 街道跑车（GROUND / `STREET`） | CC-BY-4.0 模型（`@9greenworks`）+ MIT 音效（Polaris-Vehicle） |
 
-把 `.zip` **原样**放入 `config/flymetothemcoo/packs/`，执行 `/flymetothemcoo reload`。不要解压，
-也不要多套一层文件夹。完整的从零制作教程（目录结构、字段字典、Blockbench、物理调校与排错）
-见 [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)。
-
-从 `26.44.83+26.2` 起，服务端也接受 `水滴.zip` 这样的中文 ZIP 文件名。同一载具更名后，将原文件移出 `packs/`，再执行一次 reload。
-
-升级后可替换示例包以使用预设起降距离。载具包热加载后，收纳并重新召唤已有固定翼可应用新参数。
+支持中英文 `.zip` 文件名；制作自定义载具包请参阅 [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)。
 
 ---
 
-## 默认操作按键
+## 服务端配置（`server.json`）
 
-| 操作 | 默认按键 |
-| :--- | :--- |
-| 打开机库 | `V` |
-| 俯冲 / 前进 | `W` |
-| 拉升 / 后退 | `S` |
-| 左转 / 右转 | `A` / `D` |
-| 加油门 | `Space` |
-| 收油门 / 刹车 | `Left Shift` |
-| 脱离载具 | `R`（空中双击，防止误触） |
-| 自由视角 | `Left Alt` |
-| 鼠标飞行开关 | `M`，拖动转向，停手后准星轻柔起步并逐渐回到机头方向 |
-| 地面底盘氛围灯开关 | `U`（仅地面载具，需已配置底盘氛围灯） |
-| 航空表演拉烟开关 | `J`（仅飞行载具） |
+首次启动会自动创建 `config/flymetothemcoo/server.json`（旧版升级时也会自动保留原配置并补齐缺失的新增开关），修改后执行 `/flymetothemcoo reload` 即刻生效：
 
-所有按键都可以在**原版「选项 → 控制」**或**机库「设置 → 操作」**中修改，两处编辑的是同一组
-按键映射，修改后立即写入 `options.txt`。维护页按住「加注燃料」会以固定间隔连续补充燃料。
+```json
+{
+  "broadcastVehicleDestroyed": true,
+  "driftSpin": true,
+  "vehicleCollision": true
+}
+```
 
-航天器普通驾驶使用 `W/S` 前进和倒车、`A/D` 偏航、`Space/Left Shift` 升降、`Z/C` 左右横移。松开推进和升降键后，航天器减速并悬停。完整原生操控需要服务端和客户端均支持航天器扩展输入，横移键可在原版控制页重绑。
-
-地面载具默认操控：
-
-- `W` 前进油门；支持轰油门音效的载具包在起步、滑行/制动后再补油、漂移出弯与全油门冲刺时自动触发长/短轰油门声浪。
-- `Space` 专用脚刹，平稳减速直至刹停（不触发甩尾、不自动倒车）。
-- `S` 刹车，停稳后自动倒车。
-- `A` / `D` 转向，并自动打左/右转向灯（松开后短暂保持，反向立即切换）。
-- `Left Shift` 专用手刹与连续漂移（配合 `W` 维持漂移动量）；原地 `W + Space` 或 `W + Left Shift` 蓄力，松开后弹射起步。
-- `L` 开关车大灯，`U` 开关底盘氛围灯，`G` 喇叭，`R` 下车，鼠标自由观察；耐久低于 20% 时自动开启双闪警示。
+| 字段 | 默认值 | 说明 |
+| :--- | :---: | :--- |
+| `broadcastVehicleDestroyed` | `true` | 载具耐久跌破 `≤ 1%`（含高速撞毁、地面入水归零与载具互撞摧毁）时向全服播报 |
+| `driftSpin` | `true` | 允许地面动态特技驾驶触发漂移失控与惯性滑停（不影响普通驾驶与单独轮式转向） |
+| `vehicleCollision` | `true` | 开启服务端权威载具间 OBB 碰撞分离与双方耐久结算 |
 
 ---
 
-## 常用指令
+## 默认按键与常用指令
 
-玩家指令（客户端本地执行，命令根为 `/fmtm`）：
+### 默认操控按键
+所有按键均可在**原版「选项 → 控制」**或**机库「设置 → 操作」**中双向修改：
 
-| 指令 | 说明 |
+| 场景 | 按键 |
 | :--- | :--- |
-| `/fmtm garage` | 打开机库（需要客户端安装 HiOre） |
-| `/fmtm mouseflight <on\|off\|toggle>` | 开关鼠标飞行 |
-| `/fmtm hud <topleft\|topright\|bottomleft\|bottomright\|off>` | 移动或隐藏 HUD |
+| **通用** | `V` 打开机库 · `R` 下车（空中双击防误触） · `Left Alt` 自由视角 · `U` 底盘氛围灯（地面） · `J` 表演拉烟（航空） |
+| **飞行载具** | `W` / `S` 俯冲与拉升 · `A` / `D` 转向 · `Space` 加油门 · `Left Shift` 收油门/刹车 · `M` 鼠标飞行（航天器另支持 `Z` / `C` 左右横移） |
+| **地面载具** | `W` 油门 · `Space` 专用脚刹 · `S` 刹车/停稳倒车 · `A` / `D` 转向与自动转向灯 · `Left Shift` 手刹漂移 · `W + Space`/`Shift` 原地弹射起步 · `L` 车灯 · `G` 喇叭 |
 
-管理员指令沿用服务端命令根 `/flymetothemcoo`（需要 OP Level 2；客户端安装本 Mod 时也可直接使用）：
+### 常用指令
 
-| 指令 | 说明 |
-| :--- | :--- |
-| `/flymetothemcoo reload` | 重新扫描并热加载 `packs/*.zip` |
-| `/flymetothemcoo list` | 列出已加载的载具定义 |
-| `/flymetothemcoo list <玩家>` | 查看某玩家的解锁、收藏与实例 |
-| `/flymetothemcoo give <玩家> <定义ID>` | 直接发放一个已解锁的实例 |
-| `/flymetothemcoo remove <玩家> <实例UUID>` | 删除指定实例（不返还材料） |
-| `/flymetothemcoo summon <玩家> <实例UUID>` | 为玩家召唤指定实例 |
-| `/flymetothemcoo store <玩家> [实例UUID]` | 收纳玩家当前或指定实例 |
-
-从 `26.38.71+26.2` 起，两条试飞指令也可在客户端使用。服务端要求 OP 等级 2。
-
-| 客户端指令 | 说明 |
-| :--- | :--- |
-| `/fmtm unlockall` | 解锁所有已加载车型，每种缺失的车型发放一台满状态的载具 |
-| `/fmtm restore` | 补满自己正在驾驶或已召唤的载具燃料和耐久 |
-
-`give` 的 `<定义ID>` 建议写完整命名空间（如 `example_biplane:biplane`）；省略命名空间时会按
-`flymetothemcoo:` 补全。ID 参数可直接输入（如 `give @s example_biplane:biplane`），也可用引号包裹。
+| 作用域 | 指令 | 说明 |
+| :--- | :--- | :--- |
+| 客户端 | `/fmtm garage` · `/fmtm mouseflight <on\|off\|toggle>` · `/fmtm hud <位置\|off>` | 打开机库、开关鼠标飞行、调整或隐藏角落 HUD |
+| 试飞（OP 2） | `/fmtm unlockall` · `/fmtm restore` | 解锁全部车型各发一台 / 补满当前载具燃料与耐久 |
+| 管理员（OP 2） | `/flymetothemcoo reload` · `/flymetothemcoo list [玩家]` | 热加载载具包与 `server.json` / 查看定义或玩家资产 |
+| 管理员（OP 2） | `/flymetothemcoo give\|summon\|store\|remove <玩家> ...` | 发放、召唤、收纳或删除指定载具实例 |
 
 ---
 
 ## 兼容性与缓存
 
-- **纯原版兼容**：未安装本 Mod 的 26.2 客户端不会收到任何载具 payload，也不会出现 registry
-  或网络错误。
-- **Sodium / Iris**：载具使用 26.2 标准实体渲染管线与 LOD，不调用 raw OpenGL。
-- **客户端缓存**：资产按当前服务器隔离，存放在
-  `config/flymetothemcoo/cache/<serverCacheKey>/<sha256>.bin`。每个文件写入前校验 SHA-256，
-  损坏文件会被清除并重新请求；切换服务器不会复用其他服务器的内容；全局磁盘缓存默认限制
-  **256 MiB**，超出时按 LRU 优先清理最久未访问的旧服务器缓存并回收空目录。
-- **服务端权威**：客户端缓存仅供渲染，不是游戏状态的事实源；删除载具包并 reload 后，服务端会
-  清理对应实例、代理实体与玩家进度，不返还材料，客户端在下次同步时裁剪缓存。
+- **光影与性能优化 Mod**：渲染走 Minecraft 26.2 标准管线与远距离 LOD，兼容 **Sodium** 与 **Iris**。
+- **客户端资产缓存**：存放在 `config/flymetothemcoo/cache/<serverCacheKey>/<sha256>.bin`，按服务器隔离、写入前校验 SHA-256、默认 256 MiB 全局 LRU 配额；服务端删除包并 reload 后自动清理关联实例与缓存。
+- **低燃料 / 低耐久告警**：低于阈值时屏幕顶部居中展示脉冲横幅（关闭角落 HUD 时仍可见）；地面载具耐久低于 20% 自动开启双闪，入水即损但绝不永久销毁。
 
 ---
 
 ## 开源许可与致谢
 
-- 本项目使用 **GPL-3.0-only**。完整条款见 `LICENSE`，第三方署名与来源说明见 `NOTICE`。
-- 飞行物理、动画、相机与 `.bbmodel` 渲染代码源自
-  [ImmersiveAircraft](https://github.com/Luke100000/ImmersiveAircraft)（GPL-3.0），
-  感谢作者 Luke100000 与贡献者。
-- **HiOre** 是独立的客户端 GUI 依赖，采用 **LGPL-3.0-only**，不属于本项目产物，也不与本项目
-  捆绑分发。
-
----
+- 本项目本体与公开 API 采用 **GPL-3.0-only**，完整条款见 [LICENSE](LICENSE)，第三方署名与来源声明见 [NOTICE](NOTICE)。
+- 飞行物理、动画、相机与 `.bbmodel` 渲染代码源自 [ImmersiveAircraft](https://github.com/Luke100000/ImmersiveAircraft)（GPL-3.0），感谢原作者 Luke100000 与社区贡献者。
+- [HiOre](https://github.com/McooServers/HiOre) 为独立客户端 GUI 依赖（**LGPL-3.0-only**），不随本项目捆绑分发。
 
 ## 免责声明
 
-这是一个非官方 Mod，与 Mojang Studios、Microsoft 无任何隶属或背书关系。使用前请备份存档；
-在多人服务器部署时请遵守服务器与社区的规则。
+本项目为非官方 Minecraft Mod，与 Mojang Studios 或 Microsoft 无任何隶属或背书关系。部署或升级前请做好存档备份，并遵守所在服务器与社区的相关规则。
