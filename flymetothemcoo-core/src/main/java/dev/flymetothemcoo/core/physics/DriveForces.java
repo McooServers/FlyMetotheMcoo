@@ -66,7 +66,14 @@ public final class DriveForces {
     public void resolve(DriveLayout setup, GroundPhysicsConfig config, GroundTerrainSample terrain,
                         float feetY, float speed, float yawRateRadians, float demand, float brake,
                         boolean handbrake, float downforceFront, float downforceRear,
-                        float preload) {
+                         float preload) {
+        resolve(setup, config, terrain, feetY, speed, yawRateRadians, demand, brake, handbrake,
+                downforceFront, downforceRear, preload, false);
+    }
+
+    void resolve(DriveLayout setup, GroundPhysicsConfig config, GroundTerrainSample terrain,
+                 float feetY, float speed, float yawRateRadians, float demand, float brake,
+                 boolean handbrake, float downforceFront, float downforceRear, float preload, boolean spinning) {
         if (setup == null || config == null || terrain == null) {
             throw new IllegalArgumentException("GROUND_INVALID: drivetrain inputs must not be null");
         }
@@ -88,7 +95,7 @@ public final class DriveForces {
                 + 0.10 * (safeDownforceFront - safeDownforceRear) * speedFactor, 0.3, 0.7);
         double loadOutside = clamp(
                 0.5 + 0.25 * safeSpeed * safeYawRate / GRAVITY, 0.08, 0.92);
-        double mu = config.grip() * 1.18
+        double mu = (spinning ? config.driftGrip() : config.grip() * 1.18)
                 + (safeDownforceFront + safeDownforceRear) * speedFactor;
 
         double weightSum = 0.0;
@@ -103,7 +110,7 @@ public final class DriveForces {
             weightSum += capacity[wheel];
         }
         for (int wheel = 0; wheel < WHEEL_COUNT; wheel++) {
-            float surfaceGrip = wheel < 2 ? terrain.frontGrip() : terrain.rearGrip();
+            float surfaceGrip = spinning ? terrain.wheelGrip(wheel) : wheel < 2 ? terrain.frontGrip() : terrain.rearGrip();
             double gripFactor = clamp(1.0
                     - (1.0 - surfaceGrip) * config.surfaceFrictionSensitivity(), 0.12, 1.1);
             capacity[wheel] = (float) (capacity[wheel] * GRAVITY * mu * gripFactor

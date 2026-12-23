@@ -43,9 +43,11 @@ class GroundSpinTest {
         turn(d, 20, true, false);
         assertTrue(d.spinning);
         double speed = Math.hypot(d.forward, d.side);
+        var forces = new DriveForces();
+        var tyres = new WheelFeedback();
         for (int t = 0; t < 100 && d.spinning; t++) {
             double angle = Math.atan2(d.side, d.forward);
-            d.coastSpin(d.forward, d.side, 1, 0);
+            d.stepSpin(STREET, forces, tyres, d.forward, d.side, 0, 1, 0);
             double next = Math.hypot(d.forward, d.side);
             assertTrue(next < speed);
             if (d.spinning) assertEquals(0, Math.IEEEremainder(Math.atan2(d.side, d.forward)
@@ -218,35 +220,92 @@ class GroundSpinTest {
         throw new AssertionError("spin entry");
     }
 
-    @Test void continuedPowerSpinsRearTyresAtRestUntilLiftOrBraking() {
-        for (var layout : new DriveLayout[]{DriveLayout.rwd(), DriveLayout.awd(.45f,0,0)}) {
-            for (boolean foot : new boolean[]{false,true}) {
-                var car = poweredSpin(layout);
-                for (int t = 240; t < 340; t++) stepFourWheel(car, t, 1, 0, false, false);
-                float angle = car.groundState().wheelSpinDeg();
-                for (int t = 340; t < 400; t++) {
-                    stepFourWheel(car, t, 1, 0, false, false);
-                    assertTrue(car.driftSpinning() && car.wheelFeedback().spinning());
-                    assertEquals(0, car.speedBlocksPerTick(), 1e-6);
-                    assertFalse(car.groundState().reversing());
-                    assertEquals(0, car.groundState().launchCharge());
-                    for (int i=0; i<4; i++) assertEquals(i >= 2, car.wheelFeedback().slip(i) > .5f);
+    private static final DriveLayout[] LAYOUTS = {DriveLayout.fwd(), DriveLayout.rwd(), DriveLayout.awd(.45f,0,0)};
+
+    @Test void uninterruptedPowerCrossesZeroAndMovesAlongTheNewHeading() {
+        for (var layout : LAYOUTS) {
+            var car = poweredSpin(layout);
+            float previous = car.groundState().forwardSpeedMps();
+            assertTrue(previous < -1);
+            int crossing = -1;
+            double distance = 0;
+            for (int t=0; t<180; t++) {
+                double x = car.x(), z = car.z();
+                stepFourWheel(car, 240+t, 1, 0, false, false);
+                var state = car.groundState();
+                float v = state.forwardSpeedMps();
+                if (previous < 0 && v >= 0) crossing = t;
+                assertFalse(state.reversing());
+                assertEquals(0, state.launchCharge());
+                assertTrue(car.driftSpinning() && car.wheelFeedback().spinning(), layout+" tick="+t);
+                if (crossing >= 0) {
+                    double yaw = Math.toRadians(car.yaw());
+                    distance += (car.z()-z)*Math.cos(yaw) - (car.x()-x)*Math.sin(yaw);
+                    assertTrue(v >= -.01 && v-previous < 1, "no backwards snap or launch");
+                    for (int i=0; i<4; i++) {
+                        boolean driven = i<2 ? layout.frontTorqueRatio()>0 : layout.frontTorqueRatio()<1;
+                        assertEquals(driven,car.wheelFeedback().driven(i));
+                        if (!driven) assertEquals(0,car.wheelFeedback().slip(i),.001);
+                    }
                 }
-                assertTrue(car.groundState().wheelSpinDeg() > angle);
-                for (int t = 400; t < 420; t++) stepFourWheel(car, t, 0, 0, foot, false);
-                assertFalse(car.driftSpinning());
-                assertEquals(0, car.wheelFeedback().slip(2), 1e-5);
-                for (int t = 420; t < 440; t++) stepFourWheel(car, t, 1, 0, false, false);
-                assertTrue(car.groundState().forwardSpeedMps() > 1);
+                previous = v;
             }
+            assertTrue(crossing >= 0 && previous > 2 && distance > 5, layout+" v="+previous+" distance="+distance);
+            assertTrue(car.wheelFeedback().maxOverspeed() > 1);
         }
     }
 
-    @Test void frontDriveCannotSustainRearWheelspin() {
-        var car = poweredSpin(DriveLayout.fwd());
-        for (int t = 240; t < 340; t++) stepFourWheel(car, t, 1, 0, false, false);
-        assertFalse(car.driftSpinning());
-        assertTrue(car.groundState().forwardSpeedMps() > 1);
+    @Test void rollingRecoveryOnLiftAndTorqueReductionAndNoBrakeReversal() {
+        for (var layout : LAYOUTS) for (float pedal : new float[]{0,.22f}) {
+            var car = poweredSpin(layout);
+            for (int t=240; t<400; t++) stepFourWheel(car,t,1,0,false,false);
+            for (int t=400; t<430 && car.driftSpinning(); t++) stepFourWheel(car,t,pedal,0,false,false);
+            assertFalse(car.driftSpinning(), layout+" pedal="+pedal);
+            assertTrue(car.groundState().forwardSpeedMps() > .5, "recovered before stopping");
+            for (int t=430; t<510; t++) {
+                stepFourWheel(car,t,0,0,true,false);
+                assertFalse(car.groundState().reversing());
+                assertTrue(car.groundState().forwardSpeedMps() >= -.01);
+            }
+            assertEquals(0, car.speedBlocksPerTick(), 1e-6);
+        }
+    }
+
+    @Test void steeringWorksDuringWheelspinAndOnLift() {
+        for (var layout : LAYOUTS) for (float pedal : new float[]{0,1}) {
+            var left = poweredSpin(layout);
+            var right = poweredSpin(layout);
+            for (int t=240;t<400;t++) {
+                stepFourWheel(left,t,1,0,false,false);
+                stepFourWheel(right,t,1,0,false,false);
+            }
+            for (int t=400;t<410;t++) {
+                stepFourWheel(left,t,pedal,.7f,false,false);
+                stepFourWheel(right,t,pedal,-.7f,false,false);
+            }
+            assertTrue(Math.IEEEremainder(right.yaw()-left.yaw(),360)>2,layout+" pedal="+pedal);
+            assertTrue(Math.hypot(right.x()-left.x(),right.z()-left.z())>.02);
+        }
+    }
+
+    @Test void pedalsAndSteeringRespondDuringTheBackwardsSlide() {
+        for (var layout : LAYOUTS) {
+            var left = poweredSpin(layout);
+            var right = poweredSpin(layout);
+            var lift = poweredSpin(layout);
+            var brake = poweredSpin(layout);
+            for (int t=240;t<248;t++) {
+                stepFourWheel(left,t,1,1,false,false);
+                stepFourWheel(right,t,1,-1,false,false);
+                stepFourWheel(lift,t,0,0,false,false);
+                stepFourWheel(brake,t,0,0,true,false);
+            }
+            assertTrue(Math.abs(Math.IEEEremainder(left.yaw()-right.yaw(),360))>1,layout.toString());
+            assertTrue(brake.speedBlocksPerTick()<lift.speedBlocksPerTick());
+            assertTrue(lift.wheelFeedback().maxOverspeed()<left.wheelFeedback().maxOverspeed());
+            assertFalse(brake.groundState().reversing());
+            assertEquals(0,brake.launchCharge());
+        }
     }
 
     @Test void wheelFeedbackTracksOnlyDeclaredDrivetrains() {

@@ -7,42 +7,74 @@ final class DriftDynamics {
     double blend;
     double forward, side, rate;
     boolean spinning;
-    private double rearOverspeed;
     private double release, reversal, previousSteer;
     private final AxleGrip axles = new AxleGrip();
 
     void reset() {
         spinning = false;
-        rearOverspeed = 0;
         rate = release = blend = reversal = previousSteer = 0;
         forward = side = 0;
     }
 
-    // Both rear tyres have already broken traction. Integrate excess rim speed
-    // separately from translation using the same effective mass as WheelFeedback.
-    double spinRearWheels(boolean connected, double drive, double rearGrip, double brake) {
-        if (!connected) return rearOverspeed = 0;
-        double resistance = .5 * 9.81 * rearGrip + .4 * brake;
-        rearOverspeed = Math.clamp(rearOverspeed + (drive - resistance) / (2 * .015 * 20), 0, 20);
-        if (rearOverspeed < .1 && drive <= resistance) rearOverspeed = 0;
-        return rearOverspeed;
-    }
-
-    // Rotate the body under the world-space momentum. Neither throttle nor
-    // steering can inject energy once the spin has started.
-    void coastSpin(double longitudinal, double lateral, double grip, double brake) {
-        double remaining = Math.max(0, Math.hypot(longitudinal, lateral)
-                - .05 * (9.81 * Math.max(.15, grip) + brake));
-        if (remaining < .1) {
-            if (rearOverspeed > 0) forward = side = rate = 0;
-            else reset();
-            blend = 1;
-            return;
+    /** Integrate one 20 Hz spin step. Local X points left; yaw rate is degrees/s. */
+    void stepSpin(GroundPhysicsConfig c, DriveForces forces, WheelFeedback tyres,
+                  double longitudinal, double lateral, double angle, double grip, double brake) {
+        double dt = .05;
+        double rack = Math.toRadians(angle);
+        double thrust = 0, traverse = 0, moment = 0;
+        for (int i = 0; i < 4; i++) {
+            if (!tyres.grounded(i) || !tyres.driven(i) || tyres.locked(i)) continue;
+            // Slip costs efficiency, but a spinning tyre still pushes against the road.
+            double force = Math.max(0, forces.delivered(i)) * (1 - .25 * Math.max(0, tyres.slip(i)));
+            double along = i < 2 ? force * Math.cos(rack) : force;
+            thrust += along;
+            if (i < 2) traverse += force * Math.sin(rack);
+            moment += along * c.wheelPositions().get(i).x();
         }
-        rate *= Math.exp(-.05 * (1.4 * Math.max(.15, grip) + brake * .04));
-        double beta = Math.atan2(lateral, longitudinal) + Math.toRadians(rate * .05);
-        forward = remaining * Math.cos(beta);
-        side = remaining * Math.sin(beta);
+        double limit = c.turnRateMax();
+        double turn = Math.clamp(-Math.toDegrees(longitudinal * Math.tan(rack) / c.wheelbase()), -limit, limit);
+        double steering = turn * tyres.frontAuthority();
+        double target = steering + Math.clamp(moment * 14, -40, 40);
+        double response = (1.4 + 3 * Math.abs(angle / WheelMotion.FULL_LOCK)) * Math.max(.15, grip);
+        rate += (target - rate) * (1 - Math.exp(-dt * (response + brake * .04)));
+
+        // Rotate the incoming world velocity into the new body frame exactly once.
+        // Lateral force at the front contact turns the path even with no throttle.
+        // Cap the path rotation by available lateral acceleration; it does no work.
+        double maxPathRate = Math.toDegrees(9.81 * grip / Math.max(1, Math.hypot(longitudinal, lateral)));
+        double pathRate = Math.clamp(steering, -maxPathRate, maxPathRate);
+        double delta = Math.toRadians((rate - pathRate) * dt), cos = Math.cos(delta), sin = Math.sin(delta);
+        forward = longitudinal * cos - lateral * sin;
+        side = longitudinal * sin + lateral * cos;
+        double speed = Math.hypot(forward, side);
+        double scrub = 9.81 * Math.max(.15, grip);
+        if (thrust > 0) {
+            // Scrub opposes lateral sliding. Applying a full g against longitudinal
+            // motion here would erase each small engine impulse near zero speed.
+            side -= Math.copySign(Math.min(Math.abs(side), scrub * dt), side);
+            // The rolling axle resists backwards travel while the driven wheels
+            // turn forwards. The drag impulse cannot carry the car through zero.
+            double resistance = forward < 0 ? Math.min(.45 * -forward, scrub * .55) : -.08 * forward;
+            forward += (thrust + resistance) * dt;
+            side += traverse * dt;
+            double cap = Math.min(1, c.maxForwardSpeed() / Math.max(.01, Math.hypot(forward, side)));
+            forward *= cap;
+            side *= cap;
+        } else {
+            double drag = forward > 0 && tyres.valid() ? Math.min(scrub,
+                    c.engineBraking() + c.rollingResistance() * 9.81 + Math.abs(side)) : scrub;
+            double remaining = Math.max(0, speed - (drag + brake) * dt);
+            double scale = remaining < .1 ? 0 : remaining / speed;
+            forward *= scale;
+            side *= scale;
+            if (scale == 0) rate = 0;
+        }
+        // A recovered rolling car should hand back to the normal solver while it
+        // is still moving. TCS need not cut torque all the way to zero.
+        if (tyres.maxOverspeed() < .1 && Math.abs(side) < .35 && Math.abs(rate - target) < 5) {
+            spinning = false;
+            release = reversal = previousSteer = 0;
+        }
         blend = 1;
     }
 

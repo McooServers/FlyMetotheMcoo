@@ -26,6 +26,36 @@ class WheelFeedbackTest {
         }
     }
 
+    @Test void splitSurfaceSpinsOnlyTheOverloadedTyreAndMirrorsWithTheRoad() {
+        var layout = DriveLayout.rwd();
+        for (int weak : new int[]{2,3}) {
+            frame.reset();
+            var road = new GroundTerrainSample(.6f, true,64,64,64,64,false,1,.55f,0,
+                    1,1,weak==2 ? .1f : 1,weak==3 ? .1f : 1);
+            forces.resolve(layout,config,road,64,4,0,2,0,false,0,0,0,true);
+            for (int t=0;t<20;t++) frame.update(forces,layout,4,0,false,false,true,0);
+            assertTrue(frame.slip(weak) > .5f);
+            assertEquals(0, frame.slip(5-weak));
+            assertEquals(0, frame.slip(0));
+            assertEquals(0, frame.slip(1));
+            assertTrue(forces.delivered(weak)>0 && forces.delivered(weak)<=forces.capacity(weak));
+        }
+    }
+
+    @Test void torqueSplitChangesWhichAxleExceedsItsBudget() {
+        for (float front : new float[]{.1f,.9f}) {
+            var layout = DriveLayout.awd(front,0,0);
+            var road = GroundTerrainSample.fourWheel(.6f,64,64,64,64,false);
+            frame.reset();
+            forces.resolve(layout,config,road,64,5,0,7.5f,0,false,0,0,0,true);
+            for (int t=0;t<20;t++) frame.update(forces,layout,5,0,false,false,true,0);
+            for (int i=0;i<4;i++) {
+                assertTrue(frame.driven(i));
+                assertEquals((i<2)==(front>.5),frame.slip(i)>.5f,"share="+front+" tyre="+i);
+            }
+        }
+    }
+
     @Test void brakeLockReleaseAndSpinAreIndependent() {
         var layout = DriveLayout.rwd();
         var road = new GroundTerrainSample(.6f, true, 64, 64, 64, 64, false, 1, 1);

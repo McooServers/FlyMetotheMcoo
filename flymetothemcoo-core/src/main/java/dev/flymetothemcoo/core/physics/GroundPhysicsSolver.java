@@ -478,7 +478,16 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double serviceBrake = footDecel + (sport ? directionalBrake : 0);
         // Phase 7B opt-in: only packs that declare a drivetrain run the four-wheel traction /
         // limited-slip resolver. Old packs keep the exact historical path above with zero cost.
-        if (config.drivetrain() != null) {
+        double spinBrake = Math.max(footDecel, -throttle * config.braking() * tractionScale);
+        if (spinning && config.drivetrain() != null) {
+            // Positive throttle while sliding backwards is forward torque, not a
+            // direction-change brake. Resolve the four patches before integrating yaw.
+            float demand = powered && spinBrake == 0 && !handbrakePedal
+                    ? config.acceleration() * Math.max(0, throttle) : 0;
+            driveForces.resolve(config.drivetrain(), config, sample, (float) y, (float) incomingForward,
+                    (float) Math.toRadians(drift.rate), demand, (float) spinBrake, handbrakePedal,
+                    effective.downforceFront(), effective.downforceRear(), effective.lsdPreload(), true);
+        } else if (config.drivetrain() != null) {
             forwardSpeed = applyDrivetrainForces(sample, hasControl, powered, throttle,
                     forwardSpeed, serviceBrake, handbrakePedal);
         }
@@ -503,7 +512,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 && Math.abs(rawSteer) > config.steeringDeadzone();
         if (sport && config.drivetrain() != null && sample.hasFourWheelHeights() && driveForces.valid()) {
             feedback.solveContacts(driveForces, config.drivetrain(), spinning ? incomingForward : forwardSpeed,
-                    spinning ? footDecel : serviceBrake,
+                    spinning ? spinBrake : serviceBrake,
                     handbrakePedal, launchRequest, spinning);
         } else {
             feedback.reset();
@@ -570,11 +579,11 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean wheelMode = sport || input.wheelSteering() && hasControl && onGround && !inWater && !input.inLava();
         boolean rolling = wheelMode && !drifting && !dynamic;
         wheelSteerDeg = smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
-        double rearOverspeed = 0;
+        double driveOverspeed = 0;
         if (dynamic) {
             float driftDrive = poweredHandbrake ? throttle
                     : (forwardDrive ? throttle : 0f);
-            double brake = Math.max(footDecel, -throttle * config.braking() * tractionScale);
+            double brake = spinBrake;
             if (spinning) {
                 reversing = false;
                 braking = brake > 0 || handbrakePedal;
@@ -582,11 +591,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 // that could otherwise fire a surprise launchRelease after the slide ends.
                 launching = false;
                 launchCharge = 0f;
-                boolean connected = feedback.drivenRearContact() && powered && !handbrakePedal;
-                double share = connected ? 1 - config.drivetrain().frontTorqueRatio() : 0;
-                double drive = brake > 0 ? 0 : Math.max(0, throttle) * config.acceleration() * share;
-                rearOverspeed = drift.spinRearWheels(connected, drive, config.driftGrip() * rearSurface, brake);
-                drift.coastSpin(incomingForward, lateralSpeed, surfaceGripMultiplier * (handbrakePedal ? .5 : 1), brake);
+                drift.stepSpin(config, driveForces, feedback, incomingForward, lateralSpeed,
+                        wheelSteerDeg, surfaceGripMultiplier * (handbrakePedal ? .5 : 1), brake);
+                driveOverspeed = feedback.maxOverspeed();
                 yawRateDeg = drift.rate;
             } else {
                 double steeringScale = sport && !handbrakePedal ? feedback.steeringScale() : 1;
@@ -625,9 +632,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
         }
 
-        if (rearOverspeed > 0) feedback.rearWheelspin(forwardSpeed, rearOverspeed);
         feedback.finishMotion(drift.spinning, yawRateDeg);
-        updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier, rearOverspeed);
+        updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier, driveOverspeed);
 
         velocityX = rolling ? wheels.vx : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
         velocityZ = rolling ? wheels.vz : (forwardZ * forwardSpeed + rightZ * lateralSpeed) / TICKS_PER_SECOND;
@@ -780,8 +786,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     private void updateWheelAndBodyDynamics(double forwardSpeed, double lateralSpeed,
-                                            double yawRateDeg, double surfaceGripMultiplier, double rearOverspeed) {
-        double wheelDistance = (rearOverspeed > 0 ? Math.max(0, forwardSpeed) + rearOverspeed : forwardSpeed)
+                                            double yawRateDeg, double surfaceGripMultiplier, double driveOverspeed) {
+        double wheelDistance = (driveOverspeed > 0 ? Math.max(0, forwardSpeed) + driveOverspeed : forwardSpeed)
                 * SECONDS_PER_TICK;
         wheelSpinDeg += (float) (wheelDistance / (2.0 * Math.PI * config.wheelRadius()) * 360.0);
         if (surfaceGripMultiplier < 0.8 && Math.abs(forwardSpeed) > 1.0) {

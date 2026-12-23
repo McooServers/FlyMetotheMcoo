@@ -23,17 +23,19 @@ public final class WheelFeedback {
         return front == 0 ? 1 : 1 - .8 * Integer.bitCount(locks & front) / Integer.bitCount(front);
     }
 
-    boolean drivenRearContact() {
-        return (contacts & drives & 0b1100) != 0;
+    double maxOverspeed() {
+        double peak = 0;
+        for (int i = 0; i < 4; i++) if (driven(i) && grounded(i)) peak = Math.max(peak, excessSpeed[i]);
+        return peak;
     }
 
-    void rearWheelspin(double speed, double overspeed) {
-        for (int i = 2; i < 4; i++) {
-            if (!grounded(i) || !driven(i)) continue;
-            // Positive torque spins the tyres forward even while sliding backwards.
-            slip[i] = (float) (overspeed / Math.max(.5, Math.max(0, speed) + overspeed));
-            locks &= ~(1 << i);
+    double frontAuthority() {
+        if (!valid) return 1;
+        double authority = 0;
+        for (int i = 0; i < 2; i++) {
+            if (grounded(i)) authority += locked(i) ? .1 : .5 - .3 * Math.max(0, slip[i]);
         }
+        return authority;
     }
 
     void finishMotion(boolean spin, double rate) {
@@ -83,8 +85,10 @@ public final class WheelFeedback {
             contacts |= 1 << i;
             // Per unit chassis mass. The rolling constraint absorbs the requested impulse
             // up to the contact limit. Residual torque changes rim speed at 20 Hz.
-            double drive = launch && driven(i) ? capacity * 2 : spin || brake > 0 ? 0 : Math.abs(forces.request(i));
+            double drive = launch && driven(i) ? capacity * 2 : brake > 0 ? 0 : Math.abs(forces.request(i));
             double braking = launch ? 0 : brake * (i < 2 ? .3 : .2);
+            // A spinning wheel saturates at its own patch limit. The differential
+            // can further restrict delivered force on its better-gripping mate.
             double free = excessSpeed[i] + (drive - braking) / (.015 * 20);
             double residual = Math.copySign(Math.max(0, Math.abs(free) - capacity / (.015 * 20)), free);
             boolean held = !launch && hand && i >= 2;
@@ -93,6 +97,7 @@ public final class WheelFeedback {
             if (travel > .1 && delta <= -travel) locks |= 1 << i;
             excessSpeed[i] = delta;
             double ratio = delta / Math.max(.5, Math.max(travel, travel + delta));
+            if (spin && delta > 0 && speed < 0) ratio = Math.min(1, delta / Math.max(.5, travel));
             if (!Double.isFinite(ratio)) ratio = 0.0;
             ratio = Math.clamp(ratio, -1.0, 1.0);
             if (ratio == 0.0) ratio = 0.0;
