@@ -179,7 +179,8 @@ final class DriftDynamics {
                     : beta - powerSlide * (beta - Math.clamp(beta, -.85, .85));
             double oldBeta = beta;
             beta += ((omega + (frontForce + rearForce) * .18) * blend - resistance * damping) * dt;
-            double bound = !allowSpin ? 1.12 : powerSlide > 0 ? Math.PI / 2 : Math.max(1.12, Math.abs(oldBeta));
+            double bound = !allowSpin ? 1.12 : powerSlide > 0 ? Math.PI / 2
+                    : Math.min(Math.PI, Math.max(1.12, Math.abs(oldBeta)));
             beta = Math.clamp(beta, -bound, bound);
             if (powerSlide > 0 && Math.abs(beta) >= SPIN_ANGLE && omega * beta > 0) spinning = true;
             double speedLoss = handbrake ? (drive > .05 ? .03 * rearSurface : .25 * rearSurface) : 0;

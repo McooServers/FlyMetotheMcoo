@@ -100,4 +100,49 @@ class ServerConfigTest {
         assertFalse(json.contains("broadcast_vehicle_destroyed"));
         assertTrue(json.contains("\n"));
     }
+
+    @Test
+    void legacyDiskFileWithoutDriftSpinDefaultsToTrue() throws IOException {
+        Path file = directory.resolve("legacy-server.json");
+        Files.writeString(file, "{\"broadcastVehicleDestroyed\": false}", StandardCharsets.UTF_8);
+
+        ServerConfig config = ServerConfig.loadFrom(file);
+
+        assertFalse(config.broadcastVehicleDestroyed(), "existing keys keep their value");
+        assertTrue(config.driftSpin(), "an old file without driftSpin keeps the true default");
+    }
+
+    @Test
+    void explicitFalseSurvivesDiskWriteAndReload() throws IOException {
+        Path file = directory.resolve("server.json");
+        Files.writeString(file, ServerConfig.fromJsonForTest("{\"driftSpin\":false}").toJsonForTest(),
+                StandardCharsets.UTF_8);
+
+        ServerConfig first = ServerConfig.loadFrom(file);
+        assertFalse(first.driftSpin());
+        assertTrue(first.toJsonForTest().contains("\"driftSpin\": false"));
+
+        Files.writeString(file, first.toJsonForTest(), StandardCharsets.UTF_8);
+        assertFalse(ServerConfig.loadFrom(file).driftSpin(), "the false value must survive a reload");
+    }
+
+    @Test
+    void nonBooleanDiskValuesDisableDriftSpin() throws IOException {
+        Path file = directory.resolve("server.json");
+        for (String raw : new String[]{"{\"driftSpin\":1}", "{\"driftSpin\":\"true\"}",
+                "{\"driftSpin\":null}", "{\"driftSpin\":{}}"}) {
+            Files.writeString(file, raw, StandardCharsets.UTF_8);
+            assertFalse(ServerConfig.loadFrom(file).driftSpin(), raw);
+        }
+    }
+
+    @Test
+    void updatingBroadcastFlagDoesNotChangeDriftSpin() {
+        ServerConfig config = ServerConfig.fromJsonForTest("{\"driftSpin\":false}");
+
+        config.setBroadcastVehicleDestroyed(true);
+
+        assertTrue(config.broadcastVehicleDestroyed());
+        assertFalse(config.driftSpin(), "an unrelated server setting must not reset the drift policy");
+    }
 }

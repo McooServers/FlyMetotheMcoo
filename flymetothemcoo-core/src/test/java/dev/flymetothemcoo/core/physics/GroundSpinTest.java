@@ -63,6 +63,13 @@ class GroundSpinTest {
                 true, false, false, 64, false, 0, GroundTerrainSample.flat(64), false, true, 0));
     }
 
+    private static void stepFourWheel(GroundPhysicsSolver solver, int tick, float throttle, float steer,
+                                      boolean foot, boolean hand) {
+        solver.step(new VehiclePhysicsInput(new VehicleInput(tick, throttle, steer, 0, foot, hand),
+                true, false, false, 64, false, 0,
+                GroundTerrainSample.fourWheel(0.6f, 64, 64, 64, 64, false), false, true, 0));
+    }
+
     private static GroundPhysicsSolver spin() {
         var car = new GroundPhysicsSolver(STREET, 0, 64, 0, 0);
         car.setDriftSpinEnabled(true);
@@ -115,5 +122,118 @@ class GroundSpinTest {
         step(car, 240, 0, 0, false, false);
         assertEquals(yaw, car.yaw(), .001);
         assertFalse(car.groundState().drifting());
+    }
+
+    @Test void driftSpinDisabledNeverSpins() {
+        var car = new GroundPhysicsSolver(withDrivetrain(STREET, DriveLayout.rwd()), 0, 64, 0, 0);
+        car.setDriftSpinEnabled(false);
+        for (int t = 0; t < 300; t++) {
+            // Full throttle, full lock and a handbrake pull reach the spin entry conditions, but
+            // the server policy must keep the inertial phase disabled for every single tick.
+            stepFourWheel(car, t, 1, t >= 60 ? -1 : 0, false, t >= 65);
+            assertFalse(car.driftSpinning(), "tick " + t);
+            assertFalse(car.wheelFeedback().spinning(), "tick " + t);
+            assertTrue(Double.isFinite(car.x()) && Double.isFinite(car.z()));
+            assertTrue(Float.isFinite(car.yaw()));
+        }
+    }
+
+    @Test void disablingSpinResetsActiveState() {
+        var car = spin();
+        assertTrue(car.driftSpinning());
+        car.setDriftSpinEnabled(false);
+        assertFalse(car.driftSpinning(), "disabling the policy must reset the spin immediately");
+        assertFalse(car.driftCarryoverActive(), "the carry-over window must reset with the spin");
+        double x = car.x();
+        double z = car.z();
+        for (int t = 240; t < 260; t++) {
+            step(car, t, 0, 0, false, false);
+            assertFalse(car.driftSpinning(), "tick " + t);
+            assertTrue(Double.isFinite(car.x()) && Double.isFinite(car.z()));
+            assertTrue(Float.isFinite(car.yaw()));
+            assertTrue(Math.hypot(car.x() - x, car.z() - z) < 3.0,
+                    "a policy reset must never teleport the car");
+        }
+    }
+
+    @Test void reversingSlowAndAirborneVehiclesNeverSpin() {
+        var reversing = new GroundPhysicsSolver(STREET, 0, 64, 0, 0);
+        reversing.setDriftSpinEnabled(true);
+        for (int t = 0; t < 60; t++) step(reversing, t, 1, 0, false, false);
+        for (int t = 60; t < 200; t++) step(reversing, t, -1, 0, false, false);
+        assertTrue(reversing.groundState().forwardSpeedMps() < 0, "the car must actually be reversing");
+        for (int t = 200; t < 280; t++) {
+            step(reversing, t, -1, -1, false, true);
+            assertFalse(reversing.driftSpinning(), "reverse tick " + t);
+        }
+
+        var slow = new GroundPhysicsSolver(STREET, 0, 64, 0, 0);
+        slow.setDriftSpinEnabled(true);
+        for (int t = 0; t < 80; t++) {
+            step(slow, t, 1, -1, false, true);
+            assertFalse(slow.driftSpinning(), "low-speed tick " + t);
+        }
+
+        var airborne = new GroundPhysicsSolver(STREET, 0, 64, 0, 0);
+        airborne.setDriftSpinEnabled(true);
+        for (int t = 0; t < 120; t++) step(airborne, t, 1, 0, false, false);
+        for (int t = 120; t < 180; t++) {
+            airborne.step(new VehiclePhysicsInput(new VehicleInput(t, 1, -1, 0, false, true),
+                    true, false, false, 63, false, 0, GroundTerrainSample.flat(63), false, true, 0));
+            if (airborne.onGround()) break;
+            assertFalse(airborne.driftSpinning(), "airborne tick " + t);
+        }
+    }
+
+    @Test void waterNeverSpins() {
+        var car = new GroundPhysicsSolver(STREET, 0, 64, 0, 0);
+        car.setDriftSpinEnabled(true);
+        for (int t = 0; t < 100; t++) step(car, t, 1, 0, false, false);
+        for (int t = 100; t < 160; t++) {
+            car.step(new VehiclePhysicsInput(new VehicleInput(t, 1, -1, 0, false, true),
+                    true, true, false, 64, false, 0, GroundTerrainSample.flat(64), false, true, 0));
+            assertFalse(car.driftSpinning(), "water tick " + t);
+        }
+    }
+
+    @Test void spinNeverBuildsLaunchCharge() {
+        var car = spin();
+        boolean sawSpin = false;
+        for (int t = 240; t < 260 && car.driftSpinning(); t++) {
+            // W + Space + Shift during the slide would request a launch on a normal car.
+            sawSpin = true;
+            step(car, t, 1, -1, true, true);
+            assertEquals(0f, car.groundState().launchCharge(), 1e-6, "tick " + t);
+        }
+        assertTrue(sawSpin, "the fixture must stay in the spin phase long enough to check");
+    }
+
+    @Test void wheelFeedbackTracksOnlyDeclaredDrivetrains() {
+        var drivetrain = new GroundPhysicsSolver(withDrivetrain(STREET, DriveLayout.awd(.5f, 0, 0)),
+                0, 64, 0, 0);
+        for (int t = 0; t < 80; t++) stepFourWheel(drivetrain, t, .8f, .2f, false, false);
+        assertTrue(drivetrain.wheelFeedback().valid());
+        assertTrue(drivetrain.wheelFeedback().grounded(0));
+        assertTrue(drivetrain.wheelFeedback().driven(0), "AWD drives the front axle");
+        assertTrue(drivetrain.wheelFeedback().driven(2), "AWD drives the rear axle");
+
+        var legacy = new GroundPhysicsSolver(STREET, 0, 64, 0, 0);
+        for (int t = 0; t < 80; t++) stepFourWheel(legacy, t, .8f, .2f, false, false);
+        assertFalse(legacy.wheelFeedback().valid(),
+                "a pack without ground.drivetrain must never publish wheel feedback");
+    }
+
+    private static GroundPhysicsConfig withDrivetrain(GroundPhysicsConfig d, DriveLayout layout) {
+        return new GroundPhysicsConfig(d.profile(), d.stepHeight(), d.maxForwardSpeed(),
+                d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
+                d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
+                d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
+                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.suspensionStiffness(),
+                d.suspensionDamping(), d.bodyPitchFactor(), d.bodyRollFactor(), d.massKg(),
+                d.rollingResistance(), d.dragCoefficient(), d.steeringDeadzone(), d.climbSpeed(),
+                d.wheelRadius(), d.wheelbase(), d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(),
+                d.wheelPositions(), d.bodyLength(), d.launchControlEnabled(),
+                d.launchChargeSeconds(), d.launchSpeedRatio(), d.tireType(), d.tuningBounds(),
+                layout);
     }
 }

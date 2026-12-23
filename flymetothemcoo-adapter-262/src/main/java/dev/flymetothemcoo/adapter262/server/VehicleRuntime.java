@@ -1,11 +1,11 @@
 package dev.flymetothemcoo.adapter262.server;
 
+import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
-import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
@@ -92,6 +92,8 @@ public final class VehicleRuntime {
     private int debugTicks;
     private int hornCooldownTicks;
     private boolean dirty;
+    /** One-shot guard: an optional wheel frame failure must not flood the log every HUD beat. */
+    private boolean wheelFeedbackFailureLogged;
 
     VehicleRuntime(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
         this.proxy = proxy;
@@ -726,8 +728,17 @@ public final class VehicleRuntime {
         ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
         if (pilot != null && solver instanceof GroundPhysicsSolver car && car.wheelFeedback().valid()
                 && ServerPlayNetworking.canSend(pilot, PilotWheelFeedback.TYPE)) {
-            ServerPlayNetworking.send(pilot, PilotWheelFeedback.snapshot(instance.instanceId(), proxy.getId(),
-                    proxy.level().getGameTime(), car.wheelFeedback()));
+            try {
+                ServerPlayNetworking.send(pilot, PilotWheelFeedback.snapshot(instance.instanceId(), proxy.getId(),
+                        proxy.level().getGameTime(), car.wheelFeedback()));
+            } catch (RuntimeException exception) {
+                // Optional channel only: a bad frame must never skip the ground telemetry/HUD below.
+                if (!wheelFeedbackFailureLogged) {
+                    wheelFeedbackFailureLogged = true;
+                    LOGGER.warn("event=wheel_feedback.failed instance={} entity={} error={}",
+                            instance.instanceId(), proxy.getId(), exception.toString());
+                }
+            }
         }
         var r = solver instanceof AirPhysicsSolver air ? air.rotorDrive() : null;
         boolean hasRotor = r != null;

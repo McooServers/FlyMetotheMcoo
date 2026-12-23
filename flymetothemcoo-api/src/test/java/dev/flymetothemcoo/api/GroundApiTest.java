@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.api;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -10,13 +11,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.flymetothemcoo.api.internal.ClientQueryBackend;
 import dev.flymetothemcoo.api.internal.GroundProviderEntry;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Pure-Java contract tests for the ground-vehicle API, including the 1.8/1.9 tuning types. */
+/** Pure-Java contract tests for the ground-vehicle API, including the 1.11 wheel feedback types. */
 class GroundApiTest {
     @BeforeEach
     @AfterEach
@@ -47,6 +49,60 @@ class GroundApiTest {
         assertThrows(IllegalArgumentException.class, () -> new GroundWheelTelemetry(3, 6, false, 0, wheels));
         assertThrows(IllegalArgumentException.class, () -> new WheelTelemetry(false, true, true, 0));
         assertThrows(IllegalArgumentException.class, () -> new WheelTelemetry(true, true, false, Float.NaN));
+    }
+
+    @Test
+    void wheelFeedbackDelegatesToBackendAndFailsClosed() {
+        var tyre = new WheelTelemetry(true, true, false, .5f);
+        var frame = new GroundWheelTelemetry(9, 12, false, 1.5f, List.of(tyre, tyre, tyre, tyre));
+        FlyMeApi.bindClientQueryBackend(new WheelBackend(frame, false));
+        assertSame(frame, FlyMeApi.getGroundWheelTelemetry(9, .5f).orElseThrow());
+        assertTrue(FlyMeApi.getGroundWheelTelemetry(10, .5f).isEmpty());
+        assertTrue(FlyMeApi.getGroundWheelTelemetry(9, Float.NaN).isEmpty());
+        assertTrue(FlyMeApi.getGroundWheelTelemetry(9, Float.POSITIVE_INFINITY).isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new WheelBackend(frame, true));
+        assertTrue(FlyMeApi.getGroundWheelTelemetry(9, .5f).isEmpty(),
+                "a backend failure must never escape the API boundary");
+    }
+
+    @Test
+    void groundWheelTelemetryRejectsMalformedFrames() {
+        var tyre = new WheelTelemetry(true, true, false, .5f);
+        var four = List.of(tyre, tyre, tyre, tyre);
+        assertDoesNotThrow(() -> new GroundWheelTelemetry(1, 0, false, 0, four));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundWheelTelemetry(1, -1, false, 0, four));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundWheelTelemetry(1, 0, false, Float.NaN, four));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundWheelTelemetry(1, 0, false, Float.POSITIVE_INFINITY, four));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundWheelTelemetry(1, 0, false, 0, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundWheelTelemetry(1, 0, false, 0, Arrays.asList(tyre, null, tyre, tyre)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundWheelTelemetry(1, 0, false, 0, List.of(tyre, tyre, tyre)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GroundWheelTelemetry(1, 0, false, 0, List.of(tyre, tyre, tyre, tyre, tyre)));
+    }
+
+    @Test
+    void wheelTelemetryEnforcesFiniteBoundedAndAirborneContract() {
+        assertDoesNotThrow(() -> new WheelTelemetry(true, false, false, 1));
+        assertDoesNotThrow(() -> new WheelTelemetry(true, false, false, -1));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WheelTelemetry(true, false, false, 1.0001f));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WheelTelemetry(true, false, false, -1.0001f));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WheelTelemetry(true, false, false, Float.NEGATIVE_INFINITY));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WheelTelemetry(false, true, false, .1f));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WheelTelemetry(false, true, true, 0));
+        assertDoesNotThrow(() -> new WheelTelemetry(false, true, false, 0),
+                "an airborne wheel may still report its drivetrain connection");
     }
 
     @Test
@@ -515,6 +571,35 @@ class GroundApiTest {
         @Override
         public Optional<GroundVehicleParams> groundParams(String instanceId) {
             throw new IllegalStateException("disconnected");
+        }
+    }
+
+    private record WheelBackend(GroundWheelTelemetry frame, boolean throwing)
+            implements ClientQueryBackend {
+        @Override
+        public Optional<VehicleAttitude> currentVehicleAttitude() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> currentVehicleFlightParams() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<GroundWheelTelemetry> groundWheelTelemetry(int entityId) {
+            if (throwing) throw new IllegalStateException("disconnected");
+            return entityId == frame.entityId() ? Optional.of(frame) : Optional.empty();
         }
     }
 }

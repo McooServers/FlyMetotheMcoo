@@ -23,6 +23,12 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
+    /**
+     * {@return the latest pilot-only four-wheel sample for the given proxy entity, if available}
+     *
+     * @param entityId proxy entity id that carries the vehicle
+     * @since 1.11
+     */
     default Optional<GroundWheelTelemetry> groundWheelTelemetry(int entityId) { return Optional.empty(); }
 
     /**

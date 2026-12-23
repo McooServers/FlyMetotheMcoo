@@ -1,12 +1,12 @@
 package dev.flymetothemcoo.adapter262.client.state;
 
+import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAppearancePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
-import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
@@ -259,12 +259,27 @@ public final class ClientProxyStateRegistry {
         return ClientProxyApiMapper.currentGroundStatus();
     }
 
+    /**
+     * Returns the latest pilot-only four-wheel sample for a proxy entity.
+     *
+     * <p>Must be called on the client thread. Only the local player who is the first passenger
+     * (driver) of that proxy may read the frame; a non-driver passenger never sees stale driving
+     * data. Samples older than 6 client ticks, a negative age after a tick reset, or a state whose
+     * regular telemetry is no longer live all return empty. The returned frame is immutable.</p>
+     *
+     * @param entityId proxy entity id that carries the vehicle
+     * @return the latest complete sample, or empty when not driving, stale or unknown
+     */
     public static Optional<GroundWheelTelemetry> groundWheelTelemetry(int entityId) {
         var player = Minecraft.getInstance().player;
         var state = STATES.get(entityId);
-        if (state == null || state.wheelFrame == null || clientTick - state.wheelTick > 6
-                || !state.hasLiveTelemetry() || player == null || player.getVehicle() == null
-                || player.getVehicle().getId() != entityId) return Optional.empty();
+        if (state == null || state.wheelFrame == null || player == null
+                || player.getVehicle() == null || player.getVehicle().getId() != entityId
+                || player.getVehicle().getFirstPassenger() != player) {
+            return Optional.empty();
+        }
+        int age = clientTick - state.wheelTick;
+        if (age < 0 || age > 6 || !state.hasLiveTelemetry()) return Optional.empty();
         return Optional.of(state.wheelFrame);
     }
 

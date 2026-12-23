@@ -567,6 +567,10 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             if (spinning) {
                 reversing = false;
                 braking = brake > 0 || handbrakePedal;
+                // A spin can never carry a launch charge: clearing it here closes every edge path
+                // that could otherwise fire a surprise launchRelease after the slide ends.
+                launching = false;
+                launchCharge = 0f;
                 drift.coastSpin(incomingForward, lateralSpeed, surfaceGripMultiplier * (handbrakePedal ? .5 : 1), brake);
                 yawRateDeg = drift.rate;
             } else {
@@ -1025,6 +1029,11 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     /** Test/telemetry hook: true while a released handbrake still drives the dynamic axle model. */
     boolean driftCarryoverActive() {
         return driftCarryover;
+    }
+
+    /** Test diagnostic hook: true while the inertial spin-out phase is active. */
+    boolean driftSpinning() {
+        return drift.spinning;
     }
 
     @Override

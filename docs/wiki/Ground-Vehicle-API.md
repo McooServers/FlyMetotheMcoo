@@ -1,8 +1,8 @@
-# 地面载具附属开发指南 · API 1.10
+# 地面载具附属开发指南 · API 1.11
 
-**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.10"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。API 1.8 的五轴调教与外部编辑器继续可用；1.9 只新增 21 轴高级调教，不改变旧构造器、旧 `submit(...)` 或网络协议 `v4`。API 1.10 新增外观查询/热切换、外观编辑器 Add-on、地面调教预设目录与自定义底盘灯渲染接管，全部保持旧构造器兼容。
+**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.11"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。API 1.8 的五轴调教与外部编辑器继续可用；1.9 只新增 21 轴高级调教，不改变旧构造器、旧 `submit(...)` 或网络协议 `v4`。API 1.10 新增外观查询/热切换、外观编辑器 Add-on、地面调教预设目录与自定义底盘灯渲染接管，全部保持旧构造器兼容。API 1.11 新增地面四轮反馈类型与只读查询，保持 1.0–1.10 全部签名与线协议不变。
 
-只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.74.145+26.2` 或更高版本。
+只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.75.145+26.2` 或更高版本。
 
 ## 接入
 
@@ -10,7 +10,7 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.74.145+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.75.145+26.2.jar')
 }
 ```
 
@@ -259,6 +259,22 @@ context.submit(preset.tuning(), preset.differentialOffset(),
 **外观编辑器 Add-on**：`FlyMeApi.registerAppearanceAddon(...)` 接受与 `GroundTuningAddon` 同构的 `AppearanceAddon`（`overridesNativeEditor` / `disabledReasonKey` / `openEditor`）。打开外观工坊时评估一次；`AppearanceContext` 携带 `currentAppearance()`、`presets()`、`packAuthoredPresets()` 与 `submit(appearance)`。所有回调以 `try-catch (Throwable)` 隔离，异常自动回退原生外观编辑器。`AppearanceContext.submit(...)` 会先按 `airborne()` 清洗外观再走服务端权威的 `v4/apply_appearance`。
 
 **服务端销毁事件**：`FlyMeApi.registerVehicleDestroyedListener(...)` 同样适用于地面载具。地面耐久跌破 1% 或进水损毁（`event.underwater() == true`）时触发一次，与聊天广播开关无关。
+
+## 地面四轮反馈与失控状态（API 1.11）
+
+仅当载具包声明 `ground.drivetrain` 且本地驾驶员请求动态驾驶（漂移）时，平台才向驾驶员发送固定四轮反馈。API 全部为只读：
+
+| 方法 / 类型 | 说明 |
+| --- | --- |
+| `FlyMeApi.getGroundWheelTelemetry(int entityId, float partialTick)` | 查询指定代理实体的最近完整四轮采样；仅本地驾驶员、`partialTick` 有限时有效，否则返回 `Optional.empty()` |
+| `GroundWheelTelemetry` | 不可变帧：`entityId()`、`physicsTick()`、`spinning()`、`yawRateDegPerSec()`、`wheels()`；`wheels()` 固定 FL、FR、RL、RR 四项 |
+| `WheelTelemetry` | 单轮：`grounded()`、`driven()`、`locked()`、`slipRatio()`；`slipRatio` 恒在 `[-1, 1]`，正为空转、负为制动 |
+
+**`physicsTick` 纪元**：该字段是服务端世界 `gameTime`，与 `GroundVehicleStatus.serverTick()` 使用的 server tick 计数不是同一纪元，只应在本通道内部做单调性与帧间隔比较，不能跨通道相减。
+
+**发送与过期**：服务端复用现有 HUD 节拍，最高 10 Hz，仅向支持 `pilot_wheel_feedback` 通道的当前 owner 驾驶员单播。客户端 6 tick 内未收到新帧、实例不符、本地玩家不是第一乘客（驾驶员）或常规遥测已过期时，查询返回空。`spinning` 直接读取服务端失控状态；`driven` 表示驱动布局的传动连接位，离地时仍可为 `true`，但离地时 `locked` 必为 `false` 且 `slipRatio` 必为 `0`。
+
+**失控状态**：地面动态漂移在速度超过 8 m/s、持续手刹或大油门且未反打时可能突破原有侧滑上限；侧滑达到 78° 且仍向外旋转时进入惯性滑行。失控期间油门不能再加速，脚刹可加快滑停。服主可通过 `server.json` 的 `driftSpin`（缺省 `true`，显式 `false` 或非布尔值禁用）关闭，支持 `/flymetothemcoo reload` 热重载；只影响动态漂移失控，不影响普通驾驶与单独轮式转向。
 
 ## 漂移驾驶与跟随镜头（API 1.5）
 

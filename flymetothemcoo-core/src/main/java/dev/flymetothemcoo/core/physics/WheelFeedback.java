@@ -18,17 +18,25 @@ public final class WheelFeedback {
     public boolean locked(int i) { return (locks & (1 << i)) != 0; }
     public float slip(int i) { return slip[i]; }
 
+    /** Clears every field unconditionally so an early return can never leak a stale frame. */
     void reset() {
-        if (!valid) return;
-        valid = spinning = false;
+        valid = false;
+        spinning = false;
+        yawRate = 0f;
         contacts = drives = locks = 0;
-        yawRate = 0;
         Arrays.fill(slip, 0);
         Arrays.fill(excessSpeed, 0);
     }
 
     void update(DriveForces forces, DriveLayout layout, double speed, double brake,
                 boolean hand, boolean launch, boolean spin, double rate) {
+        // Solver inputs are normally finite, but a single NaN/Infinity must never poison the
+        // observer or make the wire encoder throw; drop to the invalid state instead.
+        if (!Double.isFinite(speed) || !Double.isFinite(brake) || !Double.isFinite(rate)
+                || !Float.isFinite((float) rate)) {
+            reset();
+            return;
+        }
         valid = true;
         spinning = spin;
         yawRate = (float) rate;
@@ -37,7 +45,7 @@ public final class WheelFeedback {
         double travel = Math.abs(speed);
         for (int i = 0; i < 4; i++) {
             double capacity = forces.capacity(i);
-            if (capacity <= 0) {
+            if (capacity <= 0 || !Double.isFinite(capacity)) {
                 excessSpeed[i] = slip[i] = 0;
                 continue;
             }
@@ -50,9 +58,19 @@ public final class WheelFeedback {
             double residual = Math.copySign(Math.max(0, Math.abs(free) - capacity / (.015 * 20)), free);
             boolean held = !launch && hand && i >= 2;
             double delta = held ? -travel : Math.clamp(residual, -travel, 20);
+            boolean grounded = (contacts & (1 << i)) != 0;
             if (travel > .1 && delta <= -travel) locks |= 1 << i;
             excessSpeed[i] = delta;
-            slip[i] = (float) (delta / Math.max(.5, Math.max(travel, travel + delta)));
+            double ratio = delta / Math.max(.5, Math.max(travel, travel + delta));
+            if (!Double.isFinite(ratio)) ratio = 0.0;
+            ratio = Math.clamp(ratio, -1.0, 1.0);
+            if (ratio == 0.0) ratio = 0.0;
+            // A wheel without contact has neither a lock nor a measurable slip.
+            if (!grounded) {
+                locks &= ~(1 << i);
+                ratio = 0.0;
+            }
+            slip[i] = (float) ratio;
         }
     }
 }

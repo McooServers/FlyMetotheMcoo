@@ -129,18 +129,20 @@ config/flymetothemcoo/packs/<包名>_v<version>.zip
 
 ```json
 {
-  "broadcastVehicleDestroyed": true
+  "broadcastVehicleDestroyed": true,
+  "driftSpin": true
 }
 ```
 
 | 字段 | 类型 | 默认 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `broadcastVehicleDestroyed` | boolean | `true` | 玩家驾驶的载具耐久从 `> 1%` 跌至 `≤ 1%`（含高速撞毁与地面载具入水瞬间归零 `0%`）时，向全服在线玩家（含纯原版客户端）播报一次 `<玩家名> 的载具 [<载具名>] 被摧毁了`；维修回 `> 1%` 后重置，单次边沿触发不刷屏。`false` 完全关闭播报。 |
+| `driftSpin` | boolean | `true` | 仅控制地面动态漂移失控；缺省 `true`，显式 `false` 或非布尔字段禁用；支持 `/flymetothemcoo reload` 热重载；不影响普通驾驶与单独轮式转向。 |
 | `broadcast_vehicle_destroyed` | boolean | — | 兼容别名（旧拼写）；与驼峰键同时存在时**驼峰键优先**。 |
 
 - 修改该文件后执行 `/flymetothemcoo reload` 即可热重载，同时刷新载具包与 `server.json`，无需重启服务器。
 - JSON 损坏或字段类型非法时回退默认值并输出 `[server-config]` 警告，不中断服务器 tick。
-- 本文件只承载**服务端展示策略**；耐久、归属、燃料与经济仍以世界 `SavedData` 为唯一事实源，客户端不能通过任何 payload 修改该配置。
+- 本文件只承载**服务端展示与可选漂移策略**；耐久、归属、燃料与经济仍以世界 `SavedData` 为唯一事实源，客户端不能通过任何 payload 修改该配置。
 
 ---
 
@@ -1327,6 +1329,7 @@ reload 请求
 | C2S | `v4/wheel_steering` | `WheelSteeringPayload` | 事件驱动；设置变化时一次 | `enabled`（boolean） | 仅协商后的轮式载具；服务端持久化到实例转向模式 |
 | C2S | `v4/horn` | `HornPayload` | 事件驱动；服务端 8 tick（400 ms）冷却 | `seq` | 服务端校验 owner/驾驶位后播放原版山羊号角，附近未装客户端也可听见 |
 | S2C | `v4/proxy_ground_telemetry` | `ProxyGroundTelemetryPayload` | ≤ 10 Hz；仅 `VehicleType.GROUND` | `entityId`、wheelSpin/Steer、steeringWheel、forwardSpeed、driftAngle、bodyPitch/Roll、4 × suspension、`flags`（低 5 位 braking/reversing/handbraking/drifting/onGround；bit 5..12 为量化 `launchCharge`） | 每次发送前 `canSend`；只发已安装客户端的 tracking viewer 与 pilot；连续量由客户端平滑，`wheelSpin` 按角速度外推 |
+| S2C | `v4/pilot_wheel_feedback` | `PilotWheelFeedback` | ≤ 10 Hz（现有 HUD 节拍）；仅声明 `ground.drivetrain` 且驾驶员请求动态驾驶 | `instanceId`（UUID）、`entityId`（VarInt）、`physicsTick`（VarLong，服务端世界 `gameTime`）、`spinning`（boolean）、`yawRateDegPerSec`（float）、4 ×（flags 一字节：bit0 接地/bit1 驱动/bit2 抱死；`slipRatio` 有符号 short ÷ 32767） | API 1.11；发送前 `canSend`；仅当前 owner 驾驶员（`pilot`）；固定 FL/FR/RL/RR 顺序；解码端 clamp short 到 `[-1,1]` 并拒绝负 tick、非有限 yaw 与离地非零滑移/抱死 |
 | C2S | `v4/control_axes` | `ControlAxesPayload` | 与其他输入帧共享频率和序号，每 tick 至多一帧 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
 | C2S | `v4/control_rotor_axes` | `ControlRotorAxesPayload` | 三种输入帧共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload` 原布局后接 lateral (float) | §9.2；仅协商后用于 `HELICOPTER`，横移输入须有限且在 [-1,1] |
 | C2S | `v4/control_rotor_collective` | `CollectiveControl` | 与旋翼输入共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload`（首轴 `0..1` 绝对总距，yaw/pitch/roll `[-1,1]`） | API 1.7 可选；通道边界校验实例非空、全部轴有限且非越界，非法帧直接丢弃 |
@@ -1927,7 +1930,7 @@ public interface VehiclePhysicsSolverFactory {
 
 ## API 1.11 · 地面驾驶反馈
 
-仅声明驱动布局的车辆在驾驶员请求动态驾驶时提供。服务端按现有 HUD 节拍（最高 10 Hz）向支持 `pilot_wheel_feedback` 的驾驶员单播，原控制帧与车包格式不变。UUID、实体 VarInt、模拟 tick VarLong、失控布尔值、偏航角速度（度/秒 float），随后固定 FL/FR/RL/RR 各一字节标记（位 0 接地、1 驱动、2 抱死）和有符号 short 滑移率（除以 32767）。客户端超过 6 tick 无更新、实例不符或离开驾驶位时返回空。
+仅声明驱动布局的车辆在驾驶员请求动态驾驶时提供。服务端按现有 HUD 节拍（最高 10 Hz）向支持 `pilot_wheel_feedback` 的驾驶员单播，原控制帧与车包格式不变。UUID、实体 VarInt、模拟 tick VarLong（服务端世界 `gameTime`，与 `GroundVehicleStatus.serverTick()` 不同纪元，仅用于本通道的单调性与间隔比较）、失控布尔值、偏航角速度（度/秒 float），随后固定 FL/FR/RL/RR 各一字节标记（位 0 接地、1 驱动、2 抱死）和有符号 short 滑移率（除以 32767）。客户端超过 6 tick 无更新、实例不符或离开驾驶位时返回空。驱动布局中的 `4WD` 统一由 `AWD` 表示，`front_torque_ratio` 可取 `0.05–0.95` 以表达前后扭矩分配。
 
 `FlyMeApi.getGroundWheelTelemetry(entityId, partialTick)` 返回最近完整采样，不插值离散控制信号。滑移率为服务端根据逐轮驱动力、制动力和附着预算估算的轮缘速度相对地速差，沿行驶方向归一到 [-1,1]，正为空转、负为制动；离地归零。地面材料沿用求解器的前后轴平均抓地。估算只读，不参与车身积分。`spinning` 直接读取服务端失控状态，独立于附属预警。
 

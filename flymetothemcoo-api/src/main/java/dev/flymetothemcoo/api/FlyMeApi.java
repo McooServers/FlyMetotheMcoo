@@ -93,6 +93,12 @@ public final class FlyMeApi {
     /**
      * Query on the client thread while driving a vehicle with a declared drivetrain.
      *
+     * <p>Only the local driver of the proxy entity receives frames. {@code physicsTick} in the
+     * returned frame is the server world {@code gameTime}, a different epoch from
+     * {@link GroundVehicleStatus#serverTick()}, so it is only meant for this channel's own
+     * monotonicity and interval checks. Wheels are always in FL, FR, RL, RR order; the frame is
+     * the latest complete discrete sample and is never interpolated.</p>
+     *
      * @param entityId proxy entity of the local driver
      * @param partialTick finite render fraction; discrete feedback uses the last complete sample
      * @return empty if unsupported, stale, or not driving with dynamic grip

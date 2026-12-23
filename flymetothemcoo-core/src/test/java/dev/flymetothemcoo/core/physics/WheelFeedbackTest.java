@@ -45,4 +45,84 @@ class WheelFeedbackTest {
         assertFalse(frame.spinning());
         assertEquals(0, frame.slip(2));
     }
+
+    @Test void nonFiniteInputsResetEveryField() {
+        var layout = DriveLayout.rwd();
+        var road = new GroundTerrainSample(.6f, true, 64, 64, 64, 64, false, 1, 1);
+        forces.resolve(layout, config, road, 64, 8, 0, 20, 0, false, 0);
+        frame.update(forces, layout, 8, 0, true, false, true, 12);
+        assertTrue(frame.valid());
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY,
+                Double.NEGATIVE_INFINITY}) {
+            frame.update(forces, layout, bad, 0, true, false, true, 12);
+            assertReset("speed " + bad);
+            frame.update(forces, layout, 8, bad, true, false, true, 12);
+            assertReset("brake " + bad);
+            frame.update(forces, layout, 8, 0, true, false, true, bad);
+            assertReset("rate " + bad);
+        }
+        // A double rate that overflows the float cast is just as invalid.
+        frame.update(forces, layout, 8, 0, true, false, true, 1.0e300);
+        assertReset("overflowing rate");
+    }
+
+    @Test void zeroSpeedZeroCapacityAndExtremeInputsStayBounded() {
+        var layout = DriveLayout.awd(.5f, 0, 0);
+        var road = new GroundTerrainSample(.6f, true, 64, 64, 64, 64, false, 1, 1);
+        forces.resolve(layout, config, road, 64, 0, 0, 0, 0, false, 0);
+        frame.update(forces, layout, 0, 0, true, false, false, 0);
+        assertTrue(frame.valid());
+        assertTrue(Float.isFinite(frame.yawRate()));
+        for (int i = 0; i < 4; i++) {
+            assertEquals(0f, frame.slip(i), "zero-speed wheel " + i);
+            assertTrue(Float.isFinite(frame.slip(i)));
+        }
+
+        var lifted = new GroundTerrainSample(.6f, true, -1, 0, 0, 0, false, 1, 1);
+        forces.resolve(layout, config, lifted, 0, 8, 0, 20, 0, false, 0);
+        frame.update(forces, layout, 8, 0, true, false, true, 8);
+        assertTrue(frame.valid());
+        assertFalse(frame.grounded(0), "the lifted wheel must lose contact");
+        assertEquals(0f, frame.slip(0));
+        assertFalse(frame.locked(0));
+
+        forces.resolve(layout, config, road, 64, 1.0e9f, 0, 1.0e9f, Float.MAX_VALUE, false, 0);
+        frame.update(forces, layout, 1.0e9, Double.MAX_VALUE, true, false, false, 1.0e30);
+        assertTrue(frame.valid());
+        assertTrue(Float.isFinite(frame.yawRate()), "finite input must keep yaw finite");
+        for (int i = 0; i < 4; i++) {
+            assertTrue(Float.isFinite(frame.slip(i)), "slip " + i);
+            assertTrue(Math.abs(frame.slip(i)) <= 1f, "slip " + i + " = " + frame.slip(i));
+        }
+    }
+
+    @Test void capacityZeroAndRepeatedResetClearAllWheelBits() {
+        var layout = DriveLayout.fwd();
+        var noContact = new GroundTerrainSample(.6f, true, -1, -1, -1, -1, false, 1, 1);
+        forces.resolve(layout, config, noContact, 0, 8, 0, 20, 0, false, 0);
+        frame.update(forces, layout, 8, 0, true, false, true, 8);
+        assertTrue(frame.valid());
+        for (int i = 0; i < 4; i++) {
+            assertFalse(frame.grounded(i), "wheel " + i);
+            assertEquals(i < 2, frame.driven(i), "FWD connection survives wheel " + i);
+            assertFalse(frame.locked(i), "wheel " + i);
+            assertEquals(0f, frame.slip(i), "wheel " + i);
+        }
+        frame.reset();
+        assertReset("first reset");
+        frame.reset();
+        assertReset("second reset");
+    }
+
+    private void assertReset(String label) {
+        assertFalse(frame.valid(), label + " valid");
+        assertFalse(frame.spinning(), label + " spinning");
+        assertEquals(0f, frame.yawRate(), label + " yawRate");
+        for (int i = 0; i < 4; i++) {
+            assertFalse(frame.grounded(i), label + " grounded " + i);
+            assertFalse(frame.driven(i), label + " driven " + i);
+            assertFalse(frame.locked(i), label + " locked " + i);
+            assertEquals(0f, frame.slip(i), label + " slip " + i);
+        }
+    }
 }

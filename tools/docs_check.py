@@ -223,6 +223,7 @@ else:
 payload_sources = [
     "flymetothemcoo-adapter-262/src/main/java/dev/flymetothemcoo/adapter262/net/VehicleProtocol.java",
     "flymetothemcoo-adapter-262/src/main/java/dev/flymetothemcoo/adapter262/VehicleNetworking.java",
+    "flymetothemcoo-adapter-262/src/main/java/dev/flymetothemcoo/adapter262/PilotWheelFeedback.java",
 ]
 registered_channels = set()
 for source in payload_sources:

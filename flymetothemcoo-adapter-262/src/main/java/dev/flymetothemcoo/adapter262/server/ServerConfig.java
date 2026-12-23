@@ -87,7 +87,13 @@ public final class ServerConfig {
 
     /** Persists the current values with pretty printing so the file stays easy to edit. */
     public void save() {
-        write(configFile());
+        try {
+            write(configFile());
+        } catch (RuntimeException exception) {
+            // Never let an unavailable config directory (for example in a bare unit-test JVM)
+            // turn an in-memory setting change into a failed command.
+            LOGGER.warn("[server-config] could not resolve {}: {}", FILE_NAME, exception.toString());
+        }
     }
 
     private void write(Path file) {
