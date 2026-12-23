@@ -1,12 +1,17 @@
 package dev.flymetothemcoo.adapter262.server;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -185,5 +190,120 @@ class ServerConfigTest {
         Files.writeString(file, "{\"vehicleCollision\":true}", StandardCharsets.UTF_8);
         ServerConfig second = ServerConfig.loadFrom(file);
         assertTrue(second.vehicleCollision(), "a reload must re-read the new value");
+    }
+
+    @Test
+    void backfillsMissingCanonicalKeysWhileKeepingAnExplicitFalse() throws IOException {
+        Path file = directory.resolve("old-server.json");
+        Files.writeString(file, "{\"broadcastVehicleDestroyed\": false}", StandardCharsets.UTF_8);
+
+        ServerConfig config = ServerConfig.loadFrom(file);
+
+        assertFalse(config.broadcastVehicleDestroyed(), "the existing false must be preserved");
+        assertTrue(config.driftSpin(), "a missing driftSpin keeps the true default");
+        assertTrue(config.vehicleCollision(), "a missing vehicleCollision keeps the true default");
+        JsonObject rewritten = JsonParser.parseString(
+                Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        assertFalse(rewritten.get("broadcastVehicleDestroyed").getAsBoolean());
+        assertTrue(rewritten.get("driftSpin").getAsBoolean());
+        assertTrue(rewritten.get("vehicleCollision").getAsBoolean());
+    }
+
+    @Test
+    void backfillsLegacySpellingWithTheResolvedBooleanValue() throws IOException {
+        Path file = directory.resolve("legacy-alias-server.json");
+        Files.writeString(file, "{\"broadcast_vehicle_destroyed\": false}", StandardCharsets.UTF_8);
+
+        ServerConfig config = ServerConfig.loadFrom(file);
+
+        assertFalse(config.broadcastVehicleDestroyed());
+        JsonObject rewritten = JsonParser.parseString(
+                Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        assertFalse(rewritten.get("broadcastVehicleDestroyed").getAsBoolean(),
+                "the canonical key must mirror the legacy false");
+        assertTrue(rewritten.get("driftSpin").getAsBoolean());
+        assertTrue(rewritten.get("vehicleCollision").getAsBoolean());
+        assertTrue(rewritten.has("broadcast_vehicle_destroyed"),
+                "the legacy entry itself must be preserved");
+    }
+
+    @Test
+    void completeFileIsNeverRewritten() throws IOException {
+        Path file = directory.resolve("complete-server.json");
+        String original = "{\"broadcastVehicleDestroyed\": true, \"driftSpin\": \"bad\", \"vehicleCollision\": false}";
+        Files.writeString(file, original, StandardCharsets.UTF_8);
+        byte[] before = Files.readAllBytes(file);
+
+        ServerConfig config = ServerConfig.loadFrom(file);
+
+        assertTrue(config.broadcastVehicleDestroyed());
+        assertFalse(config.driftSpin(), "non-boolean values keep their existing meaning");
+        assertFalse(config.vehicleCollision());
+        assertArrayEquals(before, Files.readAllBytes(file),
+                "a file that already has every canonical key must not be rewritten");
+    }
+
+    @Test
+    void completeFileKeepsItsLastModifiedTime() throws IOException {
+        Path file = directory.resolve("mtime-server.json");
+        Files.writeString(file,
+                "{\"broadcastVehicleDestroyed\": true, \"driftSpin\": true, \"vehicleCollision\": true}",
+                StandardCharsets.UTF_8);
+        FileTime pinned = FileTime.fromMillis(1_700_000_000_000L);
+        Files.setLastModifiedTime(file, pinned);
+
+        ServerConfig.loadFrom(file);
+
+        assertEquals(pinned.toMillis(), Files.getLastModifiedTime(file).toMillis(),
+                "a complete file must not be rewritten (mtime untouched)");
+    }
+
+    @Test
+    void corruptFileIsNeverBackfilledOrOverwritten() throws IOException {
+        Path file = directory.resolve("corrupt-server.json");
+        String corrupt = "{not valid json";
+        Files.writeString(file, corrupt, StandardCharsets.UTF_8);
+
+        ServerConfig config = ServerConfig.loadFrom(file);
+
+        assertTrue(config.broadcastVehicleDestroyed());
+        assertTrue(config.driftSpin());
+        assertTrue(config.vehicleCollision());
+        assertArrayEquals(corrupt.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(file),
+                "a corrupt file must stay untouched for manual repair");
+    }
+
+    @Test
+    void nonObjectJsonFileIsNeverBackfilledOrOverwritten() throws IOException {
+        Path file = directory.resolve("array-server.json");
+        String array = "[1, 2, 3]";
+        Files.writeString(file, array, StandardCharsets.UTF_8);
+
+        ServerConfig config = ServerConfig.loadFrom(file);
+
+        assertTrue(config.broadcastVehicleDestroyed());
+        assertTrue(config.driftSpin());
+        assertTrue(config.vehicleCollision());
+        assertArrayEquals(array.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(file),
+                "a non-object JSON document must stay untouched");
+    }
+
+    @Test
+    void backfillPreservesUnknownCustomFields() throws IOException {
+        Path file = directory.resolve("custom-server.json");
+        Files.writeString(file,
+                "{\"driftSpin\": false, \"myCustomFlag\": \"keep-me\", \"nested\": {\"x\": 1}}",
+                StandardCharsets.UTF_8);
+
+        ServerConfig config = ServerConfig.loadFrom(file);
+
+        assertFalse(config.driftSpin());
+        JsonObject rewritten = JsonParser.parseString(
+                Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("keep-me", rewritten.get("myCustomFlag").getAsString());
+        assertEquals(1, rewritten.getAsJsonObject("nested").get("x").getAsInt());
+        assertFalse(rewritten.get("driftSpin").getAsBoolean());
+        assertTrue(rewritten.get("broadcastVehicleDestroyed").getAsBoolean());
+        assertTrue(rewritten.get("vehicleCollision").getAsBoolean());
     }
 }

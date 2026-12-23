@@ -143,6 +143,7 @@ config/flymetothemcoo/packs/<包名>_v<version>.zip
 | `broadcast_vehicle_destroyed` | boolean | — | 兼容别名（旧拼写）；与驼峰键同时存在时**驼峰键优先**。 |
 
 - 修改该文件后执行 `/flymetothemcoo reload` 即可热重载，同时刷新载具包与 `server.json`，无需重启服务器。
+- 升级后旧版合法 `server.json` 缺少新增字段时，加载/热重载会先完整读取并保留既有设置（含兼容旧键解析出的值），再自动补写缺失字段；已包含全部规范键的文件不会被重写，损坏文件仍不覆写。
 - JSON 损坏或字段类型非法时回退默认值并输出 `[server-config]` 警告，不中断服务器 tick。
 - 本文件只承载**服务端展示、可选漂移策略与载具碰撞开关**；耐久、归属、燃料与经济仍以世界 `SavedData` 为唯一事实源，客户端不能通过任何 payload 修改该配置。
 

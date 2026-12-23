@@ -73,13 +73,17 @@ public final class ServerConfig {
     /**
      * Reads one file into a fresh instance. Missing files are created with defaults; corrupt
      * files are left untouched and fall back to defaults so a typo never crashes the server.
+     * A readable file that predates any canonical key is backfilled in place so upgrades do not
+     * silently hide the new switches while keeping every existing (including custom) entry.
      */
     static ServerConfig loadFrom(Path file) {
         ServerConfig settings = new ServerConfig();
         if (Files.isRegularFile(file)) {
             try {
                 String raw = Files.readString(file, StandardCharsets.UTF_8);
-                settings.read(JsonParser.parseString(raw).getAsJsonObject());
+                JsonObject json = JsonParser.parseString(raw).getAsJsonObject();
+                settings.read(json);
+                settings.backfillMissingKeys(file, json);
             } catch (RuntimeException | IOException exception) {
                 LOGGER.warn("[server-config] ignoring corrupt {} (using defaults): {}",
                         file, exception.toString());
@@ -89,6 +93,37 @@ public final class ServerConfig {
             LOGGER.info("[server-config] created default {}", file);
         }
         return settings;
+    }
+
+    /**
+     * Adds only the canonical keys an older file is missing. Existing entries are kept verbatim
+     * (custom keys, explicit {@code false} and even non-boolean values), so the file is rewritten
+     * only when something really was absent. A missing canonical broadcast key mirrors the value
+     * already resolved from the legacy spelling instead of the raw default.
+     */
+    private void backfillMissingKeys(Path file, JsonObject json) {
+        boolean missing = false;
+        if (!json.has(KEY_BROADCAST_VEHICLE_DESTROYED)) {
+            json.addProperty(KEY_BROADCAST_VEHICLE_DESTROYED, broadcastVehicleDestroyed);
+            missing = true;
+        }
+        if (!json.has(KEY_DRIFT_SPIN)) {
+            json.addProperty(KEY_DRIFT_SPIN, driftSpin);
+            missing = true;
+        }
+        if (!json.has(KEY_VEHICLE_COLLISION)) {
+            json.addProperty(KEY_VEHICLE_COLLISION, vehicleCollision);
+            missing = true;
+        }
+        if (!missing) {
+            return;
+        }
+        try {
+            Files.writeString(file, GSON.toJson(json), StandardCharsets.UTF_8);
+            LOGGER.info("[server-config] backfilled missing keys in {}", file);
+        } catch (RuntimeException | IOException exception) {
+            LOGGER.warn("[server-config] could not backfill {}: {}", file, exception.toString());
+        }
     }
 
     /** Persists the current values with pretty printing so the file stays easy to edit. */
