@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonParser;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -118,7 +121,7 @@ class VehicleUnderglowRendererTest {
         VehicleUnderglowRenderer.Footprint footprint =
                 new VehicleUnderglowRenderer.Footprint(-0.9f, 0.9f, -1.7f, 1.7f, 0f);
         VehicleUnderglowRenderer.SideStripLayout strips =
-                VehicleUnderglowRenderer.computeSideStrips(footprint, 0f, 0f);
+                VehicleUnderglowRenderer.computeSideStrips(footprint);
         assertEquals(-1.233f, strips.leftMinX(), EPS);
         assertEquals(-0.45f, strips.leftMaxX(), EPS);
         assertEquals(0.45f, strips.rightMinX(), EPS);
@@ -134,7 +137,7 @@ class VehicleUnderglowRendererTest {
         VehicleUnderglowRenderer.Footprint footprint =
                 new VehicleUnderglowRenderer.Footprint(-1f, 1f, -2.25f, 2.25f, 0f);
         VehicleUnderglowRenderer.SideStripLayout strips =
-                VehicleUnderglowRenderer.computeSideStrips(footprint, 0f, 0f);
+                VehicleUnderglowRenderer.computeSideStrips(footprint);
         assertEquals(-1.37f, strips.leftMinX(), EPS);
         assertEquals(-0.5f, strips.leftMaxX(), EPS);
         assertEquals(0.5f, strips.rightMinX(), EPS);
@@ -151,7 +154,7 @@ class VehicleUnderglowRendererTest {
         VehicleUnderglowRenderer.Footprint footprint =
                 new VehicleUnderglowRenderer.Footprint(-1f, 1f, -2.4f, 2.4f, -0.037f);
         VehicleUnderglowRenderer.SideStripLayout strips =
-                VehicleUnderglowRenderer.computeSideStrips(footprint, 0f, 0f);
+                VehicleUnderglowRenderer.computeSideStrips(footprint);
         assertTrue(strips.y() >= 0.0625f,
                 "strip must sit above one full Minecraft pixel, was " + strips.y());
         assertEquals(0.072f, strips.y(), EPS, "low-slung chassis clamps to the base clearance");
@@ -163,7 +166,7 @@ class VehicleUnderglowRendererTest {
         VehicleUnderglowRenderer.Footprint footprint =
                 new VehicleUnderglowRenderer.Footprint(-1.2f, 1.2f, -2.2f, 2.2f, 0.35f);
         VehicleUnderglowRenderer.SideStripLayout strips =
-                VehicleUnderglowRenderer.computeSideStrips(footprint, 0f, 0f);
+                VehicleUnderglowRenderer.computeSideStrips(footprint);
         assertEquals(0.14f, strips.y(), EPS, "tall models are capped at the flat clearance");
         assertStripsValid(footprint, strips);
     }
@@ -173,34 +176,23 @@ class VehicleUnderglowRendererTest {
         VehicleUnderglowRenderer.Footprint footprint =
                 new VehicleUnderglowRenderer.Footprint(-2.2f, 2.2f, -6f, 6f, 0.12f);
         VehicleUnderglowRenderer.SideStripLayout strips =
-                VehicleUnderglowRenderer.computeSideStrips(footprint, 0f, 0f);
+                VehicleUnderglowRenderer.computeSideStrips(footprint);
         assertEquals(0.14f, strips.y(), EPS);
         assertStripsValid(footprint, strips);
     }
 
     @Test
-    void brakeDiveAndBodyRollRaiseTheStripButStayBounded() {
-        VehicleUnderglowRenderer.Footprint footprint =
-                new VehicleUnderglowRenderer.Footprint(-1f, 1f, -2.25f, 2.25f, 0f);
-        VehicleUnderglowRenderer.SideStripLayout flat =
-                VehicleUnderglowRenderer.computeSideStrips(footprint, 0f, 0f);
-        VehicleUnderglowRenderer.SideStripLayout tilted =
-                VehicleUnderglowRenderer.computeSideStrips(footprint, 4f, 3f);
-        assertEquals(0.172f, tilted.y(), 1.0e-4f);
-        assertTrue(tilted.y() > flat.y(), "tilt must lift the glow away from the ground");
-        assertTrue(tilted.y() <= 0.22f, "tilt lift must stay bounded");
-        assertStripsValid(footprint, tilted);
-    }
-
-    @Test
-    void nonFiniteTiltAnglesDegradeToTheFlatLayout() {
-        VehicleUnderglowRenderer.Footprint footprint =
-                new VehicleUnderglowRenderer.Footprint(-1f, 1f, -2.25f, 2.25f, 0f);
-        VehicleUnderglowRenderer.SideStripLayout strips =
-                VehicleUnderglowRenderer.computeSideStrips(footprint, Float.NaN,
-                        Float.POSITIVE_INFINITY);
-        assertEquals(0.072f, strips.y(), EPS);
-        assertStripsValid(footprint, strips);
+    void proxyModelRendererSubmitsUnderglowBeforePitchAndRoll() throws IOException {
+        Path renderer = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/render/ProxyModelRenderer.java");
+        String src = Files.readString(renderer);
+        int yawIdx = src.indexOf("Axis.YP.rotationDegrees(-state.yaw)");
+        int underglowIdx = src.indexOf("VehicleUnderglowRenderer.submit(");
+        int pitchIdx = src.indexOf("Axis.XP.rotationDegrees(state.pitch)");
+        int rollIdx = src.indexOf("Axis.ZP.rotationDegrees(state.roll)");
+        assertTrue(yawIdx > 0 && underglowIdx > yawIdx,
+                "underglow must follow heading yaw");
+        assertTrue(pitchIdx > underglowIdx && rollIdx > underglowIdx,
+                "underglow must be submitted before body pitch/roll so it stays parallel to the ground");
     }
 
     private static void assertStripsValid(VehicleUnderglowRenderer.Footprint footprint,

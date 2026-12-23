@@ -26,10 +26,10 @@ import net.minecraft.world.phys.Vec3;
  * <p>The effect resolves the real model footprint and lays one feathered glow strip under each
  * rocker panel, spanning between the wheel arches. The procedural strip texture is transparent at
  * both transverse edges and at both longitudinal tips, so the light reads as a soft underbody
- * wash rather than four radial orbs or a floating parking-space outline. The strip height is
- * adaptive: it starts at a strictly-above-one-pixel clearance and adds a bounded lift while the
- * body pitches/rolls under braking, acceleration or cornering so a low-slung race car can never
- * sink its glow into the ground block.</p>
+ * wash rather than four radial orbs or a floating parking-space outline. {@link ProxyModelRenderer}
+ * invokes {@link #submit} after heading yaw but <em>before</em> body pitch and roll, so the glow
+ * stays strictly parallel to the ground plane while clearing at least one Minecraft pixel above
+ * the road surface.</p>
  *
  * <p>AIR vehicles never render a chassis glow at all; their ambient-light capability is rejected
  * server-side.</p>
@@ -43,10 +43,6 @@ public final class VehicleUnderglowRenderer {
     static final float MIN_GROUND_CLEARANCE = 0.072f;
     /** Flat-ground clearance cap for tall off-roaders so their glow never floats visibly. */
     private static final float MAX_FLAT_CLEARANCE = 0.14f;
-    /** Bounded suspension-tilt compensation for braking squat / body roll. */
-    private static final float MAX_TILT_LIFT = 0.10f;
-    /** Absolute strip-height ceiling, including the tilt lift. */
-    private static final float MAX_STRIP_HEIGHT = 0.22f;
     private static final float STRIP_LENGTH_FACTOR = 0.76f;
     private static final float STRIP_EDGE_FACTOR = 0.92f;
     private static final float DEFAULT_LOD_DISTANCE = 96.0f;
@@ -139,11 +135,9 @@ public final class VehicleUnderglowRenderer {
         if (totalAlpha <= 0.01f) {
             return;
         }
-        float pitchDeg = bodyTiltDegrees(proxyState, state.partialTick, true, state.pitch);
-        float rollDeg = bodyTiltDegrees(proxyState, state.partialTick, false, state.roll);
         Footprint footprint = resolveFootprint(model, proxyState.modelRender,
                 state.modelScale, proxyState.config.hitboxWidth(), false);
-        SideStripLayout strips = computeSideStrips(footprint, pitchDeg, rollDeg);
+        SideStripLayout strips = computeSideStrips(footprint);
         float scale = Math.clamp(totalAlpha * 0.82f, 0f, 1f);
         ensureStripTexture(client);
         collector.submitCustomGeometry(stack,
@@ -154,24 +148,6 @@ public final class VehicleUnderglowRenderer {
                     strip(vertices, pose, strips.rightMinX(), strips.rightMaxX(),
                             strips.minZ(), strips.maxZ(), strips.y(), rgb, scale);
                 });
-    }
-
-    /**
-     * Prefers the smoothed dynamic body attitude (suspension squat / body roll only) so a car
-     * parked on a slope does not lift its ground glow by the terrain angle itself. Falls back to
-     * the full render attitude when ground telemetry is unavailable.
-     */
-    private static float bodyTiltDegrees(ClientProxyState proxyState, float partialTick,
-                                         boolean pitchAxis, float fallbackDegrees) {
-        if (proxyState.hasGroundTelemetry && proxyState.groundTelemetry.isInitialized()) {
-            float dynamic = pitchAxis
-                    ? proxyState.groundTelemetry.bodyPitchDynDeg(partialTick)
-                    : proxyState.groundTelemetry.bodyRollDynDeg(partialTick);
-            if (Float.isFinite(dynamic)) {
-                return dynamic;
-            }
-        }
-        return Float.isFinite(fallbackDegrees) ? fallbackDegrees : 0f;
     }
 
     private static boolean isFirstPersonHiddenSelf(Minecraft client, ProxyRenderState<?> state,
@@ -247,12 +223,12 @@ public final class VehicleUnderglowRenderer {
      * inward under the skirt and outward onto the road. The strips span 76% of the footprint
      * length, ending well inside the bumpers, so they never form a parking-space rectangle.</p>
      *
-     * <p>Height: the flat-ground base clears one full Minecraft pixel ({@link
-     * #MIN_GROUND_CLEARANCE} = 0.072 > 1/16) plus the model's authored {@code minY}; tall models
-     * are capped at 0.14 so the glow stays under the chassis. A bounded tilt lift (max 0.10)
-     * compensates brake dive / acceleration squat / body roll, with an absolute 0.22 ceiling.</p>
+     * <p>Height: clears one full Minecraft pixel ({@link #MIN_GROUND_CLEARANCE} = 0.072 > 1/16)
+     * plus the model's authored {@code minY}, capped at 0.14 so tall off-roaders stay grounded.
+     * Because the caller submits this pass before body pitch/roll, the strips remain strictly
+     * horizontal and never dip into the road during braking or cornering.</p>
      */
-    static SideStripLayout computeSideStrips(Footprint footprint, float pitchDeg, float rollDeg) {
+    static SideStripLayout computeSideStrips(Footprint footprint) {
         float centerX = (footprint.minX() + footprint.maxX()) * 0.5f;
         float centerZ = (footprint.minZ() + footprint.maxZ()) * 0.5f;
         float halfW = footprint.width() * 0.5f;
@@ -261,15 +237,8 @@ public final class VehicleUnderglowRenderer {
         float inward = Math.clamp(halfW * 0.42f, 0.25f, 0.70f);
         float outward = Math.clamp(halfW * 0.45f, 0.32f, 0.62f);
         float stripHalfLen = halfL * STRIP_LENGTH_FACTOR;
-        float baseY = Math.clamp(footprint.minY() + MIN_GROUND_CLEARANCE,
+        float y = Math.clamp(footprint.minY() + MIN_GROUND_CLEARANCE,
                 MIN_GROUND_CLEARANCE, MAX_FLAT_CLEARANCE);
-        float sinPitch = Math.abs((float) Math.sin(Math.toRadians(
-                Float.isFinite(pitchDeg) ? pitchDeg : 0f)));
-        float sinRoll = Math.abs((float) Math.sin(Math.toRadians(
-                Float.isFinite(rollDeg) ? rollDeg : 0f)));
-        float tiltDrop = stripHalfLen * sinPitch + (edgeX + outward) * sinRoll;
-        float y = Math.clamp(baseY + Math.min(MAX_TILT_LIFT, tiltDrop),
-                MIN_GROUND_CLEARANCE, MAX_STRIP_HEIGHT);
         return new SideStripLayout(
                 centerX - edgeX - outward, centerX - edgeX + inward,
                 centerX + edgeX - inward, centerX + edgeX + outward,

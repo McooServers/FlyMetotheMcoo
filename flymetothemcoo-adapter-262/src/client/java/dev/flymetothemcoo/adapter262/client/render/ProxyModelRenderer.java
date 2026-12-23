@@ -268,12 +268,14 @@ public final class ProxyModelRenderer<T extends Entity>
                 matrixStack.translate(0.0, visualHeave, 0.0);
             }
             matrixStack.mulPose(Axis.YP.rotationDegrees(-state.yaw));
-            matrixStack.mulPose(Axis.XP.rotationDegrees(state.pitch));
-            matrixStack.mulPose(Axis.ZP.rotationDegrees(state.roll));
+            // Submit ground underglow before body pitch/roll so the light wash stays strictly
+            // parallel to the horizontal ground plane instead of tilting with chassis squat/roll.
             if (state.proxyState != null) {
                 VehicleUnderglowRenderer.submit(state.proxyState, state, matrixStack, collector,
                         cameraState.pos, model);
             }
+            matrixStack.mulPose(Axis.XP.rotationDegrees(state.pitch));
+            matrixStack.mulPose(Axis.ZP.rotationDegrees(state.roll));
             float scale = Float.isFinite(state.modelScale) && state.modelScale > 0f
                     ? state.modelScale : 1.0f;
             ProxyModelRenderPayload modelRender = state.proxyState == null
