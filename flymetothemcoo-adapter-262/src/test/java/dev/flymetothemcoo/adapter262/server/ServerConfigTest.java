@@ -12,6 +12,15 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Disk-isolated tests for {@code config/flymetothemcoo/server.json} loading and defaults. */
 class ServerConfigTest {
+    @Test
+    void driftSpinRequiresExplicitBooleanOptIn() {
+        assertFalse(ServerConfig.fromJsonForTest("{}").driftSpin());
+        assertFalse(ServerConfig.fromJsonForTest("{\"driftSpin\":\"true\"}").driftSpin());
+        var config = ServerConfig.fromJsonForTest("{\"driftSpin\":true}");
+        assertTrue(ServerConfig.fromJsonForTest(config.toJsonForTest()).driftSpin());
+        assertTrue(config.broadcastVehicleDestroyed());
+    }
+
     @TempDir
     Path directory;
 

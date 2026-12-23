@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Server-owner configuration persisted to {@code config/flymetothemcoo/server.json}.
  *
- * <p>Only server-side presentation policy lives here; vehicle economy, ownership and durability
+ * <p>Server presentation and optional drift policy live here; vehicle economy, ownership and durability
  * remain authoritative in the world store and are never controlled by this class. The file is
  * created with defaults on first boot, tolerates the legacy {@code broadcast_vehicle_destroyed}
  * spelling, and is reloaded together with the vehicle packs by
@@ -29,11 +29,15 @@ public final class ServerConfig {
 
     public static final String FILE_NAME = "server.json";
     static final String KEY_BROADCAST_VEHICLE_DESTROYED = "broadcastVehicleDestroyed";
+    private static final String KEY_DRIFT_SPIN = "driftSpin";
     static final String LEGACY_KEY_BROADCAST_VEHICLE_DESTROYED = "broadcast_vehicle_destroyed";
 
     private static volatile ServerConfig instance;
 
     private boolean broadcastVehicleDestroyed = true;
+    private boolean driftSpin;
+
+    public boolean driftSpin() { return driftSpin; }
 
     private ServerConfig() {
     }
@@ -49,8 +53,8 @@ public final class ServerConfig {
     public static ServerConfig reload() {
         ServerConfig loaded = loadFrom(configFile());
         instance = loaded;
-        LOGGER.info("[server-config] reloaded {} (broadcastVehicleDestroyed={})",
-                configFile(), loaded.broadcastVehicleDestroyed);
+        LOGGER.info("[server-config] reloaded {} (broadcastVehicleDestroyed={}, driftSpin={})",
+                configFile(), loaded.broadcastVehicleDestroyed, loaded.driftSpin);
         return loaded;
     }
 
@@ -117,10 +121,14 @@ public final class ServerConfig {
     private JsonObject toJson() {
         JsonObject json = new JsonObject();
         json.addProperty(KEY_BROADCAST_VEHICLE_DESTROYED, broadcastVehicleDestroyed);
+        json.addProperty(KEY_DRIFT_SPIN, driftSpin);
         return json;
     }
 
     private void read(JsonObject json) {
+        var spin = json.get(KEY_DRIFT_SPIN);
+        driftSpin = spin != null && spin.isJsonPrimitive() && spin.getAsJsonPrimitive().isBoolean()
+                && spin.getAsBoolean();
         if (json.has(KEY_BROADCAST_VEHICLE_DESTROYED)) {
             broadcastVehicleDestroyed = optBoolean(json, KEY_BROADCAST_VEHICLE_DESTROYED, true);
         } else if (json.has(LEGACY_KEY_BROADCAST_VEHICLE_DESTROYED)) {
