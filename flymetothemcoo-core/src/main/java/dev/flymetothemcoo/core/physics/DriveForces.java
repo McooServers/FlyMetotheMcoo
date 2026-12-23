@@ -67,19 +67,21 @@ public final class DriveForces {
                         float feetY, float speed, float yawRateRadians, float demand, float brake,
                         boolean handbrake, float downforceFront, float downforceRear,
                          float preload) {
-        resolve(setup, config, terrain, feetY, speed, yawRateRadians, demand, brake, handbrake,
-                downforceFront, downforceRear, preload, false);
+        resolve(setup, config, terrain, feetY, speed, finiteOrZero(speed) * finiteOrZero(yawRateRadians),
+                demand, brake, handbrake, downforceFront, downforceRear, preload, false);
     }
 
     void resolve(DriveLayout setup, GroundPhysicsConfig config, GroundTerrainSample terrain,
-                 float feetY, float speed, float yawRateRadians, float demand, float brake,
+                 float feetY, float speed, float lateralAccel, float demand, float brake,
                  boolean handbrake, float downforceFront, float downforceRear, float preload, boolean spinning) {
         if (setup == null || config == null || terrain == null) {
             throw new IllegalArgumentException("GROUND_INVALID: drivetrain inputs must not be null");
         }
         float safeFeetY = finiteOrZero(feetY);
         float safeSpeed = finiteOrZero(speed);
-        float safeYawRate = finiteOrZero(yawRateRadians);
+        // During a spin the body can turn while travelling almost straight.
+        // Use the previous patch acceleration instead of speed times yaw rate.
+        float lateralAcceleration = finiteOrZero(lateralAccel);
         float safeDemand = finiteOrZero(demand);
         float safeBrake = Math.max(0f, finiteOrZero(brake));
         float safeDownforceFront = Math.max(0f, finiteOrZero(downforceFront));
@@ -94,7 +96,7 @@ public final class DriveForces {
                 - 0.18 * (safeDemand - Math.signum(safeSpeed) * safeBrake) / GRAVITY
                 + 0.10 * (safeDownforceFront - safeDownforceRear) * speedFactor, 0.3, 0.7);
         double loadOutside = clamp(
-                0.5 + 0.25 * safeSpeed * safeYawRate / GRAVITY, 0.08, 0.92);
+                0.5 + 0.25 * lateralAcceleration / GRAVITY, 0.08, 0.92);
         double mu = (spinning ? config.driftGrip() : config.grip() * 1.18)
                 + (safeDownforceFront + safeDownforceRear) * speedFactor;
 

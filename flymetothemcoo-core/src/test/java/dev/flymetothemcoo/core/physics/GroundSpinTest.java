@@ -222,6 +222,35 @@ class GroundSpinTest {
 
     private static final DriveLayout[] LAYOUTS = {DriveLayout.fwd(), DriveLayout.rwd(), DriveLayout.awd(.45f,0,0)};
 
+    @Test void fullLockCarriesYawAcrossBroadsideAndIntoBackwardsTravel() {
+        for (int sign : new int[]{-1, 1}) {
+            var car = new GroundPhysicsSolver(withDrivetrain(STREET, DriveLayout.rwd()), 0, 64, 0, 0);
+            car.setDriftSpinEnabled(true);
+            int entry = -1;
+            boolean backwards = false, nearHalfTurn = false;
+            double previous = 0;
+            for (int t = 0; t < 260; t++) {
+                stepFourWheel(car, t, 1, t >= 120 ? -sign : 0, false, t >= 125 && !backwards);
+                double rate = sign * car.wheelFeedback().yawRate();
+                if (car.driftSpinning()) {
+                    if (entry < 0) entry = t;
+                    double u = car.groundState().forwardSpeedMps(), speed = car.speedBlocksPerTick() * 20;
+                    backwards |= u < -1;
+                    // Bound by mu*g times the furthest contact radius, divided by Izz/m.
+                    assertTrue(Math.abs(rate - previous) < 14, "angular impulse at " + t);
+                    if (t - entry <= 8) assertTrue(rate > 0, "premature reversal");
+                    if (speed > 8 && u / speed < Math.cos(Math.toRadians(170))) {
+                        nearHalfTurn = true;
+                        assertTrue(car.wheelFeedback().slip(2) > .2 || car.wheelFeedback().slip(3) > .2);
+                        break;
+                    }
+                }
+                previous = rate;
+            }
+            assertTrue(nearHalfTurn, "did not rotate through the slide");
+        }
+    }
+
     @Test void uninterruptedPowerCrossesZeroAndMovesAlongTheNewHeading() {
         for (var layout : LAYOUTS) {
             var car = poweredSpin(layout);
@@ -231,6 +260,7 @@ class GroundSpinTest {
             double distance = 0;
             for (int t=0; t<180; t++) {
                 double x = car.x(), z = car.z();
+                var before = car.state();
                 stepFourWheel(car, 240+t, 1, 0, false, false);
                 var state = car.groundState();
                 float v = state.forwardSpeedMps();
@@ -241,13 +271,19 @@ class GroundSpinTest {
                 if (crossing >= 0) {
                     double yaw = Math.toRadians(car.yaw());
                     distance += (car.z()-z)*Math.cos(yaw) - (car.x()-x)*Math.sin(yaw);
-                    assertTrue(v >= -.01 && v-previous < 1, "no backwards snap or launch");
+                    assertTrue(v >= -.01, "no backwards snap");
                     for (int i=0; i<4; i++) {
                         boolean driven = i<2 ? layout.frontTorqueRatio()>0 : layout.frontTorqueRatio()<1;
                         assertEquals(driven,car.wheelFeedback().driven(i));
                         if (!driven) assertEquals(0,car.wheelFeedback().slip(i),.001);
                     }
                 }
+                // A fast rotation can change the projection by several m/s per tick.
+                // Test the actual change in world velocity throughout the slide.
+                var after = car.state();
+                double impulse = 20 * Math.hypot(after.velocityX() - before.velocityX(),
+                        after.velocityZ() - before.velocityZ());
+                assertTrue(impulse < .4, layout + " unexpected impulse " + impulse);
                 previous = v;
             }
             assertTrue(crossing >= 0 && previous > 2 && distance > 5, layout+" v="+previous+" distance="+distance);

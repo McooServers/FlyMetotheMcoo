@@ -29,15 +29,6 @@ public final class WheelFeedback {
         return peak;
     }
 
-    double frontAuthority() {
-        if (!valid) return 1;
-        double authority = 0;
-        for (int i = 0; i < 2; i++) {
-            if (grounded(i)) authority += locked(i) ? .1 : .5 - .3 * Math.max(0, slip[i]);
-        }
-        return authority;
-    }
-
     void finishMotion(boolean spin, double rate) {
         if (!valid) return;
         if (!Float.isFinite((float) rate)) {
@@ -66,6 +57,12 @@ public final class WheelFeedback {
 
     void solveContacts(DriveForces forces, DriveLayout layout, double speed, double brake,
                        boolean hand, boolean launch, boolean spin) {
+        solveContacts(forces, layout, speed, brake, hand, launch, spin, null, 0, 0, 0);
+    }
+
+    void solveContacts(DriveForces forces, DriveLayout layout, double speed, double brake,
+                       boolean hand, boolean launch, boolean spin, GroundPhysicsConfig config,
+                       double lateral, double omega, double rack) {
         // Solver inputs are normally finite, but a single NaN/Infinity must never poison the
         // observer or make the wire encoder throw; drop to the invalid state instead.
         if (!Double.isFinite(speed) || !Double.isFinite(brake)) {
@@ -75,7 +72,7 @@ public final class WheelFeedback {
         valid = true;
         contacts = locks = 0;
         drives = (layout.frontTorqueRatio() > 0 ? 3 : 0) | (layout.frontTorqueRatio() < 1 ? 12 : 0);
-        double travel = Math.abs(speed);
+        double cs = Math.cos(rack), sn = Math.sin(rack);
         for (int i = 0; i < 4; i++) {
             double capacity = forces.capacity(i);
             if (capacity <= 0 || !Double.isFinite(capacity)) {
@@ -83,6 +80,15 @@ public final class WheelFeedback {
                 continue;
             }
             contacts |= 1 << i;
+            // Longitudinal slip uses each wheel's rolling direction. At broadside
+            // the CG can have zero forward speed while a steered wheel is rolling.
+            double rolling = speed;
+            if (spin && config != null) {
+                var patch = config.wheelPositions().get(i);
+                rolling -= omega * patch.x();
+                if (i < 2) rolling = rolling * cs + (lateral - omega * (patch.z() - DriftDynamics.centreZ(config))) * sn;
+            }
+            double travel = Math.abs(rolling);
             // Per unit chassis mass. The rolling constraint absorbs the requested impulse
             // up to the contact limit. Residual torque changes rim speed at 20 Hz.
             double drive = launch && driven(i) ? capacity * 2 : brake > 0 ? 0 : Math.abs(forces.request(i));
@@ -97,7 +103,7 @@ public final class WheelFeedback {
             if (travel > .1 && delta <= -travel) locks |= 1 << i;
             excessSpeed[i] = delta;
             double ratio = delta / Math.max(.5, Math.max(travel, travel + delta));
-            if (spin && delta > 0 && speed < 0) ratio = Math.min(1, delta / Math.max(.5, travel));
+            if (spin && delta > 0 && rolling < 0) ratio = Math.min(1, delta / Math.max(.5, travel));
             if (!Double.isFinite(ratio)) ratio = 0.0;
             ratio = Math.clamp(ratio, -1.0, 1.0);
             if (ratio == 0.0) ratio = 0.0;

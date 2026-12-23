@@ -485,7 +485,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             float demand = powered && spinBrake == 0 && !handbrakePedal
                     ? config.acceleration() * Math.max(0, throttle) : 0;
             driveForces.resolve(config.drivetrain(), config, sample, (float) y, (float) incomingForward,
-                    (float) Math.toRadians(drift.rate), demand, (float) spinBrake, handbrakePedal,
+                    (float) drift.lateralAcceleration, demand, (float) spinBrake, handbrakePedal,
                     effective.downforceFront(), effective.downforceRear(), effective.lsdPreload(), true);
         } else if (config.drivetrain() != null) {
             forwardSpeed = applyDrivetrainForces(sample, hasControl, powered, throttle,
@@ -513,7 +513,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         if (sport && config.drivetrain() != null && sample.hasFourWheelHeights() && driveForces.valid()) {
             feedback.solveContacts(driveForces, config.drivetrain(), spinning ? incomingForward : forwardSpeed,
                     spinning ? spinBrake : serviceBrake,
-                    handbrakePedal, launchRequest, spinning);
+                    handbrakePedal, launchRequest, spinning, config, lateralSpeed,
+                    spinning ? Math.toRadians(drift.rate) : 0,
+                    spinning ? Math.toRadians(smoothedSteer * WheelMotion.FULL_LOCK) : 0);
         } else {
             feedback.reset();
         }
@@ -594,13 +596,14 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 drift.stepSpin(config, driveForces, feedback, incomingForward, lateralSpeed,
                         wheelSteerDeg, surfaceGripMultiplier * (handbrakePedal ? .5 : 1), brake);
                 driveOverspeed = feedback.maxOverspeed();
-                yawRateDeg = drift.rate;
+                yawRateDeg = drift.spinYawRate;
             } else {
                 double steeringScale = sport && !handbrakePedal ? feedback.steeringScale() : 1;
                 drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, driftDrive,
                         handbrakePedal, frontSurface, rearSurface, highSpeedFactor, brake, handDecel,
                         driftCarryover && !sport, driftSpinEnabled && sport, steeringScale);
                 yawRateDeg = drift.rate + drivetrainYawRateDeg + handlingYawRateDeg;
+                if (drift.spinning) drift.rate = yawRateDeg;
             }
             wheels.advance(yaw, drift.forward / TICKS_PER_SECOND, rearX, rearZ, yawRateDeg);
             yaw = wrapDegrees((float)(yaw + yawRateDeg / 20));
@@ -632,7 +635,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
         }
 
-        feedback.finishMotion(drift.spinning, yawRateDeg);
+        feedback.finishMotion(drift.spinning, spinning ? drift.rate : yawRateDeg);
         updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier, driveOverspeed);
 
         velocityX = rolling ? wheels.vx : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;

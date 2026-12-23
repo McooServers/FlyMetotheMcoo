@@ -56,6 +56,19 @@ class WheelFeedbackTest {
         }
     }
 
+    @Test void broadsideDoesNotMakeAllFourWheelsStationary() {
+        var layout = DriveLayout.rwd();
+        var road = GroundTerrainSample.fourWheel(.6f,64,64,64,64,false);
+        forces.resolve(layout, config, road, 64, 0, 0, 0, 80, false, 0);
+        frame.solveContacts(forces, layout, 0, 80, false, false, true,
+                config, 18, 0, Math.toRadians(-40));
+        assertTrue(frame.locked(0) && frame.locked(1));
+        assertFalse(frame.locked(2) || frame.locked(3));
+        frame.solveContacts(forces, layout, 0, 80, false, false, true,
+                config, 18, 2, 0);
+        for (int i = 0; i < 4; i++) assertTrue(frame.locked(i));
+    }
+
     @Test void brakeLockReleaseAndSpinAreIndependent() {
         var layout = DriveLayout.rwd();
         var road = new GroundTerrainSample(.6f, true, 64, 64, 64, 64, false, 1, 1);

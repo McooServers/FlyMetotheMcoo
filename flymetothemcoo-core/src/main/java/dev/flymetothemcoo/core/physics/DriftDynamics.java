@@ -5,77 +5,127 @@ final class DriftDynamics {
     private static final double SPIN_ANGLE = Math.toRadians(78);
     private static final double MIN_SPIN_SPEED = 8.0;
     double blend;
-    double forward, side, rate;
+    double forward, side, rate, spinYawRate, lateralAcceleration;
     boolean spinning;
     private double release, reversal, previousSteer;
     private final AxleGrip axles = new AxleGrip();
 
     void reset() {
         spinning = false;
-        rate = release = blend = reversal = previousSteer = 0;
+        rate = spinYawRate = lateralAcceleration = release = blend = reversal = previousSteer = 0;
         forward = side = 0;
     }
 
     /** Integrate one 20 Hz spin step. Local X points left; yaw rate is degrees/s. */
     void stepSpin(GroundPhysicsConfig c, DriveForces forces, WheelFeedback tyres,
                   double longitudinal, double lateral, double angle, double grip, double brake) {
-        double dt = .05;
-        double rack = Math.toRadians(angle);
-        double thrust = 0, traverse = 0, moment = 0;
-        for (int i = 0; i < 4; i++) {
-            if (!tyres.grounded(i) || !tyres.driven(i) || tyres.locked(i)) continue;
-            // Slip costs efficiency, but a spinning tyre still pushes against the road.
-            double force = Math.max(0, forces.delivered(i)) * (1 - .25 * Math.max(0, tyres.slip(i)));
-            double along = i < 2 ? force * Math.cos(rack) : force;
-            thrust += along;
-            if (i < 2) traverse += force * Math.sin(rack);
-            moment += along * c.wheelPositions().get(i).x();
-        }
-        double limit = c.turnRateMax();
-        double turn = Math.clamp(-Math.toDegrees(longitudinal * Math.tan(rack) / c.wheelbase()), -limit, limit);
-        double steering = turn * tyres.frontAuthority();
-        double target = steering + Math.clamp(moment * 14, -40, 40);
-        double response = (1.4 + 3 * Math.abs(angle / WheelMotion.FULL_LOCK)) * Math.max(.15, grip);
-        rate += (target - rate) * (1 - Math.exp(-dt * (response + brake * .04)));
-
-        // Rotate the incoming world velocity into the new body frame exactly once.
-        // Lateral force at the front contact turns the path even with no throttle.
-        // Cap the path rotation by available lateral acceleration; it does no work.
-        double maxPathRate = Math.toDegrees(9.81 * grip / Math.max(1, Math.hypot(longitudinal, lateral)));
-        double pathRate = Math.clamp(steering, -maxPathRate, maxPathRate);
-        double delta = Math.toRadians((rate - pathRate) * dt), cos = Math.cos(delta), sin = Math.sin(delta);
-        forward = longitudinal * cos - lateral * sin;
-        side = longitudinal * sin + lateral * cos;
-        double speed = Math.hypot(forward, side);
-        double scrub = 9.81 * Math.max(.15, grip);
-        if (thrust > 0) {
-            // Scrub opposes lateral sliding. Applying a full g against longitudinal
-            // motion here would erase each small engine impulse near zero speed.
-            side -= Math.copySign(Math.min(Math.abs(side), scrub * dt), side);
-            // The rolling axle resists backwards travel while the driven wheels
-            // turn forwards. The drag impulse cannot carry the car through zero.
-            double resistance = forward < 0 ? Math.min(.45 * -forward, scrub * .55) : -.08 * forward;
-            forward += (thrust + resistance) * dt;
-            side += traverse * dt;
-            double cap = Math.min(1, c.maxForwardSpeed() / Math.max(.01, Math.hypot(forward, side)));
-            forward *= cap;
-            side *= cap;
-        } else {
-            double drag = forward > 0 && tyres.valid() ? Math.min(scrub,
-                    c.engineBraking() + c.rollingResistance() * 9.81 + Math.abs(side)) : scrub;
-            double remaining = Math.max(0, speed - (drag + brake) * dt);
+        double omega = Math.toRadians(rate);
+        forward = longitudinal;
+        side = lateral;
+        if (!tyres.valid()) {
+            // Legacy packs have no contact solver. Keep their inertial slide to rest.
+            double speed = Math.hypot(forward, side);
+            double loss = (9.81 * grip + brake) * .05;
+            double remaining = Math.max(0, speed - loss);
             double scale = remaining < .1 ? 0 : remaining / speed;
+            omega *= scale;
+            rotateVelocity(omega * .05, forward * scale, side * scale);
+        } else {
+            double rack = Math.toRadians(angle);
+            double cos = Math.cos(rack), sin = Math.sin(rack);
+            // DriveForces is already divided by mass. Approximate Izz/m using a
+            // uniform body, with a contact footprint floor for short visual footprints.
+            double inertia = Math.max((c.wheelbase() * c.wheelbase() + c.trackWidth() * c.trackWidth()) * .225,
+                    (c.bodyLength() * c.bodyLength() + c.trackWidth() * c.trackWidth()) / 12);
+            double centre = centreZ(c);
+            double dt = 1.0 / 80;
+            double rotation = 0;
+            for (int sub = 0; sub < 4; sub++) {
+                double thrust = 0, traverse = 0, moment = 0;
+                for (int i = 0; i < 4; i++) {
+                    if (!tyres.grounded(i)) continue;
+                    var patch = c.wheelPositions().get(i);
+                    // Pack X points right. In this velocity basis X points left.
+                    double x = -patch.x(), z = patch.z() - centre;
+                    double u = forward + omega * x, v = side - omega * z;
+                    double cs = i < 2 ? cos : 1, sn = i < 2 ? sin : 0;
+                    double rolling = u * cs + v * sn, sliding = v * cs - u * sn;
+                    // Reserve part of the patch budget for dissipative yaw scrub.
+                    // Scale rolling resistance with rotational speed (reference 1 m/s).
+                    double radius = Math.hypot(x, z);
+                    double budget = forces.capacity(i);
+                    // A driven tyre regains lateral reserve as its rim speed matches
+                    // the ground. Keep sliding grip at large angles and under lock.
+                    if (tyres.driven(i) && !tyres.locked(i)) {
+                        double rollingGrip = Math.max(0, c.grip() / c.driftGrip() - 1);
+                        double recovery = Math.max(0, 1 - Math.abs(tyres.slip(i)) / .4)
+                                * Math.max(0, 1 - Math.abs(sliding) / (.5 + .55 * Math.abs(rolling)));
+                        budget *= 1 + rollingGrip * recovery;
+                    }
+                    double scrub = Math.min(budget * .2, Math.abs(omega) * radius * c.rollingResistance() * 9.81 * .25);
+                    double capacity = budget - scrub;
+                    double drive = Math.max(0, forces.delivered(i)) * (capacity / budget);
+                    double along, across;
+                    if (tyres.locked(i)) {
+                        double scale = -capacity / Math.max(.5, Math.hypot(rolling, sliding));
+                        along = rolling * scale;
+                        across = sliding * scale;
+                    } else {
+                        // Absolute rolling speed keeps lateral friction opposed to slip
+                        // through broadside, including when a front wheel rolls backwards.
+                        along = drive * (1 - .25 * Math.max(0, tyres.slip(i)));
+                        along -= Math.clamp(rolling / .5, -1, 1) * brake * (i < 2 ? .3 : .2);
+                        along = Math.clamp(along, -capacity, capacity);
+                        double available = Math.sqrt(Math.max(0, capacity * capacity - along * along));
+                        across = -available * Math.tanh(sliding / (.5 + .2 * Math.abs(rolling)));
+                    }
+                    double f = along * cs - across * sn, l = along * sn + across * cs;
+                    thrust += f;
+                    traverse += l;
+                    moment += x * f - z * l;
+                    moment -= Math.copySign(scrub * radius, omega);
+                }
+                lateralAcceleration = traverse;
+                omega += moment * dt / inertia;
+                rotation += omega * dt;
+                rotateVelocity(omega * dt, forward + thrust * dt, side + traverse * dt);
+            }
+            // The solver advances heading once, using the mean rate for this tick.
+            spinYawRate = Math.toDegrees(rotation * 20);
+            double speed = Math.hypot(forward, side);
+            double drag = forces.acceleration() > 0 ? .08 * speed
+                    : c.engineBraking() + c.rollingResistance() * 9.81;
+            double remaining = Math.min(c.maxForwardSpeed(), Math.max(0, speed - drag * .05));
+            double scale = speed == 0 ? 0 : remaining / speed;
             forward *= scale;
             side *= scale;
-            if (scale == 0) rate = 0;
         }
-        // A recovered rolling car should hand back to the normal solver while it
-        // is still moving. TCS need not cut torque all the way to zero.
-        if (tyres.maxOverspeed() < .1 && Math.abs(side) < .35 && Math.abs(rate - target) < 5) {
+        rate = Math.toDegrees(omega);
+        if (!tyres.valid()) {
+            spinYawRate = rate;
+            lateralAcceleration = 0;
+        }
+        // Permit a small rolling slip under traction control while moving.
+        if (tyres.maxOverspeed() < Math.max(.1, forward * .05) && Math.abs(side) < .35 && Math.abs(rate) < 5
+                && forward >= -.1) {
             spinning = false;
+            lateralAcceleration = 0;
             release = reversal = previousSteer = 0;
         }
         blend = 1;
+    }
+
+    // The load model assumes an even static axle split. Wheel positions are
+    // model-relative, so use the axle midpoint as the matching mass centre.
+    static double centreZ(GroundPhysicsConfig c) {
+        var p = c.wheelPositions();
+        return (p.get(0).z() + p.get(1).z() + p.get(2).z() + p.get(3).z()) * .25;
+    }
+
+    private void rotateVelocity(double delta, double u, double v) {
+        double cos = Math.cos(delta), sin = Math.sin(delta);
+        forward = u * cos - v * sin;
+        side = u * sin + v * cos;
     }
 
     /** True while the rear axle still carries real sideways momentum worth carrying over. */
