@@ -634,11 +634,11 @@ public static void register() {
                         + "proxiesRemoved={} instancesRemoved={} tuningsSanitized={}",
                 source.getTextName(), report.loadedCount(), report.errors().size(),
                 report.removedDefIds().size(), cleanupStats.proxiesRemoved(),
-                cleanupStats.instancesRemoved(), sanitizedTunings);
+                cleanupStats.instancesRemoved(), sanitizedTunings, report.warnings());
         List<Component> feedback = ReloadFeedbackFormatter.format(
                 report.loadedCount(), report.errors().size(), report.errors(),
                 report.removedDefIds().size(), cleanupStats.proxiesRemoved(),
-                cleanupStats.instancesRemoved(), sanitizedTunings);
+                cleanupStats.instancesRemoved(), sanitizedTunings, report.warnings());
         for (Component line : feedback) {
             source.sendSuccess(() -> line, false);
         }

@@ -1,133 +1,203 @@
 package dev.flymetothemcoo.adapter262.client.render;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer.ProxyRenderState;
 import dev.flymetothemcoo.adapter262.client.render.VehicleSmokeTrail.Plume;
-import dev.flymetothemcoo.adapter262.client.render.VehicleSmokeTrail.Sample;
+import dev.flymetothemcoo.adapter262.client.render.VehicleSmokeTrail.Puff;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * Camera-facing continuous ribbon renderer for {@link VehicleSmokeTrail}.
+ * Volumetric expanding puff renderer for {@link VehicleSmokeTrail} (Issue 18 redesign).
  *
- * <p>Uses the same {@code RenderTypes.beaconBeam(wing_wake.png, true)} translucent pipeline as the
- * wing-wake renderer, but with a thicker, slower-dissipating cross-section. Colors come from the
- * authoritative 24-bit {@code smokeRgb}. The first-person pilot's own nozzle samples within 2.5
- * blocks of the camera are faded out so the cockpit view stays unobstructed.</p>
+ * <p>Each puff is an independent camera-facing quad sampling a procedurally generated multi-lobe
+ * cloud texture. Puffs grow from a compact nozzle-sized wisp (~0.28 blocks) into a wide turbulent
+ * cloud (~2.2 blocks) and drift outward with damped dispersion, which reads like real smoke rather
+ * than the old smooth ribbon. The texture is baked with internal lobe shading and a smooth radial
+ * alpha falloff, so overlapping quads never expose square edges against the sky.</p>
+ *
+ * <p>Rendering uses {@link RenderTypes#beaconBeam(Identifier, boolean)} with the authoritative smoke
+ * colour. No particles, no payloads, no raw OpenGL. All per-frame maths runs on a per-thread
+ * scratch workspace.</p>
  */
 final class VehicleSmokeRenderer {
+    static final Identifier SMOKE_PUFF_TEXTURE = Identifier.fromNamespaceAndPath(
+            FlyMeToTheMcoo.MOD_ID, "dynamic/smoke_puff");
+    private static final int TEXTURE_SIZE = 64;
+    private static final float LOD_DISTANCE = 90f;
+    private static final float RANGE_FADE_START = 150f;
     private static final ThreadLocal<Workspace> SCRATCH = ThreadLocal.withInitial(Workspace::new);
+    private static boolean textureRegistered;
+
+    /** Six soft lobes; slightly off-centre so the silhouette reads as an organic cloud. */
+    private static final float[][] LOBES = {
+            {-0.26f, -0.12f, 0.58f},
+            {0.22f, -0.18f, 0.55f},
+            {0.02f, 0.24f, 0.62f},
+            {-0.10f, -0.38f, 0.46f},
+            {0.34f, 0.30f, 0.44f},
+            {0.05f, -0.02f, 0.70f},
+    };
 
     private VehicleSmokeRenderer() {
     }
 
     static void submit(VehicleSmokeTrail trail, ProxyRenderState<?> state, PoseStack stack,
                        SubmitNodeCollector collector, Vec3 camera) {
-        if (trail == null || camera == null || !trail.hasTrail()
-                || state.distanceToCameraSq
-                >= VehicleSmokeTrail.VIEW_DISTANCE * VehicleSmokeTrail.VIEW_DISTANCE) {
+        if (trail == null || camera == null || !trail.hasTrail()) {
             return;
         }
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || (state.proxyState != null
+                && !state.proxyState.shouldRenderCustomLights(client))) {
+            return;
+        }
+        float lodScale = ClientSettings.get().lodDistanceScale();
+        float effectiveViewDistance = Math.clamp(
+                (float) VehicleSmokeTrail.VIEW_DISTANCE * lodScale, 100f, 320f);
+        if (state.distanceToCameraSq >= effectiveViewDistance * effectiveViewDistance) {
+            return;
+        }
+        ensureTexture(client);
         collector.submitCustomGeometry(stack, Layer.TRAIL,
-                (pose, vertices) -> draw(trail, state, pose, vertices, camera));
+                (pose, vertices) -> draw(trail, state, pose, vertices, camera,
+                        effectiveViewDistance));
     }
 
     private static void draw(VehicleSmokeTrail trail, ProxyRenderState<?> state,
-                             PoseStack.Pose pose, VertexConsumer vertices, Vec3 camera) {
+                             PoseStack.Pose pose, VertexConsumer vertices, Vec3 camera,
+                             float effectiveViewDistance) {
         double time = trail.tick - 1.0 + Math.clamp(state.partialTick, 0f, 1f);
         double cameraX = camera.x - state.x;
         double cameraY = camera.y - state.y;
         double cameraZ = camera.z - state.z;
         double distance = Math.sqrt(cameraX * cameraX + cameraY * cameraY + cameraZ * cameraZ);
-        float rangeFade = 1f - WingWakeRenderer.smooth(80, VehicleSmokeTrail.VIEW_DISTANCE, distance);
-        int rgb = state.proxyState == null ? 0xFFFFFF : state.proxyState.appearance.smokeRgb();
+        // A reduced lodDistanceScale can pull the view distance below the nominal 150-block fade
+        // start; keep the fade window ordered so the whole trail never disappears.
+        float fadeStart = Math.min(RANGE_FADE_START, effectiveViewDistance - 20f);
+        float rangeFade = 1f - WingWakeRenderer.smooth(fadeStart,
+                effectiveViewDistance, (float) distance);
+        int rgb = state.proxyState == null || state.proxyState.appearance == null
+                ? 0xFFFFFF : state.proxyState.appearance.smokeRgb();
         int red = (rgb >> 16) & 0xFF;
         int green = (rgb >> 8) & 0xFF;
         int blue = rgb & 0xFF;
         boolean nearFade = nearCameraFade(state);
+        boolean farLod = distance > LOD_DISTANCE;
         Workspace work = SCRATCH.get();
-        WingWake.rotate(work.attitude, state.yaw, state.pitch, state.roll);
         for (Plume plume : trail.plumes) {
             if (plume.count == 0) {
                 continue;
             }
-            boolean haveNewer = plume.emitting
-                    && time - plume.newest().tick <= VehicleSmokeTrail.LIFETIME_TICKS;
-            double newerX = 0;
-            double newerY = 0;
-            double newerZ = 0;
-            float newerWidth = 0f;
-            float newerV = 0.05f;
-            int newerAlpha = 0;
-            int newerRun = Integer.MIN_VALUE;
-            if (haveNewer) {
-                var emitter = plume.emitter;
-                work.attitude.transform(work.offset.set(emitter.x(), emitter.y(), emitter.z()));
-                newerX = work.offset.x;
-                newerY = work.offset.y;
-                newerZ = work.offset.z;
-                newerWidth = widthAt(0f);
-                newerAlpha = alphaAt(0.0, rangeFade, newerX - cameraX, newerY - cameraY,
-                        newerZ - cameraZ, nearFade);
-                newerRun = plume.run;
-            }
             for (int i = 0; i < plume.count; i++) {
-                Sample sample = plume.previous(i);
-                double age = time - sample.tick;
+                Puff puff = plume.previous(i);
+                double age = time - puff.birthTick;
                 if (age < 0.0) {
                     continue;
                 }
                 if (age >= VehicleSmokeTrail.LIFETIME_TICKS) {
                     break;
                 }
-                double x = sample.x - state.x;
-                double y = sample.y - state.y;
-                double z = sample.z - state.z;
-                float life = (float) Math.clamp(age / VehicleSmokeTrail.LIFETIME_TICKS, 0.0, 1.0);
-                float width = widthAt(life);
-                float textureV = 0.05f + life * 0.88f;
-                int alpha = alphaAt(age, rangeFade, x - cameraX, y - cameraY, z - cameraZ, nearFade);
-                if (haveNewer && newerRun == sample.run) {
-                    quad(vertices, pose, newerX, newerY, newerZ, x, y, z,
-                            cameraX, cameraY, cameraZ, newerWidth, width,
-                            newerV, textureV, red, green, blue, newerAlpha, alpha);
+                if (farLod && (i & 1) != 0) {
+                    continue;
                 }
-                haveNewer = true;
-                newerX = x;
-                newerY = y;
-                newerZ = z;
-                newerWidth = width;
-                newerV = textureV;
-                newerAlpha = alpha;
-                newerRun = sample.run;
+                float life = (float) Math.clamp(
+                        age / VehicleSmokeTrail.LIFETIME_TICKS, 0.0, 1.0);
+                float driftTime = (float) (age / (1.0 + age * 0.028));
+                float localX = (float) (puff.x + puff.vx * driftTime - state.x);
+                float localY = (float) (puff.y + puff.vy * driftTime - state.y);
+                float localZ = (float) (puff.z + puff.vz * driftTime - state.z);
+                float radius = (0.28f + 1.95f * (float) Math.pow(life, 0.72))
+                        * puff.sizeScale;
+                if (farLod) {
+                    radius *= 1.28f;
+                }
+                work.toCam.set((float) cameraX - localX, (float) cameraY - localY,
+                        (float) cameraZ - localZ);
+                if (work.toCam.lengthSquared() < 1.0e-6f) {
+                    continue;
+                }
+                work.toCam.normalize();
+                work.right.set(0f, 1f, 0f).cross(work.toCam);
+                if (work.right.lengthSquared() < 1.0e-6f) {
+                    // Looking straight up/down: any stable horizontal axis billboards correctly.
+                    work.right.set(1f, 0f, 0f);
+                }
+                work.right.normalize();
+                work.up.set(work.toCam).cross(work.right).normalize();
+                float angle = puff.baseRotation + puff.spinRate * (float) age;
+                float cosine = (float) Math.cos(angle);
+                float sine = (float) Math.sin(angle);
+                float rx = work.right.x;
+                float ry = work.right.y;
+                float rz = work.right.z;
+                float ux = work.up.x;
+                float uy = work.up.y;
+                float uz = work.up.z;
+                work.rotRight.set(rx * cosine + ux * sine, ry * cosine + uy * sine,
+                        rz * cosine + uz * sine);
+                work.rotUp.set(ux * cosine - rx * sine, uy * cosine - ry * sine,
+                        uz * cosine - rz * sine);
+                float alpha = (0.55f + 0.31f * WingWakeRenderer.smooth(0f, 2f, (float) age))
+                        * (1f - WingWakeRenderer.smooth(0.28f, 1f, life)) * rangeFade;
+                if (farLod) {
+                    alpha *= 1.12f;
+                }
+                if (nearFade) {
+                    double dx = (float) cameraX - localX;
+                    double dy = (float) cameraY - localY;
+                    double dz = (float) cameraZ - localZ;
+                    double distToCamera = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    alpha *= WingWakeRenderer.smooth(1.8f, 2.8f, (float) distToCamera);
+                }
+                alpha = Math.clamp(alpha, 0f, 1f);
+                if (alpha <= 0.004f) {
+                    continue;
+                }
+                quad(vertices, pose, localX, localY, localZ, work.rotRight, work.rotUp,
+                        radius, red, green, blue, Math.round(255f * alpha));
             }
         }
     }
 
-    private static float widthAt(float life) {
-        // Visibly thicker than the wing-tip condensation ribbon, then spreads while fading.
-        return 0.22f + 0.55f * life;
+    private static void quad(VertexConsumer vertices, PoseStack.Pose pose,
+                             float x, float y, float z, Vector3f right, Vector3f up,
+                             float radius, int red, int green, int blue, int alpha) {
+        vertex(vertices, pose, x - right.x * radius - up.x * radius,
+                y - right.y * radius - up.y * radius,
+                z - right.z * radius - up.z * radius, red, green, blue, alpha, 0f, 1f);
+        vertex(vertices, pose, x + right.x * radius - up.x * radius,
+                y + right.y * radius - up.y * radius,
+                z + right.z * radius - up.z * radius, red, green, blue, alpha, 1f, 1f);
+        vertex(vertices, pose, x + right.x * radius + up.x * radius,
+                y + right.y * radius + up.y * radius,
+                z + right.z * radius + up.z * radius, red, green, blue, alpha, 1f, 0f);
+        vertex(vertices, pose, x - right.x * radius + up.x * radius,
+                y - right.y * radius + up.y * radius,
+                z - right.z * radius + up.z * radius, red, green, blue, alpha, 0f, 0f);
     }
 
-    private static int alphaAt(double age, float rangeFade, double dx, double dy, double dz,
-                               boolean nearCameraFade) {
-        float life = (float) Math.clamp(age / VehicleSmokeTrail.LIFETIME_TICKS, 0.0, 1.0);
-        float fade = (1f - WingWakeRenderer.smooth(0.10, 1.0, life)) * 0.88f * rangeFade;
-        if (nearCameraFade) {
-            double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            fade *= WingWakeRenderer.smooth(2.0, 2.5, distance);
-        }
-        return Math.round(255f * Math.clamp(fade, 0f, 1f));
+    private static void vertex(VertexConsumer vertices, PoseStack.Pose pose, float x, float y,
+                               float z, int red, int green, int blue, int alpha, float u,
+                               float v) {
+        vertices.addVertex(pose, x, y, z)
+                .setColor(red, green, blue, alpha)
+                .setUv(u, v)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightCoordsUtil.FULL_BRIGHT)
+                .setNormal(pose, 0f, 1f, 0f);
     }
 
     private static boolean nearCameraFade(ProxyRenderState<?> state) {
@@ -137,62 +207,67 @@ final class VehicleSmokeRenderer {
                 && state.entity != null && state.entity.getFirstPassenger() == client.player;
     }
 
-    private static void quad(VertexConsumer vertices, PoseStack.Pose pose,
-                             double ax, double ay, double az, double bx, double by, double bz,
-                             double cameraX, double cameraY, double cameraZ,
-                             float widthA, float widthB, float vA, float vB,
-                             int red, int green, int blue, int alphaA, int alphaB) {
-        double dx = bx - ax;
-        double dy = by - ay;
-        double dz = bz - az;
-        double vx = cameraX - ax;
-        double vy = cameraY - ay;
-        double vz = cameraZ - az;
-        double sx = dy * vz - dz * vy;
-        double sy = dz * vx - dx * vz;
-        double sz = dx * vy - dy * vx;
-        double length = Math.sqrt(sx * sx + sy * sy + sz * sz);
-        if (length < 1.0e-5) {
+    /**
+     * Bakes the procedural 64x64 cloud puff: six overlapping soft lobes, a smooth radial boundary
+     * that reaches exactly zero alpha at radius 1.0, and subtle upper/core luminance shading.
+     */
+    static void ensureTexture(Minecraft client) {
+        if (client == null) {
             return;
         }
-        float ux = (float) (sx / length);
-        float uy = (float) (sy / length);
-        float uz = (float) (sz / length);
-        // Keep the quad camera-facing regardless of view direction (same trick as WingWake).
-        double facing = (uy * dz - uz * dy) * vx
-                + (uz * dx - ux * dz) * vy
-                + (ux * dy - uy * dx) * vz;
-        float edge = facing >= 0.0 ? 1f : -1f;
-        vertex(vertices, pose, ax - ux * widthA * edge, ay - uy * widthA * edge,
-                az - uz * widthA * edge, red, green, blue, alphaA, 0f, vA);
-        vertex(vertices, pose, ax + ux * widthA * edge, ay + uy * widthA * edge,
-                az + uz * widthA * edge, red, green, blue, alphaA, 1f, vA);
-        vertex(vertices, pose, bx + ux * widthB * edge, by + uy * widthB * edge,
-                bz + uz * widthB * edge, red, green, blue, alphaB, 1f, vB);
-        vertex(vertices, pose, bx - ux * widthB * edge, by - uy * widthB * edge,
-                bz - uz * widthB * edge, red, green, blue, alphaB, 0f, vB);
+        if (textureRegistered
+                && client.getTextureManager().getTexture(SMOKE_PUFF_TEXTURE) != null) {
+            return;
+        }
+        try {
+            NativeImage image = new NativeImage(NativeImage.Format.RGBA,
+                    TEXTURE_SIZE, TEXTURE_SIZE, false);
+            for (int y = 0; y < TEXTURE_SIZE; y++) {
+                for (int x = 0; x < TEXTURE_SIZE; x++) {
+                    float nx = (x + 0.5f) / TEXTURE_SIZE * 2f - 1f;
+                    float ny = (y + 0.5f) / TEXTURE_SIZE * 2f - 1f;
+                    float coverage = 0f;
+                    for (float[] lobe : LOBES) {
+                        float dx = nx - lobe[0];
+                        float dy = ny - lobe[1];
+                        float distance = (float) Math.sqrt(dx * dx + dy * dy) / lobe[2];
+                        coverage += 1f - WingWakeRenderer.smooth(0f, 1f, distance);
+                    }
+                    coverage = Math.min(1f, coverage);
+                    float radial = 1f - WingWakeRenderer.smooth(0.86f, 1f,
+                            (float) Math.sqrt(nx * nx + ny * ny));
+                    float alpha = Math.clamp(coverage * radial, 0f, 1f);
+                    if (alpha <= 0.003f) {
+                        image.setPixelABGR(x, y, 0);
+                        continue;
+                    }
+                    float shade = 0.84f + 0.16f * Math.clamp(
+                            0.55f - ny * 0.30f + coverage * 0.30f, 0f, 1f);
+                    int channel = Math.round(255f * shade);
+                    int alphaByte = Math.round(255f * alpha);
+                    image.setPixelABGR(x, y, (alphaByte << 24) | (channel << 16)
+                            | (channel << 8) | channel);
+                }
+            }
+            DynamicTexture texture = new DynamicTexture(() -> "flyme_smoke_puff", image);
+            texture.upload();
+            client.getTextureManager().register(SMOKE_PUFF_TEXTURE, texture);
+            textureRegistered = true;
+        } catch (RuntimeException exception) {
+            textureRegistered = false;
+        }
     }
 
-    private static void vertex(VertexConsumer vertices, PoseStack.Pose pose, double x, double y,
-                               double z, int red, int green, int blue, int alpha, float u,
-                               float v) {
-        vertices.addVertex(pose, (float) x, (float) y, (float) z)
-                .setColor(red, green, blue, alpha)
-                .setUv(u, v)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(LightCoordsUtil.FULL_BRIGHT)
-                .setNormal(pose, 0f, 1f, 0f);
-    }
-
-    /** Per-render-thread scratch; zero per-frame allocation in the ribbon hot path. */
+    /** Per-render-thread scratch; zero per-frame allocation in the puff hot path. */
     private static final class Workspace {
-        final Quaternionf attitude = new Quaternionf();
-        final Vector3f offset = new Vector3f();
+        final Vector3f toCam = new Vector3f();
+        final Vector3f right = new Vector3f();
+        final Vector3f up = new Vector3f();
+        final Vector3f rotRight = new Vector3f();
+        final Vector3f rotUp = new Vector3f();
     }
 
     private static final class Layer {
-        static final RenderType TRAIL = RenderTypes.beaconBeam(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
-                        "textures/effects/wing_wake.png"), true);
+        static final RenderType TRAIL = RenderTypes.beaconBeam(SMOKE_PUFF_TEXTURE, true);
     }
 }

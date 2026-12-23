@@ -51,7 +51,7 @@ public final class DefinitionLoader {
             "weaponMounts", "upgrades",
             "research", "craft", "repair", "fuel_system", "limits", "allowed_dimensions",
             "collision", "author", "license", "destroy_confirm_seconds", "time_seconds",
-            "queue_size");
+            "queue_size", "tuning", "appearance_presets");
     private static final Set<String> KNOWN_DISPLAY_KEYS = Set.of(
             "name", "name_key", "description", "description_key", "performance_summary");
 
@@ -68,7 +68,7 @@ public final class DefinitionLoader {
                                              Logger logger) {
         ParseOptions options = new ParseOptions(strictPackMode, strictPackMode, null, null,
                 true, Map.of(), "", "");
-        return parseDefinition(root, sourceLabel, options, logger);
+        return parseDefinition(root, sourceLabel, options, logger).definition();
     }
 
     /**
@@ -80,10 +80,25 @@ public final class DefinitionLoader {
                                                  PackManifestInfo manifestInfo,
                                                  Map<String, Map<String, String>> lang,
                                                  Logger logger) {
+        return parsePackDefinitionWithWarnings(root, sourceLabel, manifestInfo, lang, logger)
+                .definition();
+    }
+
+    static PackParseResult parsePackDefinitionWithWarnings(JsonObject root, String sourceLabel,
+                                                           PackManifestInfo manifestInfo,
+                                                           Map<String, Map<String, String>> lang,
+                                                           Logger logger) {
         ParseOptions options = new ParseOptions(true, manifestInfo.legacy(),
                 manifestInfo.packId(), manifestInfo.vehicleType(), manifestInfo.legacy(),
                 lang, manifestInfo.author(), manifestInfo.license());
         return parseDefinition(root, sourceLabel, options, logger);
+    }
+
+    /** Pack parse output: the definition plus non-fatal preset warnings for reload feedback. */
+    record PackParseResult(VehicleDefinition definition, List<String> warnings) {
+        PackParseResult {
+            warnings = warnings == null ? List.of() : List.copyOf(warnings);
+        }
     }
 
     record PackManifestInfo(boolean legacy, String packId, VehicleType vehicleType,
@@ -97,8 +112,8 @@ public final class DefinitionLoader {
                                 String fallbackAuthor, String fallbackLicense) {
     }
 
-    private static VehicleDefinition parseDefinition(JsonObject root, String sourceLabel,
-                                                     ParseOptions options, Logger logger) {
+    private static PackParseResult parseDefinition(JsonObject root, String sourceLabel,
+                                                   ParseOptions options, Logger logger) {
         DefinitionJsonSupport.UnknownKeys unknownKeys = new DefinitionJsonSupport.UnknownKeys();
         int schema = optInt(root, "schema_version", 1);
         boolean v3 = schema >= FlyMeToTheMcoo.MODERN_SCHEMA_VERSION;
@@ -315,7 +330,10 @@ public final class DefinitionLoader {
             int colon = id.indexOf(':');
             packId = colon > 0 ? id.substring(0, colon) : "";
         }
-        return new VehicleDefinition(id, type, displayName, modelResult.modelFile(), modelResult.textureFile(),
+        PackPresetParser.Result presets = PackPresetParser.parse(root, type, groundPhysics,
+                airTuningBounds, sourceLabel, logger);
+        VehicleDefinition definition = new VehicleDefinition(id, type, displayName,
+                modelResult.modelFile(), modelResult.textureFile(),
                 properties, fuel.enabled(), fuel.capacity(), fuel.consumption(), researchLevels,
                 craftMaterials, repair.materials(), maxHealth, minDurability, maxAltitudeY, maxOwned,
                 proxyResult.entity(), proxyResult.baby(), proxyResult.glowColor(),
@@ -324,6 +342,7 @@ public final class DefinitionLoader {
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
                 fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
                 trails, sound, actuators, render, engineReactionSpeed, groundPhysics,
-                airTuningBounds, smokeEmitters);
+                airTuningBounds, smokeEmitters, presets.tuningPresets(), presets.appearancePresets());
+        return new PackParseResult(definition, presets.warnings());
     }
 }

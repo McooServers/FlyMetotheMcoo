@@ -10,13 +10,12 @@ import dev.hiore.theme.TypeRole;
 import java.util.Locale;
 
 /**
- * Right-hand real-time 2D vector preview panel for the standalone appearance workshop.
+ * Right-hand real-time 2D preview panel for the standalone appearance workshop.
  *
- * <p>Renders an animated top-down silhouette (ground vehicle or aircraft) over a subtle workshop
- * grid, driven at 60 FPS by {@link AppearanceColorMath}: custom primary headlight / landing cones,
- * accent tail / strobe lamps, chassis / belly ambient glow (static, breathing, rainbow or smooth
- * dual-cycle), and colored AIR performance smoke ribbons — plus four compact color readout cards
- * underneath. Pure HiOre 2D drawing: zero raw OpenGL, zero PIP FBO alpha artifacts.</p>
+ * <p>Uses 4×SSAA pre-baked vector-grade blueprint silhouettes and smooth alpha-mask textures tinted
+ * live at 60 FPS via HiOre's {@code submitTexture} — straight-edged headlight/landing beam cones,
+ * continuous rounded chassis/belly underglow halos, smooth swept-wing aircraft geometry, and
+ * billowing multi-puff smoke trails with zero stepped rectangle artifacts and zero raw OpenGL.</p>
  */
 final class AppearancePreviewPanel extends GarageWidget {
     static final float WIDTH = 304f;
@@ -32,16 +31,12 @@ final class AppearancePreviewPanel extends GarageWidget {
     private static final int BADGE_BG = 0xFF2B2F37;
     private static final int BADGE_BORDER = 0xFF454A56;
 
-    private static final int BODY_FILL = 0xFF303540;
-    private static final int BODY_STROKE = 0xFF565D6D;
-    private static final int GLASS_FILL = 0xFF1D2430;
-    private static final int WHEEL_FILL = 0xFF17191E;
     private static final int FACTORY_GROUND_HEADLIGHT = 0xFFF2D6;
     private static final int FACTORY_GROUND_TAILLIGHT = 0xD81C24;
     private static final int FACTORY_AIR_LANDING = 0xFFF6E4;
     private static final int FACTORY_AIR_STROBE = 0xFFFFFF;
-    private static final int NAV_PORT_RED = 0xFFFF2B2B;
-    private static final int NAV_STARBOARD_GREEN = 0xFF22E55B;
+    private static final int NAV_PORT_RED = 0xFF2B2B;
+    private static final int NAV_STARBOARD_GREEN = 0x22E55B;
 
     private static final float STAGE_TOP = 24f;
     private static final float STAGE_HEIGHT = 198f;
@@ -109,7 +104,6 @@ final class AppearancePreviewPanel extends GarageWidget {
     private void renderStage(IRenderContext ctx, float x, float y, float w, float h,
                              double timeSeconds) {
         rect(ctx, x, y, w, h, STAGE_BG);
-        // Subtle engineering grid
         for (float gx = x + 24f; gx < x + w - 4f; gx += 24f) {
             rect(ctx, gx, y + 1f, 1f, h - 2f, STAGE_GRID);
         }
@@ -117,13 +111,17 @@ final class AppearancePreviewPanel extends GarageWidget {
             rect(ctx, x + 1f, gy, w - 2f, 1f, STAGE_GRID);
         }
 
-        if (air) {
-            renderAirPreview(ctx, x, y, w, h, timeSeconds);
-        } else {
-            renderGroundPreview(ctx, x, y, w, h, timeSeconds);
+        ctx.pushClip(rect(x + 1f, y + 1f, w - 2f, h - 2f));
+        try {
+            if (air) {
+                renderAirPreview(ctx, x, y, w, h, timeSeconds);
+            } else {
+                renderGroundPreview(ctx, x, y, w, h, timeSeconds);
+            }
+        } finally {
+            ctx.popClip();
         }
 
-        // Crisp border & subtle orientation hint
         outline(ctx, x, y, w, h, 1f, STAGE_BORDER);
         String hint = air
                 ? GarageTexts.tr("flymetothemcoo.gui.appearance.stage_hint_air",
@@ -137,186 +135,156 @@ final class AppearancePreviewPanel extends GarageWidget {
                                      double timeSeconds) {
         float cx = x + w * 0.5f;
         float cy = y + h * 0.56f;
-        float carW = 54f;
-        float carL = 104f;
-        float left = cx - carW * 0.5f;
-        float top = cy - carL * 0.5f;
+        float carW = 68f;
+        float carH = 114f;
+        float carX = cx - carW * 0.5f;
+        float carY = cy - carH * 0.5f;
 
-        // 1) Chassis ambient underglow halo
+        // 1) Continuous rounded-chassis ambient underglow halo
         if (appearance.ambientEnabled() && appearance.ambientMode() != AmbientLightMode.OFF) {
             int ambientRgb = AppearanceColorMath.resolveAmbientRgb(appearance, timeSeconds);
             float ambientAlpha = AppearanceColorMath.resolveAmbientAlpha(appearance, timeSeconds);
-            renderSoftGlow(ctx, left - 2f, top - 2f, carW + 4f, carL + 4f,
-                    ambientRgb, ambientAlpha, 5, 4.5f);
+            int glowArgb = withAlpha(ambientRgb, Math.round(ambientAlpha * 220f));
+            textured(ctx, GarageTexture.PREVIEW_GLOW_CAR,
+                    cx - 58f, cy - 84f, 116f, 168f, glowArgb);
         }
 
-        // 2) Dual headlight beam cones pointing upward (-Y = forward)
+        // 2) Smooth straight-edged dual headlight beam cones (-Y = forward)
         int headlightRgb = appearance.primaryLightRgb() >= 0
                 ? appearance.primaryLightRgb() : FACTORY_GROUND_HEADLIGHT;
-        renderBeamCone(ctx, left + 10f, top + 2f, 52f, 6f, 24f, headlightRgb, 0.55f);
-        renderBeamCone(ctx, left + carW - 10f, top + 2f, 52f, 6f, 24f, headlightRgb, 0.55f);
+        float leftLampX = cx - 15f;
+        float rightLampX = cx + 15f;
+        float lampFrontY = carY + 7f;
+        int beamArgb = withAlpha(headlightRgb, 195);
+        textured(ctx, GarageTexture.PREVIEW_BEAM_CONE,
+                leftLampX - 16f, lampFrontY - 54f, 32f, 55f, beamArgb);
+        textured(ctx, GarageTexture.PREVIEW_BEAM_CONE,
+                rightLampX - 16f, lampFrontY - 54f, 32f, 55f, beamArgb);
 
-        // 3) Four wheels
-        float wheelW = 7f;
-        float wheelH = 19f;
-        rect(ctx, left - 4f, top + 14f, wheelW, wheelH, WHEEL_FILL);
-        rect(ctx, left + carW - 3f, top + 14f, wheelW, wheelH, WHEEL_FILL);
-        rect(ctx, left - 4f, top + carL - 33f, wheelW, wheelH, WHEEL_FILL);
-        rect(ctx, left + carW - 3f, top + carL - 33f, wheelW, wheelH, WHEEL_FILL);
+        // 3) 4xSSAA top-down sports coupe blueprint
+        textured(ctx, GarageTexture.PREVIEW_CAR_TOP, carX, carY, carW, carH, WHITE);
 
-        // 4) Car body silhouette
-        rect(ctx, left + 3f, top, carW - 6f, carL, BODY_FILL);
-        rect(ctx, left, top + 6f, carW, carL - 12f, BODY_FILL);
-        outline(ctx, left, top + 6f, carW, carL - 12f, 1f, BODY_STROKE);
-        rect(ctx, left + 3f, top, carW - 6f, 1f, BODY_STROKE);
-        rect(ctx, left + 3f, top + carL - 1f, carW - 6f, 1f, BODY_STROKE);
-
-        // Side mirrors
-        rect(ctx, left - 5f, top + 30f, 5f, 4f, BODY_STROKE);
-        rect(ctx, left + carW, top + 30f, 5f, 4f, BODY_STROKE);
-
-        // Hood crease, windshield, cabin roof & rear window
-        rect(ctx, left + 10f, top + 10f, 1f, 18f, 0xFF3E4553);
-        rect(ctx, left + carW - 11f, top + 10f, 1f, 18f, 0xFF3E4553);
-        rect(ctx, left + 8f, top + 29f, carW - 16f, 16f, GLASS_FILL);
-        rect(ctx, left + 10f, top + 46f, carW - 20f, 25f, 0xFF2A2F3A);
-        rect(ctx, left + 10f, top + 73f, carW - 20f, 12f, GLASS_FILL);
-
-        // 5) Headlight emitters
+        // 4) Crisp headlight lens emitters with soft bloom
+        int hlHalo = withAlpha(headlightRgb, 125);
         int hlCore = withAlpha(headlightRgb, 255);
-        int hlGlow = withAlpha(headlightRgb, 120);
-        rect(ctx, left + 5f, top - 1f, 11f, 5f, hlGlow);
-        rect(ctx, left + 7f, top, 7f, 3f, hlCore);
-        rect(ctx, left + carW - 16f, top - 1f, 11f, 5f, hlGlow);
-        rect(ctx, left + carW - 14f, top, 7f, 3f, hlCore);
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, leftLampX - 8f, lampFrontY - 6f,
+                16f, 12f, hlHalo);
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, rightLampX - 8f, lampFrontY - 6f,
+                16f, 12f, hlHalo);
+        rect(ctx, leftLampX - 4f, lampFrontY - 1.5f, 8f, 2.5f, hlCore);
+        rect(ctx, rightLampX - 4f, lampFrontY - 1.5f, 8f, 2.5f, hlCore);
 
-        // 6) Accent taillights at rear
+        // 5) Accent taillights at rear with soft radial bloom
         int tailRgb = appearance.accentLightRgb() >= 0
                 ? appearance.accentLightRgb() : FACTORY_GROUND_TAILLIGHT;
-        renderSoftGlow(ctx, left + 5f, top + carL - 3f, 12f, 3f, tailRgb, 0.75f, 2, 2.5f);
-        renderSoftGlow(ctx, left + carW - 17f, top + carL - 3f, 12f, 3f, tailRgb, 0.75f, 2, 2.5f);
-        rect(ctx, left + 6f, top + carL - 3f, 10f, 3f, withAlpha(tailRgb, 255));
-        rect(ctx, left + carW - 16f, top + carL - 3f, 10f, 3f, withAlpha(tailRgb, 255));
+        float tailY = carY + carH - 8f;
+        int tailHalo = withAlpha(tailRgb, 155);
+        int tailCore = withAlpha(tailRgb, 255);
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, cx - 23f, tailY - 6f,
+                20f, 14f, tailHalo);
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, cx + 3f, tailY - 6f,
+                20f, 14f, tailHalo);
+        rect(ctx, cx - 18f, tailY, 10f, 2.5f, tailCore);
+        rect(ctx, cx + 8f, tailY, 10f, 2.5f, tailCore);
     }
 
     private void renderAirPreview(IRenderContext ctx, float x, float y, float w, float h,
                                   double timeSeconds) {
         float cx = x + w * 0.5f;
         float cy = y + h * 0.45f;
+        float airW = 186f;
+        float airH = 124f;
+        float airX = cx - airW * 0.5f;
+        float airY = cy - airH * 0.5f;
 
-        // 1) Belly ambient glow
+        // 1) Smooth belly & swept wing-root ambient glow
         if (appearance.ambientEnabled() && appearance.ambientMode() != AmbientLightMode.OFF) {
             int ambientRgb = AppearanceColorMath.resolveAmbientRgb(appearance, timeSeconds);
             float ambientAlpha = AppearanceColorMath.resolveAmbientAlpha(appearance, timeSeconds);
-            renderSoftGlow(ctx, cx - 22f, cy - 18f, 44f, 42f,
-                    ambientRgb, ambientAlpha, 5, 5.5f);
+            int glowArgb = withAlpha(ambientRgb, Math.round(ambientAlpha * 215f));
+            textured(ctx, GarageTexture.PREVIEW_GLOW_AIR,
+                    cx - 102f, cy - 72f, 204f, 148f, glowArgb);
         }
 
-        // 2) Animated performance smoke ribbon behind tail (+Y = aft)
+        // 2) Billowing volumetric smoke puffs drifting behind exhaust (+Y = aft)
         if (appearance.smokeEnabled()) {
-            renderSmokePreview(ctx, cx, cy + 40f, (y + h - 18f) - (cy + 40f),
-                    appearance.smokeRgb(), timeSeconds);
+            float tailOriginY = airY + airH - 10f;
+            float availLength = (y + h - 16f) - tailOriginY;
+            renderSmokePreview(ctx, cx, tailOriginY, availLength, appearance.smokeRgb(),
+                    timeSeconds);
         }
 
-        // 3) Landing / taxi light cone forward (-Y = nose)
+        // 3) Smooth straight-edged nose landing / taxi light cone (-Y = forward)
         int landingRgb = appearance.primaryLightRgb() >= 0
                 ? appearance.primaryLightRgb() : FACTORY_AIR_LANDING;
-        renderBeamCone(ctx, cx, cy - 44f, 36f, 5f, 26f, landingRgb, 0.55f);
+        float noseY = airY + 10f;
+        textured(ctx, GarageTexture.PREVIEW_BEAM_CONE,
+                cx - 18f, noseY - 46f, 36f, 47f, withAlpha(landingRgb, 200));
 
-        // 4) Swept-wing aircraft silhouette
-        // Main wings
-        for (int i = 0; i < 6; i++) {
-            float wingW = 36f + i * 24f;
-            float wingY = cy - 12f + i * 4f;
-            rect(ctx, cx - wingW * 0.5f, wingY, wingW, 5f, BODY_FILL);
-        }
-        rect(ctx, cx - 78f, cy + 8f, 156f, 6f, BODY_FILL);
-        rect(ctx, cx - 78f, cy + 8f, 156f, 1f, BODY_STROKE);
-        rect(ctx, cx - 78f, cy + 13f, 156f, 1f, BODY_STROKE);
+        // 4) 4xSSAA smooth swept-wing jet silhouette (zero staircase wings)
+        textured(ctx, GarageTexture.PREVIEW_AIR_TOP, airX, airY, airW, airH, WHITE);
 
-        // Horizontal tailplane
-        rect(ctx, cx - 28f, cy + 31f, 56f, 6f, BODY_FILL);
-        outline(ctx, cx - 28f, cy + 31f, 56f, 6f, 1f, BODY_STROKE);
+        // 5) Nose landing emitter bloom
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, cx - 7f, noseY - 6f,
+                14f, 12f, withAlpha(landingRgb, 145));
+        rect(ctx, cx - 2.5f, noseY - 1.5f, 5f, 2.5f, withAlpha(landingRgb, 255));
 
-        // Fuselage
-        rect(ctx, cx - 8f, cy - 38f, 16f, 76f, BODY_FILL);
-        rect(ctx, cx - 5f, cy - 44f, 10f, 8f, BODY_FILL);
-        outline(ctx, cx - 8f, cy - 38f, 16f, 76f, 1f, BODY_STROKE);
-        // Cockpit canopy
-        rect(ctx, cx - 5f, cy - 28f, 10f, 18f, GLASS_FILL);
-        outline(ctx, cx - 5f, cy - 28f, 10f, 18f, 1f, 0xFF475063);
-        // Vertical fin spine
-        rect(ctx, cx - 1f, cy + 20f, 2f, 20f, BODY_STROKE);
+        // 6) Factory-locked red/green wingtip navigation lights
+        float wingtipY = airY + 71f;
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, cx - 87f, wingtipY - 5f,
+                11f, 11f, withAlpha(NAV_PORT_RED, 150));
+        rect(ctx, cx - 83f, wingtipY - 1f, 3f, 3f, withAlpha(NAV_PORT_RED, 255));
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, cx + 76f, wingtipY - 5f,
+                11f, 11f, withAlpha(NAV_STARBOARD_GREEN, 150));
+        rect(ctx, cx + 80f, wingtipY - 1f, 3f, 3f, withAlpha(NAV_STARBOARD_GREEN, 255));
 
-        // 5) Landing light emitter on nose
-        rect(ctx, cx - 3f, cy - 45f, 6f, 3f, withAlpha(landingRgb, 255));
-
-        // 6) Factory-locked red/green navigation wingtip lights
-        rect(ctx, cx - 80f, cy + 9f, 3f, 3f, NAV_PORT_RED);
-        rect(ctx, cx + 77f, cy + 9f, 3f, 3f, NAV_STARBOARD_GREEN);
-
-        // 7) Accent strobe / beacon markers (wingtips + dorsal)
+        // 7) Accent strobe / beacon markers (wingtips + dorsal beacon)
         int accentRgb = appearance.accentLightRgb() >= 0
                 ? appearance.accentLightRgb() : FACTORY_AIR_STROBE;
         float pulse = 0.65f + 0.35f * (float) (0.5 - 0.5 * Math.cos(timeSeconds * Math.PI * 1.2));
-        renderSoftGlow(ctx, cx - 77f, cy + 11f, 3f, 3f, accentRgb, pulse * 0.85f, 2, 2.5f);
-        renderSoftGlow(ctx, cx + 74f, cy + 11f, 3f, 3f, accentRgb, pulse * 0.85f, 2, 2.5f);
-        renderSoftGlow(ctx, cx - 2f, cy + 4f, 4f, 4f, accentRgb, pulse * 0.85f, 2, 2.5f);
-        rect(ctx, cx - 2f, cy + 4f, 4f, 4f, withAlpha(accentRgb, 255));
+        int strobeHalo = withAlpha(accentRgb, Math.round(pulse * 185f));
+        int strobeCore = withAlpha(accentRgb, 255);
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, cx - 87f, wingtipY + 1f,
+                12f, 12f, strobeHalo);
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, cx + 75f, wingtipY + 1f,
+                12f, 12f, strobeHalo);
+        textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, cx - 8f, airY + 54f,
+                16f, 16f, strobeHalo);
+        rect(ctx, cx - 1.5f, airY + 60.5f, 3f, 3f, strobeCore);
     }
 
     private void renderSmokePreview(IRenderContext ctx, float originX, float originY, float length,
                                     int rgb, double timeSeconds) {
-        if (length <= 4f) {
+        if (length <= 6f) {
             return;
         }
-        int steps = 16;
-        float stepH = length / steps;
-        for (int i = 0; i < steps; i++) {
-            float t = i / (float) (steps - 1);
-            float sway = (float) Math.sin(t * 5.2 - timeSeconds * 4.5) * (2.5f + t * 5.5f);
-            float width = 8f + t * 24f;
-            float alpha = (1f - t * 0.82f) * 0.72f;
-            float sy = originY + i * stepH;
-            // Soft outer wisp + denser core
-            rect(ctx, originX + sway - width * 0.5f, sy, width, stepH + 1f,
-                    withAlpha(rgb, Math.round(alpha * 110f)));
-            rect(ctx, originX + sway - width * 0.28f, sy, width * 0.56f, stepH + 1f,
-                    withAlpha(rgb, Math.round(alpha * 220f)));
-        }
-    }
-
-    private void renderBeamCone(IRenderContext ctx, float originX, float originY, float length,
-                                float startWidth, float endWidth, int rgb, float maxAlpha) {
-        int slices = 14;
-        float sliceH = length / slices;
-        for (int i = 0; i < slices; i++) {
-            float t = i / (float) slices;
-            float width = startWidth + (endWidth - startWidth) * t;
-            float fade = (1f - t) * (1f - t) * maxAlpha;
-            int alpha = Math.round(255f * Math.max(0f, Math.min(1f, fade)));
-            if (alpha <= 2) {
+        int puffs = 22;
+        for (int i = 0; i < puffs; i++) {
+            float t = i / (float) (puffs - 1);
+            // Organic billowing wave with subtle cross-wind eddy so puffs visibly expand and diffuse
+            float primarySway = (float) Math.sin(t * 4.8 - timeSeconds * 3.8) * (1.8f + t * 8.5f);
+            float eddy = (float) Math.cos(t * 9.3 - timeSeconds * 2.4 + i * 0.7) * (t * 2.4f);
+            float size = 9f + (float) Math.pow(t, 0.78) * 26f;
+            float fadeIn = Math.min(1f, 0.55f + t * 4.5f);
+            float fadeOut = 1f - t * t * 0.88f;
+            float alpha = fadeIn * fadeOut * 0.58f;
+            int packedAlpha = Math.round(255f * Math.max(0f, Math.min(1f, alpha)));
+            if (packedAlpha <= 3) {
                 continue;
             }
-            float sy = originY - (i + 1) * sliceH;
-            rect(ctx, originX - width * 0.5f, sy, width, sliceH + 0.5f, withAlpha(rgb, alpha));
+            float px = originX + primarySway + eddy - size * 0.5f;
+            float py = originY + t * length - size * 0.35f;
+            textured(ctx, GarageTexture.PREVIEW_SMOKE_PUFF, px, py, size, size,
+                    withAlpha(rgb, packedAlpha));
         }
     }
 
-    private void renderSoftGlow(IRenderContext ctx, float x, float y, float w, float h, int rgb,
-                                float alpha, int layers, float step) {
-        if (alpha <= 0.01f) {
+    private void textured(IRenderContext ctx, String textureId, float x, float y, float w, float h,
+                          int argb) {
+        if (w <= 0f || h <= 0f) {
             return;
         }
-        for (int i = layers; i >= 1; i--) {
-            float pad = i * step;
-            float layerFade = alpha * (1f - (i - 1f) / layers) * 0.34f;
-            int packedAlpha = Math.round(255f * Math.max(0f, Math.min(1f, layerFade)));
-            if (packedAlpha > 2) {
-                rect(ctx, x - pad, y - pad, w + pad * 2f, h + pad * 2f,
-                        withAlpha(rgb, packedAlpha));
-            }
-        }
+        ctx.submitTexture(textureId, rect(x, y, w, h), argb);
     }
 
     private void renderSummaryCards(IRenderContext ctx, float x, float y, double timeSeconds) {
@@ -378,7 +346,6 @@ final class AppearancePreviewPanel extends GarageWidget {
                              int rgb, boolean active) {
         rect(ctx, x, y, CARD_W, CARD_H, CARD_BG);
         outline(ctx, x, y, CARD_W, CARD_H, 1f, CARD_BORDER);
-        // Color swatch pill
         rect(ctx, x + 7f, y + 9f, 20f, 20f, withAlpha(rgb, 255));
         outline(ctx, x + 7f, y + 9f, 20f, 20f, 1f, active ? 0xFFB5BDCB : 0xFF474C56);
         text(ctx, title, x + 33f, y + 6f, TypeRole.CAPTION, MUTED);

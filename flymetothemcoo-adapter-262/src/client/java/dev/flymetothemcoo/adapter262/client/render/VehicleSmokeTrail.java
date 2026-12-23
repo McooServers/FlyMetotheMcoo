@@ -15,19 +15,28 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * Client-only AIR performance smoke ribbon state (Phase 7A).
+ * Client-only AIR performance smoke state (Phase 7A, volumetric redesign in Issue 18).
  *
- * <p>No particle types and no network traffic: samples are pure client-side positions emitted
- * while the appearance enables smoke and the aircraft is airborne or moving. Turning smoke off
- * simply stops sampling; existing ribbons decay naturally over {@link #LIFETIME_TICKS} ticks.</p>
+ * <p>The old trail stored one camera-facing ribbon sample per tick, which is why fast jets looked
+ * like a smooth towed band. The redesigned trail keeps a pre-allocated ring buffer of independent
+ * puffs per emitter. Each puff carries its own birth tick, turbulent drift velocity, rotation and
+ * size scale, and high-speed segments are sub-stepped so no gaps can appear between ticks.</p>
+ *
+ * <p>No particle types and no network traffic: puffs are pure client-side positions emitted while
+ * the appearance enables smoke. Turning smoke off simply stops sampling; existing puffs decay
+ * naturally over {@link #LIFETIME_TICKS} ticks (9 seconds at 20 TPS).</p>
  */
 public final class VehicleSmokeTrail {
-    /** 3.0 s at 20 TPS; inside the 50..65 tick design window. */
-    static final int LIFETIME_TICKS = 60;
-    public static final double VIEW_DISTANCE = 96.0;
-    static final double MAX_LENGTH = 64.0;
+    /** 9.0 s at 20 TPS; three times the previous ribbon lifetime. */
+    static final int LIFETIME_TICKS = 180;
+    public static final double VIEW_DISTANCE = 220.0;
+    static final double MAX_LENGTH = 260.0;
+    /** Hard per-plume cap; 320 pre-allocated puffs keep the trail dense and reuse old slots. */
+    static final int MAX_PUFFS = 320;
     private static final double SNAP_DISTANCE = 8.0;
-    private static final float RADIANS = (float) (Math.PI / 180.0);
+    private static final double SUB_STEP_THRESHOLD = 0.45;
+    private static final double SUB_STEP_DIVISOR = 0.55;
+    private static final int MAX_SUB_STEPS = 3;
 
     final Plume[] plumes;
     private final Quaternionf attitude = new Quaternionf();
@@ -36,10 +45,10 @@ public final class VehicleSmokeTrail {
     private double lastX = Double.NaN;
     private double lastY;
     private double lastZ;
-    private AABB bounds;
+    AABB bounds;
     private boolean boundsComputed;
 
-    private VehicleSmokeTrail(List<TrailEmitterConfig> emitters) {
+    VehicleSmokeTrail(List<TrailEmitterConfig> emitters) {
         plumes = new Plume[emitters.size()];
         for (int i = 0; i < plumes.length; i++) {
             plumes[i] = new Plume(emitters.get(i));
@@ -93,6 +102,9 @@ public final class VehicleSmokeTrail {
         double x = state.posX;
         double y = state.posY;
         double z = state.posZ;
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+            return;
+        }
         if (distanceSquared(lastX, lastY, lastZ, x, y, z) > SNAP_DISTANCE * SNAP_DISTANCE) {
             for (Plume plume : plumes) {
                 plume.clear();
@@ -109,32 +121,60 @@ public final class VehicleSmokeTrail {
         if (!emitting) {
             for (Plume plume : plumes) {
                 plume.emitting = false;
+                plume.hasLast = false;
             }
             return;
         }
         WingWake.rotate(attitude, state.yaw, state.pitch, state.roll);
         for (Plume plume : plumes) {
-            if (!plume.emitting && !plume.hasLiveSample(tick)) {
+            if (!plume.emitting && !plume.hasLivePuff(tick)) {
                 plume.run++;
             }
             TrailEmitterConfig emitter = plume.emitter;
             attitude.transform(offset.set(emitter.x(), emitter.y(), emitter.z()));
-            plume.add(tick, x + offset.x, y + offset.y, z + offset.z);
+            double tipX = x + offset.x;
+            double tipY = y + offset.y;
+            double tipZ = z + offset.z;
+            double segment = plume.hasLast
+                    ? Math.sqrt(distanceSquared(plume.lastX, plume.lastY, plume.lastZ,
+                    tipX, tipY, tipZ)) : 0.0;
+            if (plume.hasLast && segment > SNAP_DISTANCE) {
+                // Teleport/respawn: drop history rather than drawing a bridge across the world.
+                plume.clear();
+                plume.run++;
+            }
+            if (plume.hasLast && segment > SUB_STEP_THRESHOLD) {
+                int steps = Math.min(MAX_SUB_STEPS,
+                        (int) Math.ceil(segment / SUB_STEP_DIVISOR));
+                steps = Math.max(1, steps);
+                for (int step = 1; step <= steps; step++) {
+                    float fraction = step / (float) steps;
+                    plume.add(tick - 1f + fraction,
+                            plume.lastX + (tipX - plume.lastX) * fraction,
+                            plume.lastY + (tipY - plume.lastY) * fraction,
+                            plume.lastZ + (tipZ - plume.lastZ) * fraction);
+                }
+            } else {
+                plume.add(tick - 1f, tipX, tipY, tipZ);
+            }
+            plume.lastX = tipX;
+            plume.lastY = tipY;
+            plume.lastZ = tipZ;
+            plume.hasLast = true;
             plume.emitting = true;
         }
     }
 
     public boolean hasTrail() {
         for (Plume plume : plumes) {
-            if (plume.count > 0 && (plume.emitting || plume.count >= 2)
-                    && tick - plume.newest().tick <= LIFETIME_TICKS + 1) {
+            if (plume.count > 0 && tick - plume.newest().birthTick <= LIFETIME_TICKS + 1) {
                 return true;
             }
         }
         return false;
     }
 
-    /** Keeps the ribbon visible while a turn moves the aircraft itself outside the frustum. */
+    /** Keeps the puff cloud visible while a turn moves the aircraft itself outside the frustum. */
     public boolean isVisible(Frustum frustum, double cameraX, double cameraY, double cameraZ) {
         if (distanceSquared(lastX, lastY, lastZ, cameraX, cameraY, cameraZ)
                 >= VIEW_DISTANCE * VIEW_DISTANCE) {
@@ -143,10 +183,10 @@ public final class VehicleSmokeTrail {
         if (!boundsComputed) {
             updateBounds();
         }
-        return bounds != null && frustum.isVisible(bounds);
+        return frustum != null && bounds != null && frustum.isVisible(bounds);
     }
 
-    private void updateBounds() {
+    void updateBounds() {
         boundsComputed = true;
         double minX = Double.POSITIVE_INFINITY;
         double minY = minX;
@@ -156,24 +196,26 @@ public final class VehicleSmokeTrail {
         double maxZ = maxX;
         for (Plume plume : plumes) {
             for (int i = 0; i < plume.count; i++) {
-                Sample point = plume.previous(i);
-                if (tick - point.tick > LIFETIME_TICKS + 1) {
+                Puff puff = plume.previous(i);
+                if (tick - puff.birthTick > LIFETIME_TICKS + 1) {
                     break;
                 }
-                if (distanceSquared(lastX, lastY, lastZ, point.x, point.y, point.z)
+                if (distanceSquared(lastX, lastY, lastZ, puff.x, puff.y, puff.z)
                         <= MAX_LENGTH * MAX_LENGTH) {
-                    minX = Math.min(minX, point.x);
-                    minY = Math.min(minY, point.y);
-                    minZ = Math.min(minZ, point.z);
-                    maxX = Math.max(maxX, point.x);
-                    maxY = Math.max(maxY, point.y);
-                    maxZ = Math.max(maxZ, point.z);
+                    minX = Math.min(minX, puff.x);
+                    minY = Math.min(minY, puff.y);
+                    minZ = Math.min(minZ, puff.z);
+                    maxX = Math.max(maxX, puff.x);
+                    maxY = Math.max(maxY, puff.y);
+                    maxZ = Math.max(maxZ, puff.z);
                 }
             }
         }
+        // Expanded puffs reach roughly 2.2 blocks radius; 4.5 blocks of padding keeps the whole
+        // billowing cloud inside the culling box even at the far end of a 260-block arc.
         bounds = minX <= maxX
-                ? new AABB(minX - 4.0, minY - 4.0, minZ - 4.0,
-                        maxX + 4.0, maxY + 4.0, maxZ + 4.0)
+                ? new AABB(minX - 4.5, minY - 4.5, minZ - 4.5,
+                        maxX + 4.5, maxY + 4.5, maxZ + 4.5)
                 : null;
     }
 
@@ -186,39 +228,53 @@ public final class VehicleSmokeTrail {
 
     static final class Plume {
         final TrailEmitterConfig emitter;
-        private final Sample[] buffer;
+        private final Puff[] buffer;
         private int next;
         int count;
         int run;
         boolean emitting;
+        double lastX;
+        double lastY;
+        double lastZ;
+        boolean hasLast;
+        private int serial;
 
         Plume(TrailEmitterConfig emitter) {
             this.emitter = emitter;
-            buffer = new Sample[LIFETIME_TICKS + 2];
+            buffer = new Puff[MAX_PUFFS];
             for (int i = 0; i < buffer.length; i++) {
-                buffer[i] = new Sample();
+                buffer[i] = new Puff();
             }
         }
 
-        Sample newest() {
+        Puff newest() {
             return previous(0);
         }
 
-        Sample previous(int ageIndex) {
+        Puff previous(int ageIndex) {
             return buffer[(next - 1 - ageIndex + buffer.length) % buffer.length];
         }
 
-        boolean hasLiveSample(int tickNow) {
-            return count > 0 && tickNow - newest().tick <= LIFETIME_TICKS;
+        boolean hasLivePuff(int tickNow) {
+            return count > 0 && tickNow - newest().birthTick <= LIFETIME_TICKS;
         }
 
-        void add(int tickNow, double x, double y, double z) {
-            Sample sample = buffer[next];
-            sample.tick = tickNow;
-            sample.run = run;
-            sample.x = x;
-            sample.y = y;
-            sample.z = z;
+        void add(float birthTick, double x, double y, double z) {
+            Puff puff = buffer[next];
+            puff.x = x;
+            puff.y = y;
+            puff.z = z;
+            puff.birthTick = birthTick;
+            int hash = mix(serial++ * 0x9E3779B9 ^ Float.floatToIntBits(birthTick));
+            float spread = 0.025f + unit(hash, 0) * 0.02f;
+            puff.vx = signedUnit(hash, 8) * spread;
+            puff.vy = signedUnit(hash, 16) * spread * 0.6f + 0.004f;
+            puff.vz = signedUnit(hash, 24) * spread;
+            int hash2 = mix(hash);
+            puff.baseRotation = unit(hash2, 0) * (float) (Math.PI * 2.0);
+            float spinMagnitude = 0.02f + unit(hash2, 8) * 0.03f;
+            puff.spinRate = unit(hash2, 16) < 0.5f ? -spinMagnitude : spinMagnitude;
+            puff.sizeScale = 0.85f + unit(hash2, 24) * 0.4f;
             next = (next + 1) % buffer.length;
             count = Math.min(count + 1, buffer.length);
         }
@@ -226,14 +282,38 @@ public final class VehicleSmokeTrail {
         void clear() {
             count = 0;
             emitting = false;
+            hasLast = false;
+        }
+
+        private static int mix(int value) {
+            int x = value;
+            x ^= x >>> 16;
+            x *= 0x7FEB352D;
+            x ^= x >>> 15;
+            x *= 0x846CA68B;
+            x ^= x >>> 16;
+            return x;
+        }
+
+        private static float unit(int hash, int shift) {
+            return ((hash >>> shift) & 0xFF) / 255f;
+        }
+
+        private static float signedUnit(int hash, int shift) {
+            return unit(hash, shift) * 2f - 1f;
         }
     }
 
-    static final class Sample {
+    static final class Puff {
         double x;
         double y;
         double z;
-        int tick;
-        int run;
+        float vx;
+        float vy;
+        float vz;
+        float birthTick;
+        float baseRotation;
+        float spinRate;
+        float sizeScale;
     }
 }

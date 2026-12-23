@@ -19,7 +19,11 @@ import org.joml.Vector4f;
  * Samples aircraft and spaceship wakes, with vanilla trails for the other profiles and wheels.
  */
 final class VehicleTrailController {
-    private static final double MAX_DISTANCE_SQ = WingWake.VIEW_DISTANCE * WingWake.VIEW_DISTANCE;
+    /** Smoke puffs live much farther than the delicate wing-wake ribbon. */
+    private static final double SMOKE_DISTANCE_SQ =
+            VehicleSmokeTrail.VIEW_DISTANCE * VehicleSmokeTrail.VIEW_DISTANCE;
+    private static final double WAKE_DISTANCE_SQ =
+            WingWake.VIEW_DISTANCE * WingWake.VIEW_DISTANCE;
     /** Main-thread scratch objects: zero hot-path allocation besides the particles themselves. */
     private static final Matrix4f TRANSFORM = new Matrix4f();
     private static final Vector4f LOCAL = new Vector4f();
@@ -48,7 +52,8 @@ final class VehicleTrailController {
             double dx = state.posX - camera.getX();
             double dy = state.posY - camera.getY();
             double dz = state.posZ - camera.getZ();
-            if (dx * dx + dy * dy + dz * dz > MAX_DISTANCE_SQ) {
+            double distanceSq = dx * dx + dy * dy + dz * dz;
+            if (distanceSq > SMOKE_DISTANCE_SQ) {
                 state.wingWake = null;
                 state.smokeTrail = null;
                 continue;
@@ -64,6 +69,10 @@ final class VehicleTrailController {
                 }
             } else {
                 state.smokeTrail = null;
+            }
+            if (distanceSq > WAKE_DISTANCE_SQ) {
+                state.wingWake = null;
+                continue;
             }
             if (state.config.trails().isEmpty()) {
                 state.wingWake = null;

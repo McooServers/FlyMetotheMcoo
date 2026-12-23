@@ -97,6 +97,43 @@ class PackZipLoaderTest {
     }
 
     @Test
+    void excessPackPresetsStillLoadWithNonFatalWarnings(@TempDir Path root) throws Exception {
+        Path pack = root.resolve("preset_pack.zip");
+        String base = validManifestJsonc("t2test:preset_pack", "p.bbmodel", "p.png",
+                "\"vanilla_furnace_fuel\"");
+        String presets = """
+                  "tuning": {"presets": [
+                    {"name": "T1"}, {"name": "T2"}, {"name": "T3"},
+                    {"name": "T4"}, {"name": "T5"}, {"name": "T6"}
+                  ]},
+                  "appearance_presets": [
+                    {"name": "A1"}, {"name": "A2"}, {"name": "A3"},
+                    {"name": "A4"}, {"name": "A5"}, {"name": "A6"}
+                  ]
+                }
+                """;
+        String json = base.substring(0, base.lastIndexOf('}')) + presets;
+        writeZip(pack, json, "p.bbmodel", minimalBbmodel("p.png"),
+                "textures/p.png", minimalPng(2, 2, (byte) 0x20));
+
+        var result = PackZipLoader.loadZip(pack, LOGGER);
+        assertTrue(result.succeeded(), () -> "capped presets must not reject the pack: " + result.error());
+        assertTrue(result.value().warnings().size() >= 2,
+                "both lists must expose non-fatal cap warnings");
+        assertEquals(4, result.value().definition().tuningPresets().size());
+        assertEquals(4, result.value().definition().appearancePresets().size());
+
+        Path packsDir = root.resolve("flymetothemcoo/packs");
+        Files.createDirectories(packsDir);
+        Files.move(pack, packsDir.resolve("preset_pack.zip"));
+        DefinitionManager.set(VehicleDefinitionRegistry.empty());
+        ReloadReport report = DefinitionManager.reloadWithReport(root, LOGGER);
+        assertEquals(1, report.loadedCount());
+        assertTrue(report.warnings().size() >= 2,
+                "reload report must carry the non-fatal preset warnings");
+    }
+
+    @Test
     void rejectsPathTraversalAndMissingLicenseOrMaterials(@TempDir Path root) throws Exception {
         Path evilZip = root.resolve("evil.zip");
         Map<String, byte[]> evilEntries = new LinkedHashMap<>();

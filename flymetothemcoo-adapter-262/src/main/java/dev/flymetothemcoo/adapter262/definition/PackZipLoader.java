@@ -97,8 +97,9 @@ public final class PackZipLoader {
             }
 
             PackManifestInfo manifestInfo = manifestResult.info();
-            VehicleDefinition definition = DefinitionLoader.parsePackDefinition(
+            DefinitionLoader.PackParseResult parsed = DefinitionLoader.parsePackDefinitionWithWarnings(
                     root, sourceKey + "!" + entryName, manifestInfo, lang.lang(), logger);
+            VehicleDefinition definition = parsed.definition();
 
             VehicleType manifestType = manifestResult.manifest() == null
                     ? null : manifestResult.manifest().vehicleType();
@@ -192,7 +193,8 @@ public final class PackZipLoader {
                     manifestResult.manifest() == null ? 0 : manifestResult.manifest().packFormat(),
                     entries.size(), assets.size());
             return EntryResult.success(sourceKey, definition.id(),
-                    new LoadedPack(sourceKey, manifestResult.manifest(), definition, assets));
+                    new LoadedPack(sourceKey, manifestResult.manifest(), definition, assets,
+                            parsed.warnings()));
         } catch (IllegalArgumentException exception) {
             return EntryResult.failure(sourceKey, "event=pack.reject archive=" + archiveName
                     + " reason=" + safeMessage(exception));

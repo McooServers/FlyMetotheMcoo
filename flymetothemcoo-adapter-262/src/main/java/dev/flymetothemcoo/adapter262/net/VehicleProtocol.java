@@ -11,10 +11,12 @@ import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
 import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
+import dev.flymetothemcoo.core.appearance.OfficialAppearancePresets.AppearancePreset;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.GroundTuningAxes;
+import dev.flymetothemcoo.core.physics.OfficialTuningPresets.TuningPreset;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -82,6 +84,8 @@ public final class VehicleProtocol {
     public static final int MAX_REQUEST_ID_CHARS = 64;
     public static final int MAX_MESSAGE_KEY_CHARS = 128;
     public static final int MAX_PREVIEW_ENTRIES = 64;
+    /** Hard network cap for pack-authored tuning/appearance preset lists. */
+    public static final int MAX_PRESETS = 4;
     /** Must stay >= the largest legitimate {@code definition.id} (PackSecurity 128). */
     public static final int MAX_DEFINITION_ID_CHARS = 128;
     /** UUID string form is exactly 36 chars; keep the historical wire cap. */
@@ -291,6 +295,8 @@ public final class VehicleProtocol {
                         }
                         writeTuningBounds(buffer, def.tuningBounds());
                         writeTuningStock(buffer, def.stockValues());
+                        writePackTuningPresets(buffer, def.packTuningPresets());
+                        writePackAppearancePresets(buffer, def.packAppearancePresets());
                     }
                     buffer.writeVarInt(payload.instances.size());
                     for (InstView inst : payload.instances) {
@@ -355,10 +361,14 @@ public final class VehicleProtocol {
                         }
                         TuningBoundsView tuningBounds = readTuningBounds(buffer);
                         TuningStockView stockValues = readTuningStock(buffer);
+                        List<TuningPreset> packTuningPresets = readPackTuningPresets(buffer);
+                        List<AppearancePreset> packAppearancePresets =
+                                readPackAppearancePresets(buffer);
                         defs.add(new DefView(id, name, nameKey, type, researchLevels, unlocked, submitted,
                                 craftMaterials, repairMaterials, fuels, craftable, description,
                                 maxSpeed, maxAltitude, maxHealth, maxOwned, hasAfterburner,
-                                fuelCapacity, tuningBounds, flightProfile, stockValues));
+                                fuelCapacity, tuningBounds, flightProfile, stockValues,
+                                packTuningPresets, packAppearancePresets));
                     }
                     int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);
@@ -411,6 +421,87 @@ public final class VehicleProtocol {
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
         }
+    }
+
+    private static void writePackTuningPresets(RegistryFriendlyByteBuf buffer,
+                                               List<TuningPreset> presets) {
+        List<TuningPreset> value = presets == null ? List.of() : presets;
+        int count = Math.min(MAX_PRESETS, value.size());
+        buffer.writeVarInt(count);
+        for (int index = 0; index < count; index++) {
+            TuningPreset preset = value.get(index);
+            if (preset == null) {
+                buffer.writeUtf("", MAX_DEFINITION_ID_CHARS);
+                buffer.writeUtf("", MAX_LANG_KEY_CHARS);
+                buffer.writeUtf("", MAX_DISPLAY_NAME_CHARS);
+                buffer.writeUtf("", MAX_LANG_KEY_CHARS);
+                buffer.writeUtf("", MAX_DESCRIPTION_CHARS);
+                writeTuning(buffer, VehicleTuning.STOCK);
+                continue;
+            }
+            buffer.writeUtf(nullToEmpty(preset.id()), MAX_DEFINITION_ID_CHARS);
+            buffer.writeUtf(nullToEmpty(preset.nameKey()), MAX_LANG_KEY_CHARS);
+            buffer.writeUtf(nullToEmpty(preset.fallbackName()), MAX_DISPLAY_NAME_CHARS);
+            buffer.writeUtf(nullToEmpty(preset.descKey()), MAX_LANG_KEY_CHARS);
+            buffer.writeUtf(nullToEmpty(preset.fallbackDesc()), MAX_DESCRIPTION_CHARS);
+            writeTuning(buffer, preset.tuning());
+        }
+    }
+
+    private static List<TuningPreset> readPackTuningPresets(RegistryFriendlyByteBuf buffer) {
+        int count = Math.min(MAX_PRESETS, Math.max(0, buffer.readVarInt()));
+        List<TuningPreset> result = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            String id = ProtocolStrings.readBounded(buffer, MAX_DEFINITION_ID_CHARS);
+            String nameKey = ProtocolStrings.readBounded(buffer, MAX_LANG_KEY_CHARS);
+            String fallbackName = ProtocolStrings.readBounded(buffer, MAX_DISPLAY_NAME_CHARS);
+            String descKey = ProtocolStrings.readBounded(buffer, MAX_LANG_KEY_CHARS);
+            String fallbackDesc = ProtocolStrings.readBounded(buffer, MAX_DESCRIPTION_CHARS);
+            result.add(new TuningPreset(id, nameKey, fallbackName, descKey, fallbackDesc,
+                    readTuning(buffer)));
+        }
+        return List.copyOf(result);
+    }
+
+    private static void writePackAppearancePresets(RegistryFriendlyByteBuf buffer,
+                                                   List<AppearancePreset> presets) {
+        List<AppearancePreset> value = presets == null ? List.of() : presets;
+        int count = Math.min(MAX_PRESETS, value.size());
+        buffer.writeVarInt(count);
+        for (int index = 0; index < count; index++) {
+            AppearancePreset preset = value.get(index);
+            if (preset == null) {
+                buffer.writeUtf("", MAX_DEFINITION_ID_CHARS);
+                buffer.writeUtf("", MAX_LANG_KEY_CHARS);
+                buffer.writeUtf("", MAX_DISPLAY_NAME_CHARS);
+                buffer.writeUtf("", MAX_LANG_KEY_CHARS);
+                buffer.writeUtf("", MAX_DESCRIPTION_CHARS);
+                AppearanceCodec.write(buffer, null);
+                continue;
+            }
+            buffer.writeUtf(nullToEmpty(preset.id()), MAX_DEFINITION_ID_CHARS);
+            buffer.writeUtf(nullToEmpty(preset.nameKey()), MAX_LANG_KEY_CHARS);
+            buffer.writeUtf(nullToEmpty(preset.fallbackName()), MAX_DISPLAY_NAME_CHARS);
+            buffer.writeUtf(nullToEmpty(preset.descKey()), MAX_LANG_KEY_CHARS);
+            buffer.writeUtf(nullToEmpty(preset.fallbackDesc()), MAX_DESCRIPTION_CHARS);
+            AppearanceCodec.write(buffer, preset.appearance());
+        }
+    }
+
+    private static List<AppearancePreset> readPackAppearancePresets(
+            RegistryFriendlyByteBuf buffer) {
+        int count = Math.min(MAX_PRESETS, Math.max(0, buffer.readVarInt()));
+        List<AppearancePreset> result = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            String id = ProtocolStrings.readBounded(buffer, MAX_DEFINITION_ID_CHARS);
+            String nameKey = ProtocolStrings.readBounded(buffer, MAX_LANG_KEY_CHARS);
+            String fallbackName = ProtocolStrings.readBounded(buffer, MAX_DISPLAY_NAME_CHARS);
+            String descKey = ProtocolStrings.readBounded(buffer, MAX_LANG_KEY_CHARS);
+            String fallbackDesc = ProtocolStrings.readBounded(buffer, MAX_DESCRIPTION_CHARS);
+            result.add(new AppearancePreset(id, nameKey, fallbackName, descKey, fallbackDesc,
+                    AppearanceCodec.read(buffer)));
+        }
+        return List.copyOf(result);
     }
 
     private static void writeMaterials(RegistryFriendlyByteBuf buffer, List<MatView> materials,

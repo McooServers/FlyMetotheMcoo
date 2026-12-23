@@ -45,7 +45,18 @@ public final class DefinitionManager {
             VehicleDefinitionRegistry registry,
             Set<String> removedDefIds,
             List<String> errors,
-            int loadedCount) {
+            int loadedCount,
+            List<String> warnings) {
+        public ReloadReport {
+            errors = errors == null ? List.of() : List.copyOf(errors);
+            warnings = warnings == null ? List.of() : List.copyOf(warnings);
+        }
+
+        /** Compatibility constructor for callers that do not carry non-fatal warnings. */
+        public ReloadReport(VehicleDefinitionRegistry registry, Set<String> removedDefIds,
+                            List<String> errors, int loadedCount) {
+            this(registry, removedDefIds, errors, loadedCount, List.of());
+        }
     }
 
     public static VehicleDefinitionRegistry current() {
@@ -112,9 +123,16 @@ public final class DefinitionManager {
         currentAssetsBySha256 = Collections.unmodifiableMap(bySha);
         current = nextRegistry;
 
-        logger.info("Vehicle definitions reloaded: {} definition(s), {} pack asset(s), {} removed, {} error(s), version {}",
-                nextRegistry.size(), bySha.size(), plan.removedDefIds().size(), plan.errors().size(), version);
-        return new ReloadReport(nextRegistry, plan.removedDefIds(), plan.errors(), nextRegistry.size());
+        List<String> warnings = new ArrayList<>();
+        for (LoadedPack pack : plan.nextByDefId().values()) {
+            warnings.addAll(pack.warnings());
+        }
+        logger.info("Vehicle definitions reloaded: {} definition(s), {} pack asset(s), "
+                        + "{} removed, {} error(s), {} warning(s), version {}",
+                nextRegistry.size(), bySha.size(), plan.removedDefIds().size(),
+                plan.errors().size(), warnings.size(), version);
+        return new ReloadReport(nextRegistry, plan.removedDefIds(), plan.errors(),
+                nextRegistry.size(), warnings);
     }
 
     public static void set(VehicleDefinitionRegistry registry) {

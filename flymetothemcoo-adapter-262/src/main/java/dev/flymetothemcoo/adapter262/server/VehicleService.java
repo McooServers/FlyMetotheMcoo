@@ -895,7 +895,8 @@ public final class VehicleService {
                         maxSpeed, maxAltitude, definition.maxHealth(), definition.maxOwned(),
                         hasAfterburner, definition.fuelCapacity(),
                         tuningBoundsView(definition), definition.flightProfile(),
-                        tuningStockView(definition)));
+                        tuningStockView(definition), definition.tuningPresets(),
+                        definition.appearancePresets()));
             }
             for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
                 VehicleDefinition definition = DefinitionManager.current()

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.31（2026-12-23）**（Phase 7A Step 1：新增 `VehicleAppearance` 实例外观、`v4/apply_appearance` 与 `v4/proxy_appearance` 协议、`custom_slot` 灯组语义与 `smoke_emitters` AIR 表演拉烟喷口；`appearance` NBT 稀疏子标签；世界渲染新增通用底盘/氛围灯与客户端拉烟带）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.32（2026-12-23）**（Phase 7A：新增 `VehicleAppearance` 实例外观、`v4/apply_appearance` 与 `v4/proxy_appearance` 协议、`custom_slot` 灯组语义、`smoke_emitters` AIR 表演拉烟喷口、载具包内置 `tuning.presets` / `appearance_presets`（每类最多 4 套）与 reload 非致命告警；`appearance` NBT 稀疏子标签；世界渲染新增通用底盘/氛围灯与客户端拉烟带）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1188,6 +1188,14 @@ API 1.5 允许获胜地面提供方请求 `v4/control_drift`，布局同 `contro
 
 可选 `ground.drivetrain`（对象）启用 opt-in 驱动形式与限滑差速器：`layout` 必填（`FWD`/`RWD`/`AWD`）；`FWD`/`RWD` 的 `front_torque_ratio` 固定为 1/0 且不得显式声明；仅 `AWD` 可设 `front_torque_ratio`（`[0.05, 0.95]`，缺省 `0.5`）；`lsd_accel`/`lsd_coast` 为 `[0, 1]`（缺省 0，开放式差速器）。未声明该块的旧包保持原有行为；声明后 `GroundPhysicsSolver` 按四轮附着与限滑差速结算有效驱动力与偏航力矩，差速器调教经 `reconfigure` 在下一 tick 生效。
 
+#### 4.10.1 载具包内置预设（可选，`tuning.presets` / `appearance_presets`）
+
+载具包可在 `vehicle.jsonc` 中可选声明两类工坊预设；**每类最多 4 套，按数组从上到下优先保留**，超出部分忽略并产生非致命 reload 告警（不影响该包加载）。非空时 GUI 以包内预设覆盖 Mod 内置预设列表；原厂恢复仍由工坊底部的「恢复原厂」按钮独立提供。
+
+- `tuning.presets`（对象 `tuning` 内的数组）每项支持：可选 `id`（缺省 `pack_tuning_<序号>`）、必填非空 `name`（≤32 字符、控制字符剔除）、可选 `name_key`、可选 `description`（≤80 字符）与 `description_key`；legacy 8 轴 `gear_ratio`/`drift_balance`/`brake_bias`/`suspension`/`steering_ratio`/`diff_split`/`diff_accel`/`diff_coast`（缺省 `0f`）；可选嵌套 `advanced` 对象或同名平铺键（21 个 `GroundTuningAxes` snake_case 轴）。所有数值先 sanitize，再按该载具的 `ground.tuning_bounds`/`physics.tuning_bounds` 与 `ground.drivetrain` 通过 `VehicleTuning.clampTo(...)` 钳制；`AIR` 的高级轴不生效。
+- `appearance_presets`（顶层数组）每项支持：可选 `id`（缺省 `pack_appearance_<序号>`）、必填非空 `name`（≤32 字符）、可选 `name_key`、`description`（≤80 字符）与 `description_key`；`primary_light_rgb`/`accent_light_rgb` 支持 `"#RRGGBB"` 或整数（缺省 `-1` 原厂色）；`ambient_enabled`、`ambient_mode`（`OFF`/`STATIC`/`BREATHE`/`RAINBOW`/`DUAL_CYCLE`）、`ambient_primary_rgb`、`ambient_secondary_rgb`、`ambient_cycle_seconds`（钳制 `[2.0, 8.0]`）、`smoke_enabled`、`smoke_rgb`；GROUND 强制 `smoke_enabled=false`。
+- 单条预设格式错误只跳过该条并产生非致命告警，不拒绝整包；同一列表条目数超过 4 时记录 `event=pack.presets_capped` 结构化日志，并在 `/flymetothemcoo reload` 输出黄色非致命告警摘要。
+
 ```json
 "ground": {
   "profile": "OFFROAD",
@@ -1335,7 +1343,7 @@ reload 请求
 | C2S | `v4/apply_ground_tuning` | `ApplyGroundTuningPayload` | 事件驱动；专用令牌桶 6 burst / 2 Hz 补充 | `instanceId`、8 × 调教轴 float、`presetName`、`requestId`、可选尾随 21 × `GroundTuningAxes` 高级轴 float | GROUND 与 AIR 共用（通道名保留向后兼容）；全部轴必须有限且在 `[-1,1]`；尾随高级轴缺失时按 STOCK 解码，兼容旧客户端/旧 UI 调用点；AIR 的 3 个差速器轴与高级轴自动归零；`presetName` ≤ 48、`requestId` 为正 VarInt；复用共享 30 s 去重窗口，独立于 20 Hz 驾驶输入桶；服务端复查 owner/停稳/接地/包 bounds/drivetrain 后持久化并回发 `gui_state` |
 | C2S | `v4/apply_appearance` | `ApplyAppearancePayload` | 事件驱动；共享 GUI 令牌桶 8 burst / 5 Hz 补充 | `instanceId`、`requestId`、`appearance`（9 字段外观草稿） | 换色完全免费；服务端校验 owner/限频/`requestId` 30 s 去重；`appearance.sanitize(def.type())` 后稀疏落盘、同步在线 runtime 并广播 `v4/proxy_appearance`；最后回发 `gui_state` |
 | S2C | `v4/proxy_appearance` | `ProxyAppearancePayload` | tracking 建立/重绑时一次；外观/热开关变化时广播 | `entityId`、`ownerId`、`appearance` | 严格 `canSend`，绝不发给未装端玩家；绝不放入 10 Hz `proxy_telemetry`/`proxy_ground_telemetry` |
-| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`（含 `tuningBounds`：5 轴 min/max + drivetrain 原厂值 + `flightProfile` + `stockValues`）、`instances[]`（含持久化 `VehicleTuning`：8 基础轴 + `presetName` + 21 高级轴，以及 `appearance` 外观）、`favoriteDefIds` | 只发玩家本人可见数据；字符串按 §6.2 上限校验；AIR 定义填充 5 轴航空 bounds（`hasDrivetrain=false`），旧定义回退为 `LOCKED`/`STOCK`；`appearance` 缺省为原厂外观 |
+| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`（含 `tuningBounds`：5 轴 min/max + drivetrain 原厂值 + `flightProfile` + `stockValues` + `packTuningPresets` / `packAppearancePresets`，各最多 4 套）、`instances[]`（含持久化 `VehicleTuning`：8 基础轴 + `presetName` + 21 高级轴，以及 `appearance` 外观）、`favoriteDefIds` | 只发玩家本人可见数据；字符串按 §6.2 上限校验；AIR 定义填充 5 轴航空 bounds（`hasDrivetrain=false`），旧定义回退为 `LOCKED`/`STOCK`；`appearance` 缺省为原厂外观；包内预设列表按 `MAX_PRESETS=4` 编解码 |
 
 **位空间约定**：`ClientHelloPayload.capabilities` 使用 `CAPABILITY_*`（bit0 `HAS_HIORE`、bit1 `HAS_FLIGHT_SIM`、bit2 `HAS_GUI`、bit3 `HAS_HUD`、bit4 `CONTROL_AXES`、bit5 `BODY_AXES`、bit6 `ROTOR_AXES`、bit7 `SPACESHIP_AXES`）；`ServerHelloAckPayload.features` 使用 `FEATURE_*`（bit0 `ASSET_SYNC`、bit1 `GUI_OPS`、bit2 `AFTERBURNER`、bit3 `FLIGHT_SIM_HOOK`、bit4 `GROUND_PHYSICS`、bit5 `ACTUATORS`、bit6 `CONTROL_AXES`、bit7 `BODY_AXES`、bit8 `ROTOR_AXES`、bit9 `SPACESHIP_AXES`）。`ProxyGroundTelemetryPayload.flags` 低 13 位已分配（bit0–4：braking/reversing/handbraking/drifting/onGround；bit5–12：量化 `launchCharge`），**高 16 位空闲**，不得占用；所有未定义位接收端必须忽略。
 
@@ -1822,7 +1830,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.31`（2026-12-23） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.32`（2026-12-23） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -1915,4 +1923,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.31（2026-12-23）*
+*v1.32（2026-12-23）*

@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 /** Contract for the colour-coded multi-line {@code /flymetothemcoo reload} feedback. */
 class ReloadFeedbackFormatterTest {
-    private static final int BASE_LINES = 7;
+    private static final int BASE_LINES = 8;
 
     @Test
     void everyStatusOwnsItsOwnLineWithATitle() {
@@ -37,16 +37,18 @@ class ReloadFeedbackFormatterTest {
     @Test
     void positiveCountsUseTheirCategoryColours() {
         List<Component> lines = ReloadFeedbackFormatter.format(
-                4, 1, List.of("bad-pack.zip"), 2, 3, 4, 5);
+                4, 1, List.of("bad-pack.zip"), 2, 3, 4, 5, List.of("pack warning"));
 
-        assertEquals(BASE_LINES + 1, lines.size());
+        assertEquals(BASE_LINES + 2, lines.size());
         assertColor(lines.get(1), ChatFormatting.GREEN);  // loaded
         assertColor(lines.get(2), ChatFormatting.RED);    // errors
         assertColor(lines.get(3), ChatFormatting.YELLOW); // removed
         assertColor(lines.get(4), ChatFormatting.GOLD);   // proxies removed
         assertColor(lines.get(5), ChatFormatting.GOLD);   // instances removed
         assertColor(lines.get(6), ChatFormatting.AQUA);   // tunings sanitized
-        assertColor(lines.get(7), ChatFormatting.RED);    // error entry
+        assertColor(lines.get(7), ChatFormatting.YELLOW); // warnings status
+        assertColor(lines.get(8), ChatFormatting.RED);    // error entry
+        assertColor(lines.get(9), ChatFormatting.YELLOW); // warning entry
     }
 
     @Test
@@ -75,6 +77,30 @@ class ReloadFeedbackFormatterTest {
         assertEquals(BASE_LINES + ReloadFeedbackFormatter.MAX_ERROR_LINES + 1, lines.size());
         for (int index = BASE_LINES; index < lines.size(); index++) {
             assertColor(lines.get(index), ChatFormatting.RED);
+        }
+    }
+
+    @Test
+    void zeroWarningsUseAGreyStatusLine() {
+        List<Component> lines = ReloadFeedbackFormatter.format(
+                0, 0, List.of(), 0, 0, 0, 0, List.of());
+        assertEquals(BASE_LINES, lines.size());
+        assertColor(lines.get(BASE_LINES - 1), ChatFormatting.GRAY);
+    }
+
+    @Test
+    void warningSummaryIsYellowCappedAtFiveEntriesPlusRemainder() {
+        List<String> warnings = new ArrayList<>();
+        for (int index = 0; index < 7; index++) {
+            warnings.add("pack-" + index + ".zip: capped");
+        }
+        List<Component> lines = ReloadFeedbackFormatter.format(
+                0, 0, List.of(), 0, 0, 0, 0, warnings);
+        assertEquals(BASE_LINES + ReloadFeedbackFormatter.MAX_WARNING_LINES + 1,
+                lines.size());
+        assertColor(lines.get(BASE_LINES - 1), ChatFormatting.YELLOW);
+        for (int index = BASE_LINES; index < lines.size(); index++) {
+            assertColor(lines.get(index), ChatFormatting.YELLOW);
         }
     }
 

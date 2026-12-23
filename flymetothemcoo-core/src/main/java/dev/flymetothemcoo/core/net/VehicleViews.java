@@ -1,6 +1,8 @@
 package dev.flymetothemcoo.core.net;
 
+import dev.flymetothemcoo.core.appearance.OfficialAppearancePresets;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
+import dev.flymetothemcoo.core.physics.OfficialTuningPresets;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.List;
 
@@ -220,7 +222,9 @@ public final class VehicleViews {
                           String description, float maxSpeed, int maxAltitude, float maxHealth,
                           int maxOwned, boolean hasAfterburner, float fuelCapacity,
                           TuningBoundsView tuningBounds, String flightProfile,
-                          TuningStockView stockValues) {
+                          TuningStockView stockValues,
+                          List<OfficialTuningPresets.TuningPreset> packTuningPresets,
+                          List<OfficialAppearancePresets.AppearancePreset> packAppearancePresets) {
         public DefView {
             name = name == null ? "" : name;
             nameKey = nameKey == null ? "" : nameKey;
@@ -236,6 +240,27 @@ public final class VehicleViews {
             fuelCapacity = Float.isFinite(fuelCapacity) && fuelCapacity > 0f ? fuelCapacity : 100f;
             tuningBounds = tuningBounds == null ? TuningBoundsView.LOCKED : tuningBounds;
             stockValues = stockValues == null ? TuningStockView.EMPTY : stockValues;
+            packTuningPresets = packTuningPresets == null
+                    ? List.of() : List.copyOf(packTuningPresets.subList(0,
+                    Math.min(packTuningPresets.size(), OfficialTuningPresets.MAX_PRESETS)));
+            packAppearancePresets = packAppearancePresets == null
+                    ? List.of() : List.copyOf(packAppearancePresets.subList(0,
+                    Math.min(packAppearancePresets.size(),
+                            OfficialAppearancePresets.MAX_PRESETS)));
+        }
+
+        /** Compatibility constructor for callers that predate pack-authored presets. */
+        public DefView(String id, String name, String nameKey, String type, int researchLevels,
+                       boolean unlocked, boolean submitted, List<MatView> craftMaterials,
+                       List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
+                       String description, float maxSpeed, int maxAltitude, float maxHealth,
+                       int maxOwned, boolean hasAfterburner, float fuelCapacity,
+                       TuningBoundsView tuningBounds, String flightProfile,
+                       TuningStockView stockValues) {
+            this(id, name, nameKey, type, researchLevels, unlocked, submitted, craftMaterials,
+                    repairMaterials, fuels, craftable, description, maxSpeed, maxAltitude,
+                    maxHealth, maxOwned, hasAfterburner, fuelCapacity, tuningBounds, flightProfile,
+                    stockValues, List.of(), List.of());
         }
 
         /** Compatibility constructor for callers that do not carry stock physical values. */

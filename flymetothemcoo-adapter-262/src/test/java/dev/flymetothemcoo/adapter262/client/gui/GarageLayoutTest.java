@@ -118,6 +118,20 @@ class GarageLayoutTest {
         assertEquals(0f, VehicleAppearanceModal.cycleToNorm(2.0f));
         assertEquals(1f, VehicleAppearanceModal.cycleToNorm(8.0f));
 
+        // Shared workshop preset tab layout fits inside both 342x286 / 342x288 columns without scroll.
+        assertTrue(WorkshopPresetWidgets.OFFICIAL_GRID_Y + WorkshopPresetWidgets.OFFICIAL_GRID_H
+                        < WorkshopPresetWidgets.CUSTOM_HEADER_Y,
+                "official preset 2x2 grid must clear the custom slot section header");
+        assertTrue(WorkshopPresetWidgets.NAME_ROW_Y + WorkshopPresetWidgets.NAME_ROW_H
+                        < WorkshopPresetWidgets.CUSTOM_LIST_Y,
+                "slot name input row must clear the custom slot list");
+        assertTrue(WorkshopPresetWidgets.CUSTOM_LIST_Y + WorkshopPresetWidgets.CUSTOM_LIST_H
+                        <= VehicleAppearanceModal.BODY_HEIGHT,
+                "four custom slot rows must fit inside Appearance modal body");
+        assertTrue(WorkshopPresetWidgets.CUSTOM_LIST_Y + WorkshopPresetWidgets.CUSTOM_LIST_H
+                        <= VehicleTuningModal.SCROLL_HEIGHT,
+                "four custom slot rows must fit inside Tuning modal left column");
+
         TuningStockView groundStock = new TuningStockView(
                 28f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);
         DefView ground = defView("GROUND", "GROUND_BASIC", groundStock);

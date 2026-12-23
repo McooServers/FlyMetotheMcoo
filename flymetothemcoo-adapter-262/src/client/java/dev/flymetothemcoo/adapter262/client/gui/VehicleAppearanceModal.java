@@ -1,12 +1,17 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore;
+import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore.AppearanceSlot;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.appearance.AmbientLightMode;
 import dev.flymetothemcoo.core.appearance.AppearanceColorMath;
+import dev.flymetothemcoo.core.appearance.OfficialAppearancePresets;
+import dev.flymetothemcoo.core.appearance.OfficialAppearancePresets.AppearancePreset;
 import dev.flymetothemcoo.core.appearance.VanillaDyePalette;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
+import java.io.IOException;
 import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
@@ -64,6 +69,7 @@ final class VehicleAppearanceModal {
     private static final int TAB_LIGHTS = 0;
     private static final int TAB_AMBIENT = 1;
     private static final int TAB_SMOKE = 2;
+    private static final int TAB_PRESETS = 3;
 
     private static final int CARD_BG = 0xFF26282C;
     private static final int CARD_BORDER = 0xFF3C4047;
@@ -113,6 +119,9 @@ final class VehicleAppearanceModal {
 
     // Smoke controls
     private OreToggle smokeToggle;
+
+    // Presets tab name input
+    private OreTextField presetNameField;
 
     VehicleAppearanceModal(VehicleGarageScreen screen, ComponentContext context, DefView def,
                            InstView instance) {
@@ -245,7 +254,7 @@ final class VehicleAppearanceModal {
     }
 
     private void selectTab(int tab) {
-        int clamped = Math.max(TAB_LIGHTS, Math.min(TAB_SMOKE, tab));
+        int clamped = Math.max(TAB_LIGHTS, Math.min(TAB_PRESETS, tab));
         if (clamped == activeTab) {
             return;
         }
@@ -273,11 +282,13 @@ final class VehicleAppearanceModal {
         cycleSlider = null;
         cycleLabel = null;
         smokeToggle = null;
+        presetNameField = null;
 
         switch (activeTab) {
             case TAB_LIGHTS -> buildLightsTab();
             case TAB_AMBIENT -> buildAmbientTab();
             case TAB_SMOKE -> buildSmokeTab();
+            case TAB_PRESETS -> buildPresetsTab();
             default -> buildLightsTab();
         }
         syncColorEditor();
@@ -429,11 +440,186 @@ final class VehicleAppearanceModal {
 
         NoteBanner note = new NoteBanner(context,
                 GarageTexts.tr("flymetothemcoo.gui.appearance.smoke_note",
-                        "使用客户端彩色几何尾迹，不向原版玩家发送粒子"));
+                        "客户端体积扩散烟雾团，不向原版玩家发送粒子"));
         GaragePlacement.place(note, 0f, 40f, LEFT_WIDTH, 14f);
         addTabChild(note);
 
         buildColorEditor(62f, false);
+    }
+
+    // ---- Tab 3: Official / Pack Presets + 4 Local Custom Slots -------------------------------
+
+    private void buildPresetsTab() {
+        VehicleType type = vehicleType(def);
+        boolean packPresets = def != null && !def.packAppearancePresets().isEmpty();
+        List<AppearancePreset> official = packPresets
+                ? def.packAppearancePresets()
+                : OfficialAppearancePresets.forType(type);
+
+        WorkshopPresetWidgets.SectionHeader officialHeader = new WorkshopPresetWidgets.SectionHeader(
+                context,
+                packPresets
+                        ? GarageTexts.tr("flymetothemcoo.gui.preset.pack_title", "载具包专属预设")
+                        : GarageTexts.tr("flymetothemcoo.gui.preset.official_title", "官方推荐预设"),
+                packPresets
+                        ? GarageTexts.tr("flymetothemcoo.gui.preset.badge_pack", "载具包")
+                        : GarageTexts.tr("flymetothemcoo.gui.preset.badge_official", "官方"),
+                GarageTexts.tr("flymetothemcoo.gui.preset.click_preview", "点击立即预览"),
+                packPresets ? ACCENT_CYAN : ACCENT_GREEN);
+        GaragePlacement.place(officialHeader, 0f, WorkshopPresetWidgets.OFFICIAL_HEADER_Y,
+                LEFT_WIDTH, WorkshopPresetWidgets.OFFICIAL_HEADER_H);
+        addTabChild(officialHeader);
+
+        List<WorkshopPresetWidgets.PresetCardItem> cardItems = new ArrayList<>(official.size());
+        for (AppearancePreset preset : official) {
+            VehicleAppearance sanitized = preset.appearance().sanitize(type);
+            String title = resolvePresetText(preset.nameKey(), preset.fallbackName());
+            String desc = resolvePresetText(preset.descKey(), preset.fallbackDesc());
+            cardItems.add(new WorkshopPresetWidgets.PresetCardItem(
+                    preset.id(), title, desc, sanitized.equals(draft),
+                    appearanceSwatches(sanitized, isAir())));
+        }
+        WorkshopPresetWidgets.OfficialPresetGrid grid = new WorkshopPresetWidgets.OfficialPresetGrid(
+                context, cardItems, idx -> {
+                    if (idx >= 0 && idx < official.size()) {
+                        draft = official.get(idx).appearance().sanitize(type);
+                        rebuildTabBody();
+                        refreshPreviewAndStatus();
+                    }
+                }, packPresets ? ACCENT_CYAN : ACCENT_GREEN);
+        GaragePlacement.place(grid, 0f, WorkshopPresetWidgets.OFFICIAL_GRID_Y,
+                LEFT_WIDTH, WorkshopPresetWidgets.OFFICIAL_GRID_H);
+        addTabChild(grid);
+
+        WorkshopPresetWidgets.SectionHeader customHeader = new WorkshopPresetWidgets.SectionHeader(
+                context,
+                GarageTexts.tr("flymetothemcoo.gui.preset.custom_title", "我的自定义槽位"),
+                "",
+                GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint_appearance",
+                        "按载具类型本地保存 · 跨存档复用"),
+                ACCENT_CYAN);
+        GaragePlacement.place(customHeader, 0f, WorkshopPresetWidgets.CUSTOM_HEADER_Y,
+                LEFT_WIDTH, WorkshopPresetWidgets.CUSTOM_HEADER_H);
+        addTabChild(customHeader);
+
+        WorkshopPresetWidgets.NameRowBackdrop nameRow = new WorkshopPresetWidgets.NameRowBackdrop(
+                context,
+                GarageTexts.tr("flymetothemcoo.gui.preset.name_label", "方案命名"),
+                GarageTexts.tr("flymetothemcoo.gui.preset.name_hint", "存入时生效"));
+        GaragePlacement.place(nameRow, 0f, WorkshopPresetWidgets.NAME_ROW_Y,
+                LEFT_WIDTH, WorkshopPresetWidgets.NAME_ROW_H);
+        addTabChild(nameRow);
+
+        presetNameField = new OreTextField(context, InputValidation.SEARCH,
+                ClientPresetSlotStore.MAX_NAME_CHARS);
+        GaragePlacement.place(presetNameField, WorkshopPresetWidgets.NAME_FIELD_X,
+                WorkshopPresetWidgets.NAME_ROW_Y, WorkshopPresetWidgets.NAME_FIELD_W,
+                WorkshopPresetWidgets.NAME_ROW_H);
+        addTabChild(presetNameField);
+
+        AppearanceSlot[] loaded = ClientPresetSlotStore.loadAppearanceSlots(type);
+        List<WorkshopPresetWidgets.CustomSlotItem> slotItems = new ArrayList<>(
+                ClientPresetSlotStore.SLOT_COUNT);
+        for (int i = 0; i < ClientPresetSlotStore.SLOT_COUNT; i++) {
+            AppearanceSlot slot = loaded[i];
+            if (slot == null) {
+                slotItems.add(new WorkshopPresetWidgets.CustomSlotItem(i, false, "", "", false,
+                        null));
+            } else {
+                String label = slot.name().isBlank()
+                        ? GarageTexts.tr("flymetothemcoo.gui.preset.default_slot_name",
+                        "方案 %d", i + 1)
+                        : slot.name();
+                VehicleAppearance sanitized = slot.appearance().sanitize(type);
+                slotItems.add(new WorkshopPresetWidgets.CustomSlotItem(i, true, label, "",
+                        sanitized.equals(draft), appearanceSwatches(sanitized, isAir())));
+            }
+        }
+        WorkshopPresetWidgets.CustomSlotListWidget slotList =
+                new WorkshopPresetWidgets.CustomSlotListWidget(context, slotItems,
+                        new WorkshopPresetWidgets.SlotActionHandler() {
+                            @Override
+                            public void onLoad(int slotIndex) {
+                                loadAppearanceCustomSlot(slotIndex);
+                            }
+
+                            @Override
+                            public void onSave(int slotIndex) {
+                                saveAppearanceCustomSlot(slotIndex);
+                            }
+
+                            @Override
+                            public void onClear(int slotIndex) {
+                                clearAppearanceCustomSlot(slotIndex);
+                            }
+                        });
+        GaragePlacement.place(slotList, 0f, WorkshopPresetWidgets.CUSTOM_LIST_Y,
+                LEFT_WIDTH, WorkshopPresetWidgets.CUSTOM_LIST_H);
+        addTabChild(slotList);
+    }
+
+    private void loadAppearanceCustomSlot(int slotIndex) {
+        VehicleType type = vehicleType(def);
+        AppearanceSlot[] slots = ClientPresetSlotStore.loadAppearanceSlots(type);
+        if (slotIndex < 0 || slotIndex >= slots.length || slots[slotIndex] == null) {
+            return;
+        }
+        draft = slots[slotIndex].appearance().sanitize(type);
+        rebuildTabBody();
+        refreshPreviewAndStatus();
+    }
+
+    private void saveAppearanceCustomSlot(int slotIndex) {
+        VehicleType type = vehicleType(def);
+        String rawName = presetNameField == null ? "" : presetNameField.text();
+        String name = rawName == null || rawName.isBlank()
+                ? GarageTexts.tr("flymetothemcoo.gui.preset.default_slot_name",
+                "方案 %d", slotIndex + 1)
+                : rawName.trim();
+        try {
+            ClientPresetSlotStore.saveAppearanceSlot(type, slotIndex, name, draft.sanitize(type));
+            screen.showFeedback(GarageTexts.tr("flymetothemcoo.gui.preset.saved_slot",
+                    "已存入自定义槽位 #%d：%s", slotIndex + 1, name), false);
+            rebuildTabBody();
+        } catch (IOException | IllegalArgumentException exception) {
+            screen.showFeedback(GarageTexts.tr("flymetothemcoo.gui.preset.save_failed",
+                    "保存槽位失败：%s", exception.getMessage()), true);
+        }
+    }
+
+    private void clearAppearanceCustomSlot(int slotIndex) {
+        VehicleType type = vehicleType(def);
+        try {
+            ClientPresetSlotStore.clearAppearanceSlot(type, slotIndex);
+            screen.showFeedback(GarageTexts.tr("flymetothemcoo.gui.preset.cleared_slot",
+                    "已清空自定义槽位 #%d", slotIndex + 1), false);
+            rebuildTabBody();
+        } catch (IOException | IllegalArgumentException exception) {
+            screen.showFeedback(GarageTexts.tr("flymetothemcoo.gui.preset.clear_failed",
+                    "清空槽位失败：%s", exception.getMessage()), true);
+        }
+    }
+
+    private static int[] appearanceSwatches(VehicleAppearance appearance, boolean air) {
+        int primary = appearance.primaryLightRgb();
+        int ambient = appearance.ambientEnabled()
+                && appearance.ambientMode() != AmbientLightMode.OFF
+                ? appearance.ambientPrimaryRgb() : -1;
+        int third = air
+                ? (appearance.smokeEnabled() ? appearance.smokeRgb() : -1)
+                : appearance.accentLightRgb();
+        return new int[] {primary, ambient, third};
+    }
+
+    private static String resolvePresetText(String key, String fallback) {
+        if (key == null || key.isBlank()) {
+            return fallback == null ? "" : fallback;
+        }
+        String packResolved = ClientPackLangOverlay.resolve(key, "");
+        if (packResolved != null && !packResolved.isBlank() && !packResolved.equals(key)) {
+            return packResolved;
+        }
+        return GarageTexts.tr(key, fallback == null ? "" : fallback);
     }
 
     // ---- Shared Palette + RGB + #RRGGBB Color Editor -----------------------------------------
@@ -681,7 +867,7 @@ final class VehicleAppearanceModal {
             // Left footer status
             String statusText = dirty
                     ? GarageTexts.tr("flymetothemcoo.gui.appearance.status_dirty",
-                            "● 有未保存的外观更改（免费应用）")
+                            "● 有未保存的外观更改")
                     : GarageTexts.tr("flymetothemcoo.gui.appearance.status_synced",
                             "✓ 当前外观已与服务端同步");
             text(ctx, statusText, x + 12f, y + ACTION_BUTTON_TOP + 4f, TypeRole.CAPTION,
@@ -722,8 +908,8 @@ final class VehicleAppearanceModal {
             if (!contains(px, py)) {
                 return -1;
             }
-            float w = (bounds().width() - 8f) / 3f;
-            for (int i = 0; i < 3; i++) {
+            float w = (bounds().width() - 12f) / 4f;
+            for (int i = 0; i < 4; i++) {
                 float tx = bounds().x() + i * (w + 4f);
                 if (px >= tx && px <= tx + w) {
                     return i;
@@ -737,13 +923,14 @@ final class VehicleAppearanceModal {
             String[] labels = {
                     GarageTexts.tr("flymetothemcoo.gui.appearance.tab.lights", "灯光改色"),
                     GarageTexts.tr("flymetothemcoo.gui.appearance.tab.ambient", "底盘氛围灯"),
-                    GarageTexts.tr("flymetothemcoo.gui.appearance.tab.smoke", "表演拉烟")
+                    GarageTexts.tr("flymetothemcoo.gui.appearance.tab.smoke", "表演拉烟"),
+                    GarageTexts.tr("flymetothemcoo.gui.preset.tab", "预设方案")
             };
             float x = bounds().x();
             float y = bounds().y();
-            float w = (bounds().width() - 8f) / 3f;
+            float w = (bounds().width() - 12f) / 4f;
             float h = bounds().height();
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 4; i++) {
                 float tx = x + i * (w + 4f);
                 boolean active = i == activeTab;
                 boolean hover = i == hovered;
