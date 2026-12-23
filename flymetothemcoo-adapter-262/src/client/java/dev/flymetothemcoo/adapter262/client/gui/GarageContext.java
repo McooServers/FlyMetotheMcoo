@@ -41,14 +41,14 @@ final class GarageContext {
         context = new ComponentContext(THEME, textSource, measurer,
                 new Fabric26Clipboard(), new Fabric26SoundBridge(), new Fabric26KeybindBridge(),
                 new Fabric26TimeSource(), gameObjectRenderer)
-                .setResourceProvider(new Fabric26ResourceProvider(THEME));
+                .setResourceProvider(new Fabric26ResourceProvider(THEME))
+                .setTextInputFactory(maxLength -> Minecraft.getInstance() == null
+                        ? null : new Fabric26TextFieldHost(maxLength));
     }
 
     /**
      * Creates an {@link OreTextField} backed by HiOre's native {@link Fabric26TextFieldHost}
-     * (Minecraft 26.2 {@code EditBox} + IME preedit) via the 4-argument constructor present in
-     * every {@code 26.53.62+26.2} and newer HiOre release, avoiding {@code setTextInputFactory}
-     * which was added after the initial {@code 26.53.62+26.2} standalone build.
+     * (Minecraft 26.2 {@code EditBox} + IME preedit) for full CJK/OS IME input support.
      */
     static OreTextField newTextField(ComponentContext context, InputValidation validation,
                                      int maxLength) {

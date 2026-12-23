@@ -30,7 +30,7 @@ public final class HiOreSupport {
     /** Fabric mod id of the optional GUI dependency. */
     public static final String HIORE_MOD_ID = "hiore";
     /** Minimum HiOre release understood by the current GUI contract. */
-    public static final String MINIMUM_VERSION = "26.53.62+26.2";
+    public static final String MINIMUM_VERSION = "26.56.79+26.2";
 
     /** Result of checking the optional HiOre dependency. */
     public enum Availability {
@@ -96,7 +96,7 @@ public final class HiOreSupport {
      * Pure version predicate used by {@link #availability()} and unit tests.
      *
      * <p>Uses Fabric Loader's own semantic version parser so build metadata such as
-     * {@code 26.53.62+26.2} is handled exactly like the loader handles mod dependency ranges.
+     * {@code 26.56.79+26.2} is handled exactly like the loader handles mod dependency ranges.
      * Null, blank and unparseable strings are treated as unsupported rather than throwing.</p>
      */
     static boolean isVersionSupported(String installedVersion) {

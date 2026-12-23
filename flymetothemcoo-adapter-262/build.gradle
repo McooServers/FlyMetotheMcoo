@@ -34,11 +34,11 @@ dependencies {
 
     // HiOre is a client-only, LGPL-3.0-only dependency and is distributed separately.
     // Never Jar-in-Jar it: dedicated servers must boot without it, and players install it themselves.
-    implementation "dev.hiore:hiore-adapter-262:26.53.62+26.2"
-    implementation "dev.hiore:hiore-components:26.53.62+26.2"
-    implementation "dev.hiore:hiore-core:26.53.62+26.2"
-    implementation "dev.hiore:hiore-layout:26.53.62+26.2"
-    implementation "dev.hiore:hiore-theme:26.53.62+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.56.79+26.2"
+    implementation "dev.hiore:hiore-components:26.56.79+26.2"
+    implementation "dev.hiore:hiore-core:26.56.79+26.2"
+    implementation "dev.hiore:hiore-layout:26.56.79+26.2"
+    implementation "dev.hiore:hiore-theme:26.56.79+26.2"
 
     implementation "org.mariuszgromada.math:MathParser.org-mXparser:5.2.1"
     include "org.mariuszgromada.math:MathParser.org-mXparser:5.2.1"
@@ -157,8 +157,8 @@ tasks.register('verifyReleaseJar') {
                         problems.add("license must be GPL-3.0-only: ${meta.license}")
                     }
                     def recommends = meta.recommends ?: [:]
-                    if (recommends.hiore != '>=26.53.62+26.2') {
-                        problems.add("recommends.hiore must be >=26.53.62+26.2: ${recommends.hiore}")
+                    if (recommends.hiore != '>=26.56.79+26.2') {
+                        problems.add("recommends.hiore must be >=26.56.79+26.2: ${recommends.hiore}")
                     }
                     if ((meta.depends ?: [:]).containsKey('hiore')) {
                         problems.add('depends must not contain hiore')
