@@ -10,6 +10,7 @@ import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.physics.VehicleCollisionBox;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -214,6 +215,57 @@ final class ModelProxyCameraReader {
 
     record BoundingBoxReadResult(List<BoundingBoxDescriptor> boxes,
                                  BoundingBoxDescriptor.UnifiedHitbox hitbox) {
+    }
+
+    /**
+     * Reads the optional {@code collision_box} override. Returning {@code null} means the server
+     * derives the envelope from the pack's {@code .bbmodel}; an authored block always wins.
+     */
+    static VehicleCollisionBox readCollisionBox(JsonObject root, String sourceLabel) {
+        if (!root.has("collision_box") || root.get("collision_box").isJsonNull()) {
+            return null;
+        }
+        JsonObject box = requireObject(root, "collision_box", "collision_box");
+        float width = optFloat(box, "width", 0f);
+        float height = optFloat(box, "height", 0f);
+        float length = optFloat(box, "length", 0f);
+        if (!Float.isFinite(width) || !Float.isFinite(height) || !Float.isFinite(length)
+                || width <= 0f || height <= 0f || length <= 0f
+                || width > PackSecurity.MAX_BBMODEL_COORDINATE
+                || height > PackSecurity.MAX_BBMODEL_COORDINATE
+                || length > PackSecurity.MAX_BBMODEL_COORDINATE) {
+            throw new IllegalArgumentException("COLLISION_BOX_INVALID: " + sourceLabel);
+        }
+        float offsetX = 0f;
+        float offsetY = height * 0.5f;
+        float offsetZ = 0f;
+        JsonElement offset = box.get("offset");
+        if (offset != null && !offset.isJsonNull()) {
+            if (offset.isJsonArray()) {
+                JsonArray values = offset.getAsJsonArray();
+                if (values.size() != 3) {
+                    throw new IllegalArgumentException(
+                            "COLLISION_BOX_INVALID: offset array needs 3 values");
+                }
+                offsetX = numberAt(values, 0, 0f);
+                offsetY = numberAt(values, 1, height * 0.5f);
+                offsetZ = numberAt(values, 2, 0f);
+            } else if (offset.isJsonObject()) {
+                JsonObject object = offset.getAsJsonObject();
+                offsetX = optFloat(object, "x", 0f);
+                offsetY = optFloat(object, "y", height * 0.5f);
+                offsetZ = optFloat(object, "z", 0f);
+            } else {
+                throw new IllegalArgumentException(
+                        "COLLISION_BOX_INVALID: offset must be an array or object");
+            }
+            if (!Float.isFinite(offsetX) || !Float.isFinite(offsetY)
+                    || !Float.isFinite(offsetZ)) {
+                throw new IllegalArgumentException("COLLISION_BOX_INVALID: " + sourceLabel);
+            }
+        }
+        return new VehicleCollisionBox(offsetX, offsetY, offsetZ,
+                width * 0.5f, height * 0.5f, length * 0.5f);
     }
 
     static BoundingBoxReadResult readBoundingBoxes(JsonObject root, VehicleType type,

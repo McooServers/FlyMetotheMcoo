@@ -1519,6 +1519,28 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         lastYInitialized = true;
     }
 
+    /**
+     * Applies a validated vehicle↔vehicle separation to the airborne pose. The full 3D velocity
+     * is replaced so a parked or low-speed aircraft is actually pushed by the impact instead of
+     * having the old internal power state overwrite the separation next tick.
+     */
+    @Override
+    public void applyVehicleCollision(double newX, double newY, double newZ,
+                                      double newVx, double newVy, double newVz) {
+        if (!Double.isFinite(newX) || !Double.isFinite(newY) || !Double.isFinite(newZ)
+                || !Double.isFinite(newVx) || !Double.isFinite(newVy) || !Double.isFinite(newVz)) {
+            return;
+        }
+        x = newX;
+        y = newY;
+        z = newZ;
+        velocityX = newVx;
+        velocityY = newVy;
+        velocityZ = newVz;
+        lastY = y;
+        lastYInitialized = true;
+    }
+
     private void contactGround() {
         onGround = !retainShipFlight;
         if (retainShipFlight) velocityY = Math.max(0, velocityY);

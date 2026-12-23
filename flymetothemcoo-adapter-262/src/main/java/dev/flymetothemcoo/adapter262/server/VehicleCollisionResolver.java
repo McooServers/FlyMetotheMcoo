@@ -48,6 +48,29 @@ final class VehicleCollisionResolver {
     }
 
     /**
+     * Tests whether the proxy body box at a candidate feet position is clear of every block.
+     * Used by the pair coordinator before accepting a vehicle↔vehicle separation so a car is
+     * never pushed into a wall, a cliff face or the ground.
+     */
+    boolean isPoseFree(ServerLevel level, double x, double y, double z) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+            return false;
+        }
+        var hitbox = runtime.definition().hitbox();
+        float width = Math.max(0.1f, hitbox.width());
+        float height = Math.max(0.1f, hitbox.height());
+        double half = Math.max(SweptBlockCollision.MIN_HALF_WIDTH,
+                width * 0.5 - SweptBlockCollision.BODY_DEFLATE);
+        double topOffset = Math.max(SweptBlockCollision.MIN_BODY_TOP,
+                height - SweptBlockCollision.BODY_DEFLATE);
+        double bottom = y + SweptBlockCollision.BODY_LIFT;
+        double top = y + topOffset;
+        query.setLevel(level);
+        query.prepare(x - half, bottom, z - half, x + half, top, z + half);
+        return query.isFree(x - half, bottom, z - half, x + half, top, z + half);
+    }
+
+    /**
      * Per-axis block collision clamp for the authoritative kinematics.
      *
      * <p>The body box is lifted 0.15 above the feet and deflated by 0.05 so flat-ground taxiing

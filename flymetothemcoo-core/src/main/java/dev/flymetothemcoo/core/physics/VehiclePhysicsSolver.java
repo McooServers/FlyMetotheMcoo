@@ -41,6 +41,16 @@ public interface VehiclePhysicsSolver {
     }
 
     /**
+     * Writes an authoritative vehicle↔vehicle separation back into the solver before the next
+     * tick. Unlike {@link #resolveCollision}, this is a full position+velocity override because
+     * the pair coordinator has already applied mass-ratio splitting and block validation.
+     */
+    default void applyVehicleCollision(double newX, double newY, double newZ,
+                                       double newVx, double newVy, double newVz) {
+        // Optional for third-party solvers; the built-in solvers override this.
+    }
+
+    /**
      * Subtracts durability clamped to the pack's minimum durability floor.
      *
      * @return the amount actually lost; {@code 0f} when already at the floor

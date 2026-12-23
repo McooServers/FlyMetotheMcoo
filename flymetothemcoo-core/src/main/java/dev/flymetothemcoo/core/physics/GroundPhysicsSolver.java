@@ -1091,6 +1091,40 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         suspension.applyVerticalImpulse(y - previousY);
     }
 
+    /**
+     * Applies a validated vehicle↔vehicle separation to the authoritative pose. This is the only
+     * path that lets another vehicle move a parked car: the drive model is reset, all pending
+     * launch/drift state is discarded and the injected velocity decays through the next normal
+     * friction steps instead of being overwritten by a stale internal forward/lateral speed.
+     */
+    @Override
+    public void applyVehicleCollision(double newX, double newY, double newZ,
+                                      double newVx, double newVy, double newVz) {
+        if (!Double.isFinite(newX) || !Double.isFinite(newY) || !Double.isFinite(newZ)
+                || !Double.isFinite(newVx) || !Double.isFinite(newVy) || !Double.isFinite(newVz)) {
+            return;
+        }
+        double previousY = y;
+        x = newX;
+        y = newY;
+        z = newZ;
+        velocityX = newVx;
+        velocityY = newVy;
+        velocityZ = newVz;
+        launching = false;
+        launchCharge = 0f;
+        braking = false;
+        reversing = false;
+        handbraking = false;
+        resetDrift();
+        double yawRadians = Math.toRadians(yaw);
+        lastForwardSpeedMps = (velocityX * -Math.sin(yawRadians)
+                + velocityZ * Math.cos(yawRadians)) * TICKS_PER_SECOND;
+        if (y != previousY) {
+            suspension.applyVerticalImpulse(y - previousY);
+        }
+    }
+
     /** Starts a cosine-eased climb toward the given support top. */
     public void beginStepClimb(double targetY) {
         if (Double.isFinite(targetY) && targetY > y) {

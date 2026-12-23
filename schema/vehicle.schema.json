@@ -69,6 +69,9 @@
     "hitbox": {
       "$ref": "#/$defs/hitbox"
     },
+    "collision_box": {
+      "$ref": "#/$defs/collisionBox"
+    },
     "boundingBoxes": {
       "type": "array",
       "maxItems": 64,
@@ -495,6 +498,57 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "maximum": 32
+        }
+      }
+    },
+    "collisionBox": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional vehicle-to-vehicle OBB override. When absent the server derives a compact envelope from the pack's .bbmodel.",
+      "required": [
+        "width",
+        "height",
+        "length"
+      ],
+      "properties": {
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 32
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 32
+        },
+        "length": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 64
+        },
+        "offset": {
+          "description": "Box centre relative to the proxy feet; [x,y,z] or {x,y,z}. Defaults to (0, height/2, 0).",
+          "oneOf": [
+            {
+              "type": "array",
+              "prefixItems": [
+                {"type": "number", "minimum": -16, "maximum": 16},
+                {"type": "number", "minimum": -16, "maximum": 16},
+                {"type": "number", "minimum": -16, "maximum": 16}
+              ],
+              "minItems": 3,
+              "maxItems": 3
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "x": {"type": "number", "minimum": -16, "maximum": 16},
+                "y": {"type": "number", "minimum": -16, "maximum": 16},
+                "z": {"type": "number", "minimum": -16, "maximum": 16}
+              }
+            }
+          ]
         }
       }
     },

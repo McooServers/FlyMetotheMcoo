@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.75.145+26.2**
+当前版本 **26.76.145+26.2**
 
 配合 Aerobatics 1.6.1，特技直升机角落仪表显示总距、旋翼转速、负载和升降速度。正值为爬升，负值为下降。两端均需支持旋翼遥测。
 
@@ -73,6 +73,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
   销毁**，耐久见底只会停机，可维修恢复。服务端可在 `config/flymetothemcoo/server.json` 配置
   `broadcastVehicleDestroyed`（默认开启），玩家驾驶载具使耐久跌至 ≤1% 或入水归零时全服播报。
 - **漂移失控**：仅在地面特技驾驶时默认开启，普通驾驶和单独开启轮式转向均不触发。持续大角度动态漂移可能甩过横向；提前松手刹、收油反打可以救车，失控后踩脚刹可缩短滑行距离。服主可在 `config/flymetothemcoo/server.json` 设置 `"driftSpin": false` 后执行 `/flymetothemcoo reload` 关闭；该字段缺省为 `true`，显式 `false` 或非布尔值即禁用。
+- **载具间碰撞**：服务端权威的载具↔载具 OBB 碰撞，不需要任何客户端组件。地面载具使用完整车身紧凑包围盒，航空载具自动从 `.bbmodel` 提取核心机身（剔除机翼、旋翼与螺旋桨），也支持 `collision_box` 手动覆写。相撞时按质量比分离并做防穿墙校验；双方按相对法向速度分别对照各自 `collision_safe_speed` 扣耐久（独立 10 tick 冷却）；停放无人载具可被撞移后自然停稳。服主可在 `server.json` 设置 `"vehicleCollision": false` 后执行 `/flymetothemcoo reload` 关闭；缺省 `true`，显式 `false` 或非布尔值即禁用。
 - **地面驾驶反馈**：双端支持 API 1.11，车包声明 `ground.drivetrain` 且驾驶员请求动态驾驶时，驾驶员可读取四轮接地、驱动、估算滑移和抱死，以及偏航角速度和服务端失控状态；`physicsTick` 为服务端世界 `gameTime`。旧服或不支持的车包沿用原有驾驶。
 - **固定翼起降**由载具包的 `physics.takeoff_roll_distance` 和 `physics.landing_brake_distance`
   分别配置，服务器负责计算实际滑跑与落地全刹。
@@ -107,7 +108,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.75.145+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.76.145+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

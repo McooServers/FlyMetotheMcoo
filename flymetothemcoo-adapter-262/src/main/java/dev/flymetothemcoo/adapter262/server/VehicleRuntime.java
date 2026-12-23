@@ -30,6 +30,8 @@ import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundTerrainSample;
 import dev.flymetothemcoo.core.physics.TuningResolver;
+import dev.flymetothemcoo.core.physics.VehicleCollisionBox;
+import dev.flymetothemcoo.core.physics.VehicleObbCollider;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
@@ -71,6 +73,8 @@ public final class VehicleRuntime {
     private final Entity proxy;
     private final VehicleInstance instance;
     private VehicleDefinition definition;
+    /** Cached immutable collision envelope; refreshed on definition/tuning reload. */
+    private VehicleCollisionBox collisionBox;
     private final UUID owner;
     private final VehiclePhysicsSolver solver;
     private final VehicleControlBuffer controls;
@@ -94,11 +98,20 @@ public final class VehicleRuntime {
     private boolean dirty;
     /** One-shot guard: an optional wheel frame failure must not flood the log every HUD beat. */
     private boolean wheelFeedbackFailureLogged;
+    /** Preallocated vehicle↔vehicle OBB scratch, reused every server tick. */
+    private final VehicleObbCollider.WorldObb collisionObb = new VehicleObbCollider.WorldObb();
+    /** True when the authoritative pose changed this tick (solver step or pair separation). */
+    private boolean collisionMovedThisTick;
+    /** True when this runtime participated in a vehicle↔vehicle contact last tick. */
+    private boolean vehicleContactLastTick;
+    /** True when this runtime participates in a vehicle↔vehicle contact in the current pass. */
+    private boolean vehicleContactThisTick;
 
     VehicleRuntime(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
         this.proxy = proxy;
         this.instance = instance;
         this.definition = definition;
+        this.collisionBox = definition.effectiveCollisionBox();
         this.owner = instance.owner();
         this.effectiveGroundPhysics = TuningResolver.resolveGround(definition, instance.tuning());
         this.effectiveAirPhysics = TuningResolver.resolveAir(definition, instance.tuning());
@@ -258,6 +271,7 @@ public final class VehicleRuntime {
     public void refreshEffectivePhysics(VehicleDefinition definition, VehicleTuning tuning) {
         if (definition != null) {
             this.definition = definition;
+            this.collisionBox = definition.effectiveCollisionBox();
         }
         GroundPhysicsConfig effective = TuningResolver.resolveGround(definition, tuning);
         this.effectiveGroundPhysics = effective;
@@ -481,6 +495,8 @@ public final class VehicleRuntime {
         double previousY = solver.y();
         double previousZ = solver.z();
         float previousYaw = solver.yaw();
+        float previousPitch = solver.pitch();
+        float previousRoll = solver.roll();
         double previousVy = solver.vy();
         boolean wasOnGround = solver.onGround();
         boolean engineWasOff = solver.enginePower() < 0.05f;
@@ -494,6 +510,12 @@ public final class VehicleRuntime {
         double fallHeight = ground.updateFallHeight(previousY, wasOnGround);
         collision.resolve(level, previousX, previousY, previousZ, previousYaw, previousVy,
                 wasOnGround, fallHeight);
+        collisionMovedThisTick = Math.abs(solver.x() - previousX)
+                + Math.abs(solver.y() - previousY)
+                + Math.abs(solver.z() - previousZ) > 1.0E-6
+                || Math.abs(net.minecraft.util.Mth.wrapDegrees(solver.yaw() - previousYaw)) > 1.0E-3
+                || Math.abs(net.minecraft.util.Mth.wrapDegrees(solver.pitch() - previousPitch)) > 1.0E-3
+                || Math.abs(net.minecraft.util.Mth.wrapDegrees(solver.roll() - previousRoll)) > 1.0E-3;
         if (solver instanceof AirPhysicsSolver air) {
             if (pilot != null) {
                 int cut = air.consumeShipThrottleCut();
@@ -579,11 +601,64 @@ public final class VehicleRuntime {
         }
     }
 
-    private void syncInstance() {
+    void syncInstance() {
         instance.setPosition(solver.x(), solver.y(), solver.z());
         instance.setRotation(solver.yaw(), solver.pitch());
         instance.setFuel(solver.fuel());
         instance.setHealth(solver.health());
+    }
+
+    /** Rebuilds the preallocated world OBB from the current authoritative pose. */
+    void updateCollisionObb() {
+        VehicleCollisionBox box = collisionBox;
+        if (definition.isGround()) {
+            collisionObb.updateGround(solver.x(), solver.y(), solver.z(), solver.yaw(), box);
+        } else {
+            collisionObb.updateAir(solver.x(), solver.y(), solver.z(), solver.yaw(),
+                    solver.pitch(), solver.roll(), box);
+        }
+    }
+
+    VehicleObbCollider.WorldObb collisionObb() {
+        return collisionObb;
+    }
+
+    /**
+     * Mass used only for the inverse-mass split of a vehicle↔vehicle separation. Ground packs
+     * author kilograms; IA air properties author tonnes, so the air value is converted to kg.
+     */
+    double collisionMassKg() {
+        if (definition.isGround() && effectiveGroundPhysics != null) {
+            return Math.max(100.0, effectiveGroundPhysics.massKg());
+        }
+        float tonnes = definition.iaProperties().get(dev.flymetothemcoo.core.ia.VehicleStat.MASS);
+        return Math.max(100.0, (double) tonnes * 1000.0);
+    }
+
+    boolean collisionMovedThisTick() {
+        return collisionMovedThisTick;
+    }
+
+    boolean hadVehicleContactLastTick() {
+        return vehicleContactLastTick;
+    }
+
+    void markVehicleContactThisTick() {
+        vehicleContactThisTick = true;
+    }
+
+    /** Copies this pass's contact flag into the previous-tick slot at the end of the pair scan. */
+    void finishVehicleCollisionTick() {
+        vehicleContactLastTick = vehicleContactThisTick;
+        vehicleContactThisTick = false;
+    }
+
+    /** Applies a validated pair separation and writes it to the proxy/saved instance. */
+    void afterVehicleCollision() {
+        collisionMovedThisTick = true;
+        applyToEntity();
+        syncInstance();
+        dirty = true;
     }
 
     /**

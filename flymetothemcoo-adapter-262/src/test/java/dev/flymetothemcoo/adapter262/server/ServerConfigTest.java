@@ -145,4 +145,45 @@ class ServerConfigTest {
         assertTrue(config.broadcastVehicleDestroyed());
         assertFalse(config.driftSpin(), "an unrelated server setting must not reset the drift policy");
     }
+
+    @Test
+    void vehicleCollisionDefaultsToTrueAndOnlyAnExplicitBooleanFalseDisablesIt() {
+        assertTrue(ServerConfig.fromJsonForTest("{}").vehicleCollision());
+        assertTrue(ServerConfig.fromJsonForTest(
+                "{\"vehicleCollision\":true}").vehicleCollision());
+        assertFalse(ServerConfig.fromJsonForTest(
+                "{\"vehicleCollision\":false}").vehicleCollision());
+        assertFalse(ServerConfig.fromJsonForTest(
+                "{\"vehicleCollision\":\"true\"}").vehicleCollision());
+        assertFalse(ServerConfig.fromJsonForTest(
+                "{\"vehicleCollision\":1}").vehicleCollision());
+        assertFalse(ServerConfig.fromJsonForTest(
+                "{\"vehicleCollision\":null}").vehicleCollision());
+    }
+
+    @Test
+    void vehicleCollisionIsPersistedAndSurvivesADiskReload() throws IOException {
+        Path file = directory.resolve("server.json");
+        ServerConfig defaults = ServerConfig.loadFrom(file);
+        assertTrue(defaults.vehicleCollision());
+        assertTrue(Files.readString(file, StandardCharsets.UTF_8)
+                .contains("\"vehicleCollision\": true"));
+
+        Files.writeString(file, "{\"vehicleCollision\":false}", StandardCharsets.UTF_8);
+        ServerConfig reloaded = ServerConfig.loadFrom(file);
+        assertFalse(reloaded.vehicleCollision());
+        assertTrue(reloaded.toJsonForTest().contains("\"vehicleCollision\": false"));
+    }
+
+    @Test
+    void reloadPicksUpVehicleCollisionChangesFromDisk() throws IOException {
+        Path file = directory.resolve("hot-reload-server.json");
+        Files.writeString(file, "{\"vehicleCollision\":false}", StandardCharsets.UTF_8);
+        ServerConfig first = ServerConfig.loadFrom(file);
+        assertFalse(first.vehicleCollision());
+
+        Files.writeString(file, "{\"vehicleCollision\":true}", StandardCharsets.UTF_8);
+        ServerConfig second = ServerConfig.loadFrom(file);
+        assertTrue(second.vehicleCollision(), "a reload must re-read the new value");
+    }
 }

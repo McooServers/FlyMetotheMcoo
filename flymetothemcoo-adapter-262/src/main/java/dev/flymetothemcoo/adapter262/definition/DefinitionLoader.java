@@ -50,7 +50,8 @@ public final class DefinitionLoader {
             "inventorySlots",
             "weaponMounts", "upgrades",
             "research", "craft", "repair", "fuel_system", "limits", "allowed_dimensions",
-            "collision", "author", "license", "destroy_confirm_seconds", "time_seconds",
+            "collision", "collision_box", "author", "license", "destroy_confirm_seconds",
+            "time_seconds",
             "queue_size", "tuning", "appearance_presets");
     private static final Set<String> KNOWN_DISPLAY_KEYS = Set.of(
             "name", "name_key", "description", "description_key", "performance_summary");
@@ -234,6 +235,8 @@ public final class DefinitionLoader {
 
         ModelProxyCameraReader.BoundingBoxReadResult bounding = ModelProxyCameraReader.readBoundingBoxes(
                 root, type, sourceLabel);
+        dev.flymetothemcoo.core.physics.VehicleCollisionBox collisionBox =
+                ModelProxyCameraReader.readCollisionBox(root, sourceLabel);
         SeatCameraConfig seatCamera = ModelProxyCameraReader.readSeatCamera(
                 root, type, bounding.hitbox(), v3, sourceLabel, logger);
 
@@ -342,7 +345,8 @@ public final class DefinitionLoader {
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
                 fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
                 trails, sound, actuators, render, engineReactionSpeed, groundPhysics,
-                airTuningBounds, smokeEmitters, presets.tuningPresets(), presets.appearancePresets());
+                airTuningBounds, smokeEmitters, presets.tuningPresets(), presets.appearancePresets(),
+                collisionBox);
         return new PackParseResult(definition, presets.warnings());
     }
 }

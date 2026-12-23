@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.35（2026-12-23）**（PR #12 + API 1.11：新增地面动态漂移失控与惯性滑停、服务端 `server.json` `driftSpin` 配置、`v4/pilot_wheel_feedback` 驾驶员四轮反馈通道与 API 1.11 `GroundWheelTelemetry`/`WheelTelemetry`/`FlyMeApi.getGroundWheelTelemetry`；延续 Phase 7A + API 1.10 外观/预设/自定义 VFX/销毁事件契约）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.36（2026-12-23）**（模型驱动载具↔载具 OBB 碰撞：GROUND 完整车身 / AIR 核心机身、相对法向速度双边耐久、防穿墙质量比分离与服务端 `server.json` `vehicleCollision` 开关；可选 `collision_box` 覆写；延续 PR #12 + API 1.11 地面动态漂移/四轮反馈与 Phase 7A + API 1.10 外观/预设/自定义 VFX/销毁事件契约）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -130,7 +130,8 @@ config/flymetothemcoo/packs/<包名>_v<version>.zip
 ```json
 {
   "broadcastVehicleDestroyed": true,
-  "driftSpin": true
+  "driftSpin": true,
+  "vehicleCollision": true
 }
 ```
 
@@ -138,11 +139,12 @@ config/flymetothemcoo/packs/<包名>_v<version>.zip
 | :--- | :--- | :--- | :--- |
 | `broadcastVehicleDestroyed` | boolean | `true` | 玩家驾驶的载具耐久从 `> 1%` 跌至 `≤ 1%`（含高速撞毁与地面载具入水瞬间归零 `0%`）时，向全服在线玩家（含纯原版客户端）播报一次 `<玩家名> 的载具 [<载具名>] 被摧毁了`；维修回 `> 1%` 后重置，单次边沿触发不刷屏。`false` 完全关闭播报。 |
 | `driftSpin` | boolean | `true` | 仅控制地面动态漂移失控；缺省 `true`，显式 `false` 或非布尔字段禁用；支持 `/flymetothemcoo reload` 热重载；不影响普通驾驶与单独轮式转向。 |
+| `vehicleCollision` | boolean | `true` | 服务端载具↔载具 OBB 碰撞总开关；缺省 `true`，显式 `false` 或非布尔字段禁用；支持 `/flymetothemcoo reload` 热重载。关闭后完全不进入配对检测、不推送移与不结算碰撞耐久。 |
 | `broadcast_vehicle_destroyed` | boolean | — | 兼容别名（旧拼写）；与驼峰键同时存在时**驼峰键优先**。 |
 
 - 修改该文件后执行 `/flymetothemcoo reload` 即可热重载，同时刷新载具包与 `server.json`，无需重启服务器。
 - JSON 损坏或字段类型非法时回退默认值并输出 `[server-config]` 警告，不中断服务器 tick。
-- 本文件只承载**服务端展示与可选漂移策略**；耐久、归属、燃料与经济仍以世界 `SavedData` 为唯一事实源，客户端不能通过任何 payload 修改该配置。
+- 本文件只承载**服务端展示、可选漂移策略与载具碰撞开关**；耐久、归属、燃料与经济仍以世界 `SavedData` 为唯一事实源，客户端不能通过任何 payload 修改该配置。
 
 ---
 
@@ -226,6 +228,15 @@ config/flymetothemcoo/packs/<包名>_v<version>.zip
 | `animation.name` | string | 否 | 首个动画 | 选择 `.bbmodel` `animations[].name`；找不到则回退首个 |
 | `animation.speed` | float | 否 | `1.0`，范围 `0.1`–`10.0` | 动画时间倍率 |
 | `animation.variables` | object | 否 | 空 | 变量名 → 常量覆盖，仅允许 §4.3.2 白名单变量；主要用于作者调试 |
+| `collision_box` | object | 否 | 自动从 `.bbmodel` 提取 | 载具↔载具 OBB 覆写；`width`/`height`/`length` 必填（格，>0），`offset` 可选 `[x,y,z]` 或 `{x,y,z}`（相对代理实体脚底，缺省 `(0,height/2,0)`）。声明后优先于模型提取结果 |
+
+#### 4.3.3 载具间 OBB 碰撞（模型驱动）
+
+- **GROUND**：以全部可见几何的紧凑车身盒为 OBB（真实车宽 × 车高 × 车长 + 中心偏移）；**AIR**：自动提取核心机身，剔除左右细长机翼、旋翼桨叶、螺旋桨盘与孤立翼尖装饰，保留机身长度、核心宽度与机身高度；水滴/飞艇等紧凑整体造型不会被误裁为细棍。
+- 提取时应用 `.bbmodel` 元素/骨骼静态变换、`1/16`、`model.scale`、`model.yaw_offset`、`model.origin_offset`；未写 `collision_box` 的现有载具包无需修改即可自动生效。
+- 服务端按 `vehicleCollision` 开关启动配对检测：GROUND↔GROUND 仅做水平 X/Z SAT，不把车顶飞；含 AIR 的对按 `yaw/pitch/roll` 做 3D 15 轴 SAT。MTV 按质量比分离，单 tick 位移限幅；目标位姿必须先通过方块碰撞查询，贴墙一侧的分离量转给另一侧，双方都被夹死则截断法向速度。
+- **双边耐久**：以相对法向靠近速度（m/s）对照双方各自的 `collision_safe_speed`，超阈值时双方独立扣耐久、独立 10 tick 冷却并播放原版撞击音效/粒子；停机与 ≤1% 摧毁边沿沿用既有逻辑。停放无人载具可被撞移并获得受限幅冲击速度，随后由摩擦自然停稳。
+- 所有速度、位置、耐久与销毁判定均在服务端完成；零新增网络包，客户端只接收既有代理位姿/遥测。
 
 #### 4.3.1 `.bbmodel` 必需结构
 
@@ -1835,7 +1846,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.33`（2026-12-23） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.36`（2026-12-23） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -1934,4 +1945,4 @@ public interface VehiclePhysicsSolverFactory {
 
 `FlyMeApi.getGroundWheelTelemetry(entityId, partialTick)` 返回最近完整采样，不插值离散控制信号。滑移率为服务端根据逐轮驱动力、制动力和附着预算估算的轮缘速度相对地速差，沿行驶方向归一到 [-1,1]，正为空转、负为制动；离地归零。地面材料沿用求解器的前后轴平均抓地。估算只读，不参与车身积分。`spinning` 直接读取服务端失控状态，独立于附属预警。
 
-*v1.35（2026-12-23）*
+*v1.36（2026-12-23）*

@@ -16,6 +16,7 @@ import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.OfficialTuningPresets;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.GroundTuningBounds;
+import dev.flymetothemcoo.core.physics.VehicleCollisionBox;
 import dev.flymetothemcoo.core.render.RenderConfig;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -80,7 +81,8 @@ public record VehicleDefinition(
         GroundTuningBounds airTuningBounds,
         List<TrailEmitterConfig> smokeEmitters,
         List<OfficialTuningPresets.TuningPreset> tuningPresets,
-        List<OfficialAppearancePresets.AppearancePreset> appearancePresets) {
+        List<OfficialAppearancePresets.AppearancePreset> appearancePresets,
+        VehicleCollisionBox collisionBox) {
 
     /** Hard cap on pack-declared performance smoke nozzles. */
     public static final int MAX_SMOKE_EMITTERS = 4;
@@ -508,7 +510,7 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
                 fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
                 collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
                 engineReactionSpeed, groundPhysics, airTuningBounds, smokeEmitters,
-                List.of(), List.of());
+                List.of(), List.of(), null);
     }
 
     public VehicleDefinition {
@@ -725,6 +727,32 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
 
     public boolean isGround() {
         return type == VehicleType.GROUND;
+    }
+
+    /**
+     * The extraction-derived OBB when the pack provided a usable model, otherwise a conservative
+     * box built from the vanilla proxy hitbox and the ground {@code body_length}. Never null.
+     */
+    public VehicleCollisionBox effectiveCollisionBox() {
+        if (collisionBox != null) {
+            return collisionBox;
+        }
+        float bodyLength = type == VehicleType.GROUND && groundPhysics != null
+                ? groundPhysics.bodyLength() : 0f;
+        return VehicleCollisionBox.fallbackFromHitbox(hitbox.width(), hitbox.height(), bodyLength);
+    }
+
+    /** @return a copy of this definition carrying the extracted collision envelope */
+    public VehicleDefinition withCollisionBox(VehicleCollisionBox box) {
+        return new VehicleDefinition(id, type, displayName, modelFile, textureFile, iaProperties,
+                fuelEnabled, fuelCapacity, fuelConsumption, researchLevels, craftMaterials,
+                repairMaterials, maxHealth, minDurability, maxAltitudeY, maxOwned, proxyEntity,
+                proxyBaby, glowColor, hitbox, boundingBoxes, seatCamera, author, license,
+                acceptedFuels, packId, description, performanceSummary, flightProfile, afterburner,
+                flightSimulator, model, fuelItems, lang, repairHealthPerBatch, blocksPerFuel,
+                allowedDimensions, collisionSafeSpeed, collisionDamageScale, trails, sound,
+                actuators, render, engineReactionSpeed, groundPhysics, airTuningBounds,
+                smokeEmitters, tuningPresets, appearancePresets, box);
     }
 
     /** @return true for AIR definitions (the only type that may enable performance smoke) */

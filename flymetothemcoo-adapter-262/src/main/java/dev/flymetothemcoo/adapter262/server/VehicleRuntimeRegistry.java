@@ -16,6 +16,7 @@ import dev.flymetothemcoo.core.runtime.FailureLogGate;
 import dev.flymetothemcoo.core.runtime.RuntimeTickIsolation;
 import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -70,6 +71,11 @@ public final class VehicleRuntimeRegistry {
 
     static boolean wheelSteering(UUID owner) {
         return WHEEL_STEERING.contains(owner);
+    }
+
+    /** Snapshot view used by the vehicle↔vehicle pair coordinator; never mutate this view. */
+    static Collection<VehicleRuntime> runtimes() {
+        return RUNTIMES.values();
     }
 
     /** Per-connection preference mutation, separated from the packet rate gate for testing. */
@@ -168,6 +174,7 @@ public final class VehicleRuntimeRegistry {
     static void clearServerState() {
         RUNTIMES.clear();
         WHEEL_STEERING.clear();
+        VehiclePairCollisionCoordinator.clear();
         tickCounter = 0;
         lastTickNanos = 0L;
     }
@@ -505,6 +512,13 @@ public final class VehicleRuntimeRegistry {
             Iterator<VehicleRuntime> iterator = RUNTIMES.values().iterator();
             List<VehicleRuntime> isolated = TICK_ISOLATION.run(iterator, store);
             isolateRuntimes(isolated);
+            try {
+                VehiclePairCollisionCoordinator.tick(server);
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logInfrastructureFailure("vehicle.collision", failure);
+            }
         } catch (VirtualMachineError error) {
             throw error;
         } catch (Throwable failure) {

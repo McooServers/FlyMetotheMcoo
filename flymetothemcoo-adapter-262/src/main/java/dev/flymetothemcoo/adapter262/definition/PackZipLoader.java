@@ -142,6 +142,20 @@ public final class PackZipLoader {
                 logger.warn("event=model.compat archive={} file={} detail={}", archiveName, modelFile, warning);
             }
             JsonObject bbJson = JsonParser.parseString(modelJson).getAsJsonObject();
+            if (definition.collisionBox() == null) {
+                // The authored model is the source of truth unless the pack explicitly declares a
+                // collision_box. Extraction failure must never block the pack: the core
+                // extractor already returns the hitbox fallback for malformed geometry.
+                var extracted = dev.flymetothemcoo.core.pack.BBModelCollisionExtractor.extract(
+                        modelJson, definition.type(), definition.model(),
+                        definition.hitbox().width(), definition.hitbox().height(),
+                        definition.groundPhysics() == null
+                                ? 0f : definition.groundPhysics().bodyLength());
+                definition = definition.withCollisionBox(extracted);
+                logger.info("event=model.collision_box archive={} def={} size={}x{}x{} offset={},{}",
+                        archiveName, definition.id(), extracted.width(), extracted.height(),
+                        extracted.length(), extracted.centerX(), extracted.centerY());
+            }
             assets.add(new PackAssetData(
                     new PackAssetRef(definition.id(), PackAssetRef.KIND_MODEL, modelFile,
                             PackSecurity.sha256Hex(modelBytes), modelBytes.length),

@@ -30,6 +30,7 @@ public final class ServerConfig {
     public static final String FILE_NAME = "server.json";
     static final String KEY_BROADCAST_VEHICLE_DESTROYED = "broadcastVehicleDestroyed";
     private static final String KEY_DRIFT_SPIN = "driftSpin";
+    static final String KEY_VEHICLE_COLLISION = "vehicleCollision";
     static final String LEGACY_KEY_BROADCAST_VEHICLE_DESTROYED = "broadcast_vehicle_destroyed";
 
     private static volatile ServerConfig instance;
@@ -37,8 +38,12 @@ public final class ServerConfig {
     private boolean broadcastVehicleDestroyed = true;
     // Permission for dynamic driving only. Ordinary steering never requests this mode.
     private boolean driftSpin = true;
+    // Server-authoritative vehicle↔vehicle OBB collision pass (default enabled).
+    private boolean vehicleCollision = true;
 
     public boolean driftSpin() { return driftSpin; }
+
+    public boolean vehicleCollision() { return vehicleCollision; }
 
     private ServerConfig() {
     }
@@ -54,8 +59,9 @@ public final class ServerConfig {
     public static ServerConfig reload() {
         ServerConfig loaded = loadFrom(configFile());
         instance = loaded;
-        LOGGER.info("[server-config] reloaded {} (broadcastVehicleDestroyed={}, driftSpin={})",
-                configFile(), loaded.broadcastVehicleDestroyed, loaded.driftSpin);
+        LOGGER.info("[server-config] reloaded {} (broadcastVehicleDestroyed={}, driftSpin={}, vehicleCollision={})",
+                configFile(), loaded.broadcastVehicleDestroyed, loaded.driftSpin,
+                loaded.vehicleCollision);
         return loaded;
     }
 
@@ -129,6 +135,7 @@ public final class ServerConfig {
         JsonObject json = new JsonObject();
         json.addProperty(KEY_BROADCAST_VEHICLE_DESTROYED, broadcastVehicleDestroyed);
         json.addProperty(KEY_DRIFT_SPIN, driftSpin);
+        json.addProperty(KEY_VEHICLE_COLLISION, vehicleCollision);
         return json;
     }
 
@@ -136,6 +143,12 @@ public final class ServerConfig {
         var spin = json.get(KEY_DRIFT_SPIN);
         if (spin != null) {
             driftSpin = spin.isJsonPrimitive() && spin.getAsJsonPrimitive().isBoolean() && spin.getAsBoolean();
+        }
+        var collision = json.get(KEY_VEHICLE_COLLISION);
+        if (collision != null) {
+            vehicleCollision = collision.isJsonPrimitive()
+                    && collision.getAsJsonPrimitive().isBoolean()
+                    && collision.getAsBoolean();
         }
         if (json.has(KEY_BROADCAST_VEHICLE_DESTROYED)) {
             broadcastVehicleDestroyed = optBoolean(json, KEY_BROADCAST_VEHICLE_DESTROYED, true);
