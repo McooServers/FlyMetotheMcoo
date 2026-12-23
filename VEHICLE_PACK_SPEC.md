@@ -137,7 +137,7 @@ config/flymetothemcoo/packs/<包名>_v<version>.zip
 
 | 字段 | 类型 | 默认 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `broadcastVehicleDestroyed` | boolean | `true` | 玩家驾驶的载具耐久从 `> 1%` 跌至 `≤ 1%`（含高速撞毁与地面载具入水瞬间归零 `0%`）时，向全服在线玩家（含纯原版客户端）播报一次 `<玩家名> 的载具 [<载具名>] 被摧毁了`；维修回 `> 1%` 后重置，单次边沿触发不刷屏。`false` 完全关闭播报。 |
+| `broadcastVehicleDestroyed` | boolean | `true` | 玩家驾驶的载具耐久从 `> 1%` 跌至 `≤ 1%`（含高速撞毁与地面载具入水瞬间归零 `0%`）时，以及载具↔载具碰撞导致任意一方（含无人停放、他人载具）耐久从 `> 1%` 跌至 `≤ 1%` 时，向全服在线玩家（含纯原版客户端）播报一次 `<玩家名> 的载具 [<载具名>] 被摧毁了`；播报名优先驾驶员，其次在线车主，再查服务端玩家名缓存，最后使用短 UUID 兜底；维修回 `> 1%` 后重置，单次边沿触发不刷屏。`false` 完全关闭聊天播报，但 API 1.10 `VehicleDestroyedListener` 事件仍派发。 |
 | `driftSpin` | boolean | `true` | 仅控制地面动态漂移失控；缺省 `true`，显式 `false` 或非布尔字段禁用；支持 `/flymetothemcoo reload` 热重载；不影响普通驾驶与单独轮式转向。 |
 | `vehicleCollision` | boolean | `true` | 服务端载具↔载具 OBB 碰撞总开关；缺省 `true`，显式 `false` 或非布尔字段禁用；支持 `/flymetothemcoo reload` 热重载。关闭后完全不进入配对检测、不推送移与不结算碰撞耐久。 |
 | `broadcast_vehicle_destroyed` | boolean | — | 兼容别名（旧拼写）；与驼峰键同时存在时**驼峰键优先**。 |

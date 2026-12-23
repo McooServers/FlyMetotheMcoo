@@ -4,11 +4,13 @@ package dev.flymetothemcoo.core.runtime;
  * Pure edge detector for the server-wide "vehicle destroyed" broadcast.
  *
  * <p>A vehicle counts as destroyed once its durability ratio is at or below
- * {@link #DESTROYED_MAX_RATIO} (1%). The broadcast fires exactly once per damage cycle, on the
- * transition from strictly above 1% to 1% or less, and only while a player is actually driving.
- * Because the rule is armed only while the hull is above 1%, a vehicle that was already a wreck
- * when summoned (or that was damaged while nobody was driving) can never produce a false
- * announcement. Repairing the hull back above 1% re-arms the rule for the next real crash.</p>
+ * {@link #DESTROYED_MAX_RATIO} (1%). The regular {@link #update} edge fires exactly once per
+ * damage cycle while a player is actually driving. Vehicle-to-vehicle collisions use
+ * {@link #updateOnCollision}: they also fire for parked or third-party vehicles because the
+ * collision itself is the proven cause, and still fire only once per damage cycle. Because the
+ * rule is armed only while the hull is above 1%, a vehicle that was already a wreck when summoned
+ * can never produce a false announcement. Repairing the hull back above 1% re-arms the rule for
+ * the next real crash.</p>
  *
  * <p>The rule is deliberately MC-free so both the collision path and the ground water-intrusion
  * path can feed it with the authoritative post-tick durability and share the same test suite.</p>
@@ -50,6 +52,32 @@ public final class VehicleDestroyBroadcastRule {
         // someone mounts the wreck, and a disabled broadcast must not fire after re-enabling.
         armed = false;
         return enabled && pilotPresent;
+    }
+
+    /**
+     * Consumes a vehicle-to-vehicle collision crossing.
+     *
+     * <p>Unlike {@link #update}, this edge is independent of a seated pilot: a parked or
+     * third-party-owned vehicle destroyed by another vehicle must still announce. The caller
+     * applies the server configuration gate to the chat message while the API lifecycle event
+     * remains independent of that switch.</p>
+     *
+     * @param health    authoritative durability after the collision damage pass
+     * @param maxHealth maximum durability of the definition
+     * @return true exactly once for a collision crossing into the destroyed range
+     */
+    public boolean updateOnCollision(float health, float maxHealth) {
+        if (!isAtOrBelowThreshold(health, maxHealth)) {
+            armed = true;
+            return false;
+        }
+        if (!armed) {
+            return false;
+        }
+        // Consume the edge even if the caller mutes the chat broadcast, so a later tick can never
+        // replay the same destruction.
+        armed = false;
+        return true;
     }
 
     /** @return true while the hull is above the destroyed threshold (next crossing may fire) */

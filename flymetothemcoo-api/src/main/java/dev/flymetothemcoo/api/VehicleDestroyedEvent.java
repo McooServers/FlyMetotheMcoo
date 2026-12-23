@@ -7,9 +7,10 @@ import java.util.UUID;
  * Immutable server-side vehicle-destroyed lifecycle event (API 1.10).
  *
  * <p>The platform dispatches exactly one event when a piloted vehicle crosses into the destroyed
- * durability range (at or below 1% of maximum health), and when a submerged {@code GROUND}
- * vehicle is destroyed by water intrusion. Dispatch is independent of the optional chat
- * broadcast configuration switch.</p>
+ * durability range (at or below 1% of maximum health), when a submerged {@code GROUND} vehicle is
+ * destroyed by water intrusion, and when a vehicle-to-vehicle collision destroys a parked or
+ * third-party vehicle without a driver. Dispatch is independent of the optional chat broadcast
+ * configuration switch.</p>
  *
  * <p>This class is a {@code final class} rather than a record so future minor versions can add
  * accessors without breaking binary compatibility.</p>

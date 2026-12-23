@@ -175,6 +175,78 @@ class BBModelCollisionExtractorTest {
         assertEquals(0.75f, box.centerY(), EPSILON);
     }
 
+
+    @Test
+    void airCoreCutsWingsAuthoredInsideOneLargeMesh() {
+        String json = """
+                {
+                  "meta": {"format_version": "4.10"},
+                  "elements": [
+                    {"type": "mesh", "uuid": "m1", "name": "fuselage_and_wings",
+                     "origin": [0, 0, 0], "rotation": [0, 0, 0], "visibility": true,
+                     "vertices": {
+                       "f000": [-8, 0, -32], "f001": [8, 0, -32],
+                       "f010": [-8, 16, -32], "f011": [8, 16, -32],
+                       "f100": [-8, 0, 32], "f101": [8, 0, 32],
+                       "f110": [-8, 16, 32], "f111": [8, 16, 32],
+                       "w000": [-64, 8, -8], "w001": [64, 8, -8],
+                       "w010": [-64, 10, -8], "w011": [64, 10, -8],
+                       "w100": [-64, 8, 8], "w101": [64, 8, 8],
+                       "w110": [-64, 10, 8], "w111": [64, 10, 8]
+                     },
+                     "faces": {
+                       "f1": {"vertices": ["f000", "f001", "f011", "f010"]},
+                       "f2": {"vertices": ["f100", "f110", "f111", "f101"]},
+                       "f3": {"vertices": ["f000", "f100", "f101", "f001"]},
+                       "f4": {"vertices": ["f010", "f011", "f111", "f110"]},
+                       "f5": {"vertices": ["f000", "f010", "f110", "f100"]},
+                       "f6": {"vertices": ["f001", "f101", "f111", "f011"]},
+                       "w1": {"vertices": ["w000", "w001", "w011", "w010"]},
+                       "w2": {"vertices": ["w100", "w110", "w111", "w101"]},
+                       "w3": {"vertices": ["w000", "w100", "w101", "w001"]},
+                       "w4": {"vertices": ["w010", "w011", "w111", "w110"]},
+                       "w5": {"vertices": ["w000", "w010", "w110", "w100"]},
+                       "w6": {"vertices": ["w001", "w101", "w111", "w011"]}
+                     }}
+                  ],
+                  "outliner": ["m1"]
+                }
+                """;
+
+        VehicleCollisionBox ground = BBModelCollisionExtractor.extract(
+                json, VehicleType.GROUND, null, 2f, 2f, 2f);
+        VehicleCollisionBox air = BBModelCollisionExtractor.extract(
+                json, VehicleType.AIR, null, 2f, 2f, 2f);
+
+        assertEquals(8.0f, ground.width(), EPSILON);
+        assertTrue(air.width() <= 1.5f,
+                "a wing authored inside the same mesh must not survive the AIR core");
+        assertEquals(4.0f, air.length(), EPSILON);
+        assertTrue(air.height() <= 1.5f, "thin wings must not inflate the core height");
+    }
+
+    @Test
+    void airCoreKeepsCompactDropletHull() {
+        String json = """
+                {
+                  "meta": {"format_version": "4.10"},
+                  "elements": [
+                    {"type": "cube", "uuid": "hull", "name": "droplet",
+                     "from": [-17, 0, -28], "to": [17, 34, 28], "origin": [0, 0, 0]}
+                  ],
+                  "outliner": ["hull"]
+                }
+                """;
+
+        VehicleCollisionBox air = BBModelCollisionExtractor.extract(
+                json, VehicleType.AIR, null, 2f, 2f, 2f);
+
+        assertTrue(air.width() >= 1.7f && air.width() <= 2.25f,
+                "a compact hull must not be reduced to a stick");
+        assertTrue(air.height() >= 1.7f && air.height() <= 2.25f);
+        assertTrue(air.length() >= 3.4f && air.length() <= 3.7f);
+    }
+
     @Test
     void wholeModelHelperReturnsNullForBrokenInput() {
         assertNull(BBModelCollisionExtractor.extractWholeModel("[]", null));

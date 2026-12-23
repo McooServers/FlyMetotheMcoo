@@ -44,6 +44,7 @@ import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -690,6 +691,26 @@ public final class VehicleRuntime {
         return true;
     }
 
+    /**
+     * Applies the vehicle-to-vehicle destruction edge after the pair coordinator has damaged this
+     * hull. This entry point deliberately does not require a seated pilot: parked and third-party
+     * vehicles can be rammed to death, and the server must still announce it once.
+     */
+    void handleVehicleCollisionDestruction() {
+        if (proxy.isRemoved() || !(proxy.level() instanceof ServerLevel level)) {
+            return;
+        }
+        if (!destroyBroadcast.updateOnCollision(solver.health(), solver.maxHealth())) {
+            return;
+        }
+        ServerPlayer pilot = proxy.getFirstPassenger() instanceof ServerPlayer player
+                && owner.equals(player.getUUID()) && isRidingPilot(player) ? player : null;
+        handleDestroyedTransition(true, ServerConfig.get().broadcastVehicleDestroyed(),
+                FlyMeApi.hasRegisteredVehicleDestroyedListener(),
+                () -> broadcastVehicleDestroyed(level, pilot),
+                () -> FlyMeApi.dispatchVehicleDestroyed(buildDestroyedEvent(pilot, false)));
+    }
+
     private VehicleDestroyedEvent buildDestroyedEvent(ServerPlayer pilot, boolean underwater) {
         return new VehicleDestroyedEvent(instance.instanceId().toString(), definition.id(),
                 definition.displayName(), owner,
@@ -698,17 +719,18 @@ public final class VehicleRuntime {
     }
 
     /**
-     * Announces a player-caused destruction to every online player, including vanilla clients.
+     * Announces a destruction to every online player, including vanilla clients.
      *
      * <p>Only vanilla {@link Component}/{@link ChatFormatting} is used so no registry entry or
-     * client mod is required. The vehicle name prefers the pack's {@code display.name_key} and
-     * falls back to the pack's {@code display_name} when the key is missing.</p>
+     * client mod is required. The credited player is the driver when present, otherwise the
+     * vehicle owner (online, cached historical name, or a short UUID fallback). The vehicle name
+     * prefers the pack's {@code display.name_key} and falls back to the pack's
+     * {@code display_name} when the key is missing.</p>
      */
     private void broadcastVehicleDestroyed(ServerLevel level, ServerPlayer pilot) {
-        String playerName = pilot.getName().getString();
         String nameKey = definition.performanceSummary()
                 .getOrDefault(VehicleDefinition.NAME_KEY_SUMMARY, "");
-        Component playerComponent = Component.literal(playerName).withStyle(ChatFormatting.YELLOW);
+        Component playerComponent = destroyedByComponent(level, pilot);
         Component vehicleComponent = Component.translatableWithFallback(
                 nameKey.isBlank() ? definition.id() : nameKey, definition.displayName())
                 .withStyle(ChatFormatting.GOLD);
@@ -717,9 +739,43 @@ public final class VehicleRuntime {
                 "%s 的载具 [%s] 被摧毁了", playerComponent, vehicleComponent)
                 .withStyle(ChatFormatting.RED);
         level.getServer().getPlayerList().broadcastSystemMessage(message, false);
-        LOGGER.info("event=broadcast.vehicle_destroyed instance={} def={} driver={} pos={} {} {}",
-                instance.instanceId(), definition.id(), playerName,
+        LOGGER.info("event=broadcast.vehicle_destroyed instance={} def={} player={} pilot={} pos={} {} {}",
+                instance.instanceId(), definition.id(), playerComponent.getString(), pilot != null,
                 solver.x(), solver.y(), solver.z());
+    }
+
+    /**
+     * Resolves who should be credited in the destruction announcement.
+     *
+     * <p>Priority: the current pilot, the owner if online, the server's historical name cache,
+     * then a short owner UUID. The fallback branch guarantees a readable name even for test or
+     * offline UUIDs, so a collision can never be silently skipped.</p>
+     */
+    private Component destroyedByComponent(ServerLevel level, ServerPlayer pilot) {
+        if (pilot != null) {
+            return pilot.getDisplayName().copy().withStyle(ChatFormatting.YELLOW);
+        }
+        MinecraftServer server = level.getServer();
+        if (server != null) {
+            ServerPlayer ownerPlayer = server.getPlayerList().getPlayer(owner);
+            if (ownerPlayer != null) {
+                return ownerPlayer.getDisplayName().copy().withStyle(ChatFormatting.YELLOW);
+            }
+            try {
+                var cached = server.services().nameToIdCache().get(owner);
+                if (cached.isPresent() && cached.get().name() != null
+                        && !cached.get().name().isBlank()) {
+                    return Component.literal(cached.get().name()).withStyle(ChatFormatting.YELLOW);
+                }
+            } catch (RuntimeException ignored) {
+                // A missing profile service must not suppress the announcement; use the UUID.
+            }
+        }
+        String fallback = owner == null ? "其他玩家" : owner.toString();
+        if (fallback.length() > 8) {
+            fallback = fallback.substring(0, 8);
+        }
+        return Component.literal(fallback).withStyle(ChatFormatting.YELLOW);
     }
 
     /**

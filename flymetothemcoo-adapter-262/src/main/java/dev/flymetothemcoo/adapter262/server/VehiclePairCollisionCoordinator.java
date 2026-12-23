@@ -207,6 +207,11 @@ public final class VehiclePairCollisionCoordinator {
                     b.definition().hitbox().height());
             a.syncInstance();
             b.syncInstance();
+            // The runtime tick already passed for this server tick, so the collision damage above
+            // must consume the destruction edge immediately. Otherwise a parked/unpiloted wreck
+            // would never announce until (and unless) a later tick re-evaluates its health.
+            a.handleVehicleCollisionDestruction();
+            b.handleVehicleCollisionDestruction();
         }
     }
 

@@ -51,6 +51,40 @@ class VehicleDestroyBroadcastRuleTest {
     }
 
     @Test
+    void collisionEdgeFiresWithoutADriverAndOnlyOnce() {
+        VehicleDestroyBroadcastRule rule = new VehicleDestroyBroadcastRule(MAX_HEALTH, MAX_HEALTH);
+
+        assertFalse(rule.update(true, false, MAX_HEALTH, MAX_HEALTH),
+                "a parked healthy vehicle has no destruction edge yet");
+        assertTrue(rule.updateOnCollision(1f, MAX_HEALTH),
+                "a parked vehicle rammed to <=1% must announce this tick");
+        assertFalse(rule.updateOnCollision(0.5f, MAX_HEALTH),
+                "additional collision damage in the same cycle must not spam the server");
+        assertFalse(rule.update(true, false, 0f, MAX_HEALTH),
+                "the next regular tick must not replay the collision edge");
+    }
+
+    @Test
+    void anAlreadyDestroyedCollisionWreckNeverAnnounces() {
+        VehicleDestroyBroadcastRule rule = new VehicleDestroyBroadcastRule(0.5f, MAX_HEALTH);
+
+        assertFalse(rule.updateOnCollision(0.5f, MAX_HEALTH),
+                "a wreck summoned at or below 1% is not a new destruction");
+        assertFalse(rule.updateOnCollision(0f, MAX_HEALTH));
+    }
+
+    @Test
+    void repairingAboveTheThresholdRearmsTheCollisionEdge() {
+        VehicleDestroyBroadcastRule rule = new VehicleDestroyBroadcastRule(MAX_HEALTH, MAX_HEALTH);
+
+        assertTrue(rule.updateOnCollision(1f, MAX_HEALTH));
+        assertFalse(rule.updateOnCollision(1f, MAX_HEALTH));
+        assertFalse(rule.update(true, false, 50f, MAX_HEALTH));
+        assertTrue(rule.updateOnCollision(1f, MAX_HEALTH),
+                "the next real collision after a repair must announce again");
+    }
+
+    @Test
     void disabledConfigurationConsumesTheEdgeWithoutAnnouncing() {
         VehicleDestroyBroadcastRule rule = new VehicleDestroyBroadcastRule(MAX_HEALTH, MAX_HEALTH);
 

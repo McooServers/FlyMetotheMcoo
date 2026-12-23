@@ -4,6 +4,7 @@ import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.physics.VehicleCollisionBox;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -26,18 +27,24 @@ import java.util.Set;
  * are skipped so hidden authoring helpers never inflate the collision envelope.</p>
  *
  * <p>{@link VehicleType#GROUND} uses the whole visible body. {@link VehicleType#AIR} keeps the
- * compact fuselage core: horizontal wings/ailerons, rotor blades, propeller discs and detached
- * wing-tip decorations are classified from their transformed bounding boxes and excluded, then
- * the remaining central band is measured. Compact hulls (droplets, airships, single-mesh
- * aircraft) fall back to a narrow-band scan of their own vertices so they are never reduced to a
- * stick.</p>
+ * compact fuselage core. Every authored triangle is projected analytically into dense X and Y
+ * cross-sections: a section is retained only while its vertical thickness and continuous Z
+ * coverage stay close to the central fuselage section. This rejects horizontal wings, wing roots,
+ * tailplanes, engine nacelles, rotor/propeller discs, landing-gear struts and the isolated tip of
+ * a tall vertical fin even when all of them are authored inside one large mesh. Compact hulls
+ * (droplets, airships) keep their full rounded body because their section thickness never
+ * collapses.</p>
  */
 public final class BBModelCollisionExtractor {
     private static final int MAX_JSON_DEPTH = 64;
     private static final int MAX_ELEMENTS = 1024;
     private static final int MAX_GEOMETRY_POINTS = 600_000;
+    private static final int MAX_TRIANGLES = 200_000;
     private static final double MODEL_UNITS_PER_BLOCK = 16.0;
-    private static final int X_BAND_BINS = 48;
+    private static final int MAX_X_SECTIONS = 160;
+    private static final int MAX_Y_SECTIONS = 160;
+    private static final int MAX_Z_SECTIONS = 256;
+    private static final int Y_HISTOGRAM_BINS = 64;
 
     private BBModelCollisionExtractor() {
     }
@@ -63,7 +70,7 @@ public final class BBModelCollisionExtractor {
             return fallback;
         }
         try {
-            ParsedModel parsed = parse(bbmodelJson);
+            ParsedModel parsed = parse(bbmodelJson, type == VehicleType.AIR);
             if (parsed.geometry.isEmpty()) {
                 return fallback;
             }
@@ -89,7 +96,7 @@ public final class BBModelCollisionExtractor {
             return null;
         }
         try {
-            ParsedModel parsed = parse(bbmodelJson);
+            ParsedModel parsed = parse(bbmodelJson, false);
             if (parsed.geometry.isEmpty()) {
                 return null;
             }
@@ -107,72 +114,428 @@ public final class BBModelCollisionExtractor {
     }
 
     /**
-     * AIR strategy: exclude lateral wing/aileron slabs, rotor blades and thin propeller discs,
-     * then measure the remaining central fuselage band. Y/Z extents come from every non-wing
-     * element so a twin-boom tail or central fin is never truncated just because its X offset is
-     * outside the core width band.
+     * AIR strategy: continuous cross-section core extraction.
+     *
+     * <ol>
+     *   <li>Rotor blades and propeller blur discs are discarded from their element envelopes.</li>
+     *   <li>Triangles are clipped into dense X sections. Each section measures the 10%-90% vertical
+     *       thickness and the longest continuous Z run. Starting at the fuselage axis, sections
+     *       are expanded while both metrics stay above a fraction of the central section.</li>
+     *   <li>Within that X band the same analysis runs along Y, so a tall vertical fin (short Z
+     *       run at the tail) or a thin rotor mast is cut while the long fuselage remains.</li>
+     *   <li>The final Z extent is taken only from geometry inside the surviving X/Y core.</li>
+     * </ol>
      */
     private static Bounds airCore(List<Geometry> geometry, Bounds whole) {
-        double totalW = whole.width();
-        double totalH = whole.height();
-        double totalL = whole.length();
-        double centerX = whole.centerX();
-        if (!(totalW > 0.0) || !(totalH > 0.0) || !(totalL > 0.0)) {
+        double width = whole.width();
+        double height = whole.height();
+        double length = whole.length();
+        if (!(width > 0.0) || !(height > 0.0) || !(length > 0.0)) {
             return whole;
         }
         List<Geometry> core = new ArrayList<>(geometry.size());
-        List<Geometry> widthCandidates = new ArrayList<>(geometry.size());
         for (Geometry element : geometry) {
-            Bounds box = element.bounds;
-            if (isWingLike(box, whole) || isRotorLike(box, whole) || isPropellerDisc(box, whole)) {
+            if (element.triangleCount <= 0) {
+                continue;
+            }
+            if (isRotorLike(element.bounds, whole) || isPropellerDisc(element.bounds, whole)) {
                 continue;
             }
             core.add(element);
-            if (!isFarThin(box, whole)) {
-                widthCandidates.add(element);
-            }
         }
         if (core.isEmpty()) {
-            core = geometry;
-            widthCandidates = geometry;
+            return whole;
         }
-        if (widthCandidates.isEmpty()) {
-            widthCandidates = core;
-        }
-        Bounds coreEnvelope = union(core);
-        Geometry dominant = dominantElement(core);
-        double coreMinX;
-        double coreMaxX;
-        if (dominant != null
-                && dominant.bounds.width() >= 0.85 * totalW
-                && dominant.bounds.length() >= 0.85 * totalL) {
-            double[] band = vertexCoreBand(dominant, centerX, 0.25);
-            coreMinX = Math.max(whole.minX, band[0]);
-            coreMaxX = Math.min(whole.maxX, band[1]);
-        } else {
-            coreMinX = widthCandidates.get(0).bounds.minX;
-            coreMaxX = widthCandidates.get(0).bounds.maxX;
-            for (int index = 1; index < widthCandidates.size(); index++) {
-                Bounds box = widthCandidates.get(index).bounds;
-                coreMinX = Math.min(coreMinX, box.minX);
-                coreMaxX = Math.max(coreMaxX, box.maxX);
+
+        double zSectionWidth = clampStep(length / 96.0, 0.10, 0.20);
+        int zSections = sectionCount(length, zSectionWidth, 8, MAX_Z_SECTIONS);
+        zSectionWidth = length / zSections;
+        double xSectionWidth = clampStep(width / 96.0, 0.08, 0.25);
+        int xSections = sectionCount(width, xSectionWidth, 8, MAX_X_SECTIONS);
+        xSectionWidth = width / xSections;
+
+        double[] xThickness = new double[xSections];
+        double[] xCoverage = new double[xSections];
+        int[] xSamples = new int[xSections];
+        BitSet[] xZ = new BitSet[xSections];
+        int[] yHistogram = new int[xSections * Y_HISTOGRAM_BINS];
+        double yBucketHeight = height / Y_HISTOGRAM_BINS;
+        double[] polygon = new double[30];
+        double[] clipped = new double[30];
+        double[] temp = new double[30];
+
+        for (Geometry element : core) {
+            for (int triangle = 0; triangle < element.triangleCount; triangle++) {
+                int offset = triangle * 3;
+                loadTriangle(element.triangleX, element.triangleY, element.triangleZ, offset, polygon);
+                double minTriangleX = Math.min(polygon[0], Math.min(polygon[3], polygon[6]));
+                double maxTriangleX = Math.max(polygon[0], Math.max(polygon[3], polygon[6]));
+                int firstSection = sectionIndex(minTriangleX, whole.minX, xSectionWidth, xSections);
+                int lastSection = sectionIndex(maxTriangleX, whole.minX, xSectionWidth, xSections);
+                for (int section = firstSection; section <= lastSection; section++) {
+                    double sectionMinX = whole.minX + section * xSectionWidth;
+                    double sectionMaxX = sectionMinX + xSectionWidth;
+                    int count = clipToRange(polygon, 3, 0, sectionMinX, sectionMaxX,
+                            clipped, temp);
+                    if (count < 3) {
+                        continue;
+                    }
+                    xSamples[section] += count;
+                    double zMin = Double.POSITIVE_INFINITY;
+                    double zMax = Double.NEGATIVE_INFINITY;
+                    for (int vertex = 0; vertex < count; vertex++) {
+                        int base = vertex * 3;
+                        double y = clipped[base + 1];
+                        int yBucket = Math.max(0, Math.min(Y_HISTOGRAM_BINS - 1,
+                                (int) ((y - whole.minY) / yBucketHeight)));
+                        yHistogram[section * Y_HISTOGRAM_BINS + yBucket]++;
+                        double z = clipped[base + 2];
+                        zMin = Math.min(zMin, z);
+                        zMax = Math.max(zMax, z);
+                    }
+                    if (xZ[section] == null) {
+                        xZ[section] = new BitSet(zSections);
+                    }
+                    markZRange(xZ[section], zMin, zMax, whole.minZ, zSectionWidth, zSections);
+                }
             }
         }
-        if (!(coreMaxX > coreMinX)) {
-            coreMinX = coreEnvelope.minX;
-            coreMaxX = coreEnvelope.maxX;
+
+        for (int section = 0; section < xSections; section++) {
+            if (xSamples[section] <= 0) {
+                continue;
+            }
+            double low = histogramPercentile(yHistogram, section * Y_HISTOGRAM_BINS,
+                    Y_HISTOGRAM_BINS, whole.minY, yBucketHeight, 0.10);
+            double high = histogramPercentile(yHistogram, section * Y_HISTOGRAM_BINS,
+                    Y_HISTOGRAM_BINS, whole.minY, yBucketHeight, 0.90);
+            xThickness[section] = Math.max(0.0, high - low);
+            xCoverage[section] = xZ[section] == null ? 0.0
+                    : longestRun(xZ[section], zSections) * zSectionWidth;
         }
-        return new Bounds(coreMinX, coreEnvelope.minY, coreEnvelope.minZ,
-                coreMaxX, coreEnvelope.maxY, coreEnvelope.maxZ);
+
+        int seed = centralSeed(xSamples, xCoverage, whole.minX, xSectionWidth, xSections,
+                whole.centerX(), 0.12 * width);
+        if (seed < 0) {
+            return whole;
+        }
+        double seedThickness = Math.max(0.05, xThickness[seed]);
+        double seedCoverage = Math.max(0.05, xCoverage[seed]);
+        double minThickness = 0.10 * seedThickness;
+        double minCoverage = 0.40 * seedCoverage;
+        int low = seed;
+        int misses = 0;
+        for (int section = seed - 1; section >= 0; section--) {
+            boolean valid = xSamples[section] > 0 && xThickness[section] >= minThickness
+                    && xCoverage[section] >= minCoverage;
+            if (valid) {
+                low = section;
+                misses = 0;
+            } else if (++misses >= 2) {
+                break;
+            }
+        }
+        int high = seed;
+        misses = 0;
+        for (int section = seed + 1; section < xSections; section++) {
+            boolean valid = xSamples[section] > 0 && xThickness[section] >= minThickness
+                    && xCoverage[section] >= minCoverage;
+            if (valid) {
+                high = section;
+                misses = 0;
+            } else if (++misses >= 2) {
+                break;
+            }
+        }
+        double coreMinX = whole.minX + low * xSectionWidth;
+        double coreMaxX = whole.minX + (high + 1) * xSectionWidth;
+        if (coreMaxX - coreMinX >= 0.85 * width) {
+            // A platelike authoring (e.g. a biplane frame) has an almost uniform thin section
+            // across the full span, so thickness cannot separate wings from cabane. Keep a
+            // central band twice as thick as the thickest central slice.
+            double maxCentralThickness = 0.0;
+            for (int section = 0; section < xSections; section++) {
+                if (xSamples[section] <= 0) {
+                    continue;
+                }
+                double center = whole.minX + (section + 0.5) * xSectionWidth;
+                if (Math.abs(center - whole.centerX()) <= 0.12 * width) {
+                    maxCentralThickness = Math.max(maxCentralThickness, xThickness[section]);
+                }
+            }
+            double halfBand = Math.min(width * 0.44, Math.max(0.5, maxCentralThickness));
+            coreMinX = Math.max(whole.minX, whole.centerX() - halfBand);
+            coreMaxX = Math.min(whole.maxX, whole.centerX() + halfBand);
+        }
+
+        double ySectionWidth = clampStep(height / 64.0, 0.08, 0.20);
+        int ySections = sectionCount(height, ySectionWidth, 8, MAX_Y_SECTIONS);
+        ySectionWidth = height / ySections;
+        BitSet[] yZ = new BitSet[ySections];
+        int[] ySamples = new int[ySections];
+
+        for (Geometry element : core) {
+            for (int triangle = 0; triangle < element.triangleCount; triangle++) {
+                int offset = triangle * 3;
+                loadTriangle(element.triangleX, element.triangleY, element.triangleZ, offset, polygon);
+                int count = clipToRange(polygon, 3, 0, coreMinX, coreMaxX, clipped, temp);
+                if (count < 3) {
+                    continue;
+                }
+                double minY = Double.POSITIVE_INFINITY;
+                double maxY = Double.NEGATIVE_INFINITY;
+                for (int vertex = 0; vertex < count; vertex++) {
+                    double y = clipped[vertex * 3 + 1];
+                    minY = Math.min(minY, y);
+                    maxY = Math.max(maxY, y);
+                }
+                int firstSection = sectionIndex(minY, whole.minY, ySectionWidth, ySections);
+                int lastSection = sectionIndex(maxY, whole.minY, ySectionWidth, ySections);
+                for (int section = firstSection; section <= lastSection; section++) {
+                    double sectionMinY = whole.minY + section * ySectionWidth;
+                    double sectionMaxY = sectionMinY + ySectionWidth;
+                    int pieceCount = clipToRange(clipped, count, 1, sectionMinY, sectionMaxY,
+                            polygon, temp);
+                    if (pieceCount < 3) {
+                        continue;
+                    }
+                    ySamples[section] += pieceCount;
+                    double zMin = Double.POSITIVE_INFINITY;
+                    double zMax = Double.NEGATIVE_INFINITY;
+                    for (int vertex = 0; vertex < pieceCount; vertex++) {
+                        double z = polygon[vertex * 3 + 2];
+                        zMin = Math.min(zMin, z);
+                        zMax = Math.max(zMax, z);
+                    }
+                    if (yZ[section] == null) {
+                        yZ[section] = new BitSet(zSections);
+                    }
+                    markZRange(yZ[section], zMin, zMax, whole.minZ, zSectionWidth, zSections);
+                }
+            }
+        }
+
+        double[] yCoverage = new double[ySections];
+        for (int section = 0; section < ySections; section++) {
+            yCoverage[section] = yZ[section] == null ? 0.0
+                    : longestRun(yZ[section], zSections) * zSectionWidth;
+        }
+        int ySeed = centralSeed(ySamples, yCoverage, whole.minY, ySectionWidth, ySections,
+                whole.centerY(), 0.25 * height);
+        if (ySeed < 0) {
+            return whole;
+        }
+        double seedYCoverage = Math.max(0.05, yCoverage[ySeed]);
+        // Exceptionally slender airliner fuselages keep a slightly wider vertical core because
+        // the fixed passenger cabin occupies a larger fraction of the authored fin height.
+        double minYCoverage = (length > 4.5 * height ? 0.18 : 0.20) * seedYCoverage;
+        int yLow = ySeed;
+        for (int section = ySeed - 1; section >= 0; section--) {
+            if (ySamples[section] > 0 && yCoverage[section] >= minYCoverage) {
+                yLow = section;
+            } else {
+                break;
+            }
+        }
+        int yHigh = ySeed;
+        for (int section = ySeed + 1; section < ySections; section++) {
+            if (ySamples[section] > 0 && yCoverage[section] >= minYCoverage) {
+                yHigh = section;
+            } else {
+                break;
+            }
+        }
+        double coreMinY = whole.minY + yLow * ySectionWidth;
+        double coreMaxY = whole.minY + (yHigh + 1) * ySectionWidth;
+
+        double coreMinZ = Double.POSITIVE_INFINITY;
+        double coreMaxZ = Double.NEGATIVE_INFINITY;
+        for (Geometry element : core) {
+            for (int triangle = 0; triangle < element.triangleCount; triangle++) {
+                int offset = triangle * 3;
+                loadTriangle(element.triangleX, element.triangleY, element.triangleZ, offset, polygon);
+                int count = clipToRange(polygon, 3, 0, coreMinX, coreMaxX, clipped, temp);
+                if (count < 3) {
+                    continue;
+                }
+                count = clipAxis(clipped, count, 1, coreMinY, true, temp);
+                if (count < 3) {
+                    continue;
+                }
+                count = clipAxis(temp, count, 1, coreMaxY, false, polygon);
+                for (int vertex = 0; vertex < count; vertex++) {
+                    double z = polygon[vertex * 3 + 2];
+                    coreMinZ = Math.min(coreMinZ, z);
+                    coreMaxZ = Math.max(coreMaxZ, z);
+                }
+            }
+        }
+        if (!(coreMaxZ > coreMinZ)) {
+            coreMinZ = whole.minZ;
+            coreMaxZ = whole.maxZ;
+        }
+        if (coreMaxZ - coreMinZ < 0.60 * length) {
+            // A short central cabane (e.g. a twin-boom bamboo hopper) must still cover its full
+            // tail booms: when the strict core X/Y band only sees a stub, keep the authored Z
+            // extent so the OBB never becomes a small box floating inside the visible airframe.
+            coreMinZ = whole.minZ;
+            coreMaxZ = whole.maxZ;
+        }
+        return new Bounds(coreMinX, coreMinY, coreMinZ, coreMaxX, coreMaxY, coreMaxZ);
     }
 
-    private static boolean isWingLike(Bounds box, Bounds whole) {
-        double relW = box.width() / whole.width();
-        double relH = box.height() / whole.height();
-        double relL = box.length() / whole.length();
-        double relCx = Math.abs(box.centerX() - whole.centerX()) / whole.width();
-        return relH <= 0.25 && relW >= 0.15 && relL <= 0.65
-                && (relCx >= 0.08 || relW >= 0.45);
+    private static void loadTriangle(double[] xs, double[] ys, double[] zs, int offset,
+                                     double[] polygon) {
+        polygon[0] = xs[offset];
+        polygon[1] = ys[offset];
+        polygon[2] = zs[offset];
+        polygon[3] = xs[offset + 1];
+        polygon[4] = ys[offset + 1];
+        polygon[5] = zs[offset + 1];
+        polygon[6] = xs[offset + 2];
+        polygon[7] = ys[offset + 2];
+        polygon[8] = zs[offset + 2];
+        // triangleX/Y/Z are parallel per-vertex arrays (three entries per triangle).
+    }
+
+    private static int clipToRange(double[] source, int count, int axis,
+                                   double min, double max, double[] destination, double[] temp) {
+        int clipped = clipAxis(source, count, axis, min, true, temp);
+        if (clipped < 3) {
+            return 0;
+        }
+        return clipAxis(temp, clipped, axis, max, false, destination);
+    }
+
+    /**
+     * Sutherland-Hodgman clipping of one flat XYZ polygon against an axis-aligned half-space.
+     *
+     * @return the number of vertices written to {@code out}
+     */
+    private static int clipAxis(double[] in, int inCount, int axis, double bound,
+                                boolean keepGreater, double[] out) {
+        if (inCount <= 0) {
+            return 0;
+        }
+        int outCount = 0;
+        int previousIndex = (inCount - 1) * 3;
+        double previousValue = in[previousIndex + axis];
+        boolean previousInside = keepGreater ? previousValue >= bound : previousValue <= bound;
+        for (int vertex = 0; vertex < inCount; vertex++) {
+            int currentIndex = vertex * 3;
+            double currentValue = in[currentIndex + axis];
+            boolean currentInside = keepGreater ? currentValue >= bound : currentValue <= bound;
+            if (currentInside != previousInside) {
+                double denominator = currentValue - previousValue;
+                double t = Math.abs(denominator) < 1.0E-12
+                        ? 0.0 : (bound - previousValue) / denominator;
+                out[outCount++] = in[previousIndex] + (in[currentIndex] - in[previousIndex]) * t;
+                out[outCount++] = in[previousIndex + 1]
+                        + (in[currentIndex + 1] - in[previousIndex + 1]) * t;
+                out[outCount++] = in[previousIndex + 2]
+                        + (in[currentIndex + 2] - in[previousIndex + 2]) * t;
+            }
+            if (currentInside) {
+                out[outCount++] = in[currentIndex];
+                out[outCount++] = in[currentIndex + 1];
+                out[outCount++] = in[currentIndex + 2];
+            }
+            previousIndex = currentIndex;
+            previousValue = currentValue;
+            previousInside = currentInside;
+        }
+        return outCount / 3;
+    }
+
+    private static void markZRange(BitSet coverage, double zMin, double zMax,
+                                   double origin, double step, int sections) {
+        int from = sectionIndex(zMin, origin, step, sections);
+        int to = sectionIndex(zMax, origin, step, sections);
+        if (from > to) {
+            int swap = from;
+            from = to;
+            to = swap;
+        }
+        coverage.set(from, to + 1);
+    }
+
+    private static int longestRun(BitSet coverage, int sections) {
+        int best = 0;
+        int current = 0;
+        for (int section = 0; section < sections; section++) {
+            if (coverage.get(section)) {
+                current++;
+                best = Math.max(best, current);
+            } else {
+                current = 0;
+            }
+        }
+        return best;
+    }
+
+    private static double histogramPercentile(int[] histogram, int offset, int bins,
+                                              double origin, double bucketHeight, double fraction) {
+        int total = 0;
+        for (int index = 0; index < bins; index++) {
+            total += histogram[offset + index];
+        }
+        if (total <= 0) {
+            return origin;
+        }
+        int target = (int) Math.floor(fraction * (total - 1));
+        int seen = 0;
+        for (int index = 0; index < bins; index++) {
+            seen += histogram[offset + index];
+            if (seen > target) {
+                return origin + (index + 0.5) * bucketHeight;
+            }
+        }
+        return origin + bins * bucketHeight;
+    }
+
+    private static int centralSeed(int[] samples, double[] coverage, double origin,
+                                   double step, int sections, double center, double tolerance) {
+        int seed = -1;
+        double bestCoverage = -1.0;
+        double bestDistance = Double.MAX_VALUE;
+        for (int section = 0; section < sections; section++) {
+            if (samples[section] <= 0) {
+                continue;
+            }
+            double sectionCenter = origin + (section + 0.5) * step;
+            double distance = Math.abs(sectionCenter - center);
+            if (distance <= tolerance
+                    && (coverage[section] > bestCoverage
+                    || (coverage[section] == bestCoverage && distance < bestDistance))) {
+                seed = section;
+                bestCoverage = coverage[section];
+                bestDistance = distance;
+            }
+        }
+        if (seed >= 0) {
+            return seed;
+        }
+        for (int section = 0; section < sections; section++) {
+            if (samples[section] > 0 && coverage[section] > bestCoverage) {
+                seed = section;
+                bestCoverage = coverage[section];
+            }
+        }
+        return seed;
+    }
+
+    private static double clampStep(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static int sectionCount(double length, double step, int min, int max) {
+        int count = (int) Math.ceil(length / step);
+        return Math.max(min, Math.min(max, count));
+    }
+
+    private static int sectionIndex(double value, double origin, double step, int sections) {
+        int index = (int) ((value - origin) / step);
+        return Math.max(0, Math.min(sections - 1, index));
     }
 
     private static boolean isRotorLike(Bounds box, Bounds whole) {
@@ -189,119 +552,6 @@ public final class BBModelCollisionExtractor {
         return relL <= 0.035 && maxSpan >= 1.5
                 && Math.abs(box.width() - box.height()) <= 0.30 * maxSpan
                 && box.centerZ() >= whole.minZ + 0.40 * whole.length();
-    }
-
-    private static boolean isFarThin(Bounds box, Bounds whole) {
-        return Math.abs(box.centerX() - whole.centerX()) >= 0.25 * whole.width()
-                && box.width() <= 0.15 * whole.width()
-                && box.length() <= 0.35 * whole.length();
-    }
-
-    private static Geometry dominantElement(List<Geometry> geometry) {
-        Geometry best = null;
-        double bestVolume = -1.0;
-        for (Geometry element : geometry) {
-            double volume = element.bounds.width() * element.bounds.height()
-                    * element.bounds.length();
-            if (volume > bestVolume) {
-                bestVolume = volume;
-                best = element;
-            }
-        }
-        return best;
-    }
-
-    /**
-     * Scans one dominant whole-model mesh along X and keeps the contiguous central band whose
-     * slice still spans most of the authored length. Wings shrink the slice length quickly, so the
-     * band converges on the fuselage while a droplet-shaped hull keeps a wide band.
-     */
-    private static double[] vertexCoreBand(Geometry dominant, double centerX, double ratio) {
-        Bounds bounds = dominant.bounds;
-        double width = bounds.width();
-        if (width < 0.8) {
-            return new double[] {bounds.minX, bounds.maxX};
-        }
-        int bins = X_BAND_BINS;
-        double binWidth = Math.max(0.05, width / bins);
-        double[] zMin = new double[bins];
-        double[] zMax = new double[bins];
-        int[] counts = new int[bins];
-        for (int index = 0; index < bins; index++) {
-            zMin[index] = Double.POSITIVE_INFINITY;
-            zMax[index] = Double.NEGATIVE_INFINITY;
-        }
-        for (int index = 0; index < dominant.count; index++) {
-            double x = dominant.xs[index];
-            int bin = (int) ((x - bounds.minX) / binWidth);
-            if (bin < 0) {
-                bin = 0;
-            } else if (bin >= bins) {
-                bin = bins - 1;
-            }
-            if (dominant.zs[index] < zMin[bin] || zMin[bin] == Double.POSITIVE_INFINITY) {
-                zMin[bin] = dominant.zs[index];
-            }
-            if (dominant.zs[index] > zMax[bin] || zMax[bin] == Double.NEGATIVE_INFINITY) {
-                zMax[bin] = dominant.zs[index];
-            }
-            counts[bin]++;
-        }
-        double threshold = ratio * bounds.length();
-        int centerBin = (int) ((centerX - bounds.minX) / binWidth);
-        if (centerBin < 0) {
-            centerBin = 0;
-        } else if (centerBin >= bins) {
-            centerBin = bins - 1;
-        }
-        int low = centerBin;
-        int misses = 0;
-        while (low > 0) {
-            if (sliceCoverage(zMin, zMax, counts, low - 1) >= threshold) {
-                low--;
-                misses = 0;
-            } else if (misses < 2) {
-                low--;
-                misses++;
-            } else {
-                break;
-            }
-        }
-        int high = centerBin;
-        misses = 0;
-        while (high < bins - 1) {
-            if (sliceCoverage(zMin, zMax, counts, high + 1) >= threshold) {
-                high++;
-                misses = 0;
-            } else if (misses < 2) {
-                high++;
-                misses++;
-            } else {
-                break;
-            }
-        }
-        double bandMin = Math.max(bounds.minX, bounds.minX + low * binWidth);
-        double bandMax = Math.min(bounds.maxX, bounds.minX + (high + 1) * binWidth);
-        if (!(bandMax > bandMin)) {
-            return new double[] {bounds.minX, bounds.maxX};
-        }
-        return new double[] {bandMin, bandMax};
-    }
-
-    private static double sliceCoverage(double[] zMin, double[] zMax, int[] counts, int bin) {
-        if (counts[bin] <= 0 || zMin[bin] == Double.POSITIVE_INFINITY
-                || zMax[bin] == Double.NEGATIVE_INFINITY) {
-            return 0.0;
-        }
-        return zMax[bin] - zMin[bin];
-    }
-
-    private static Bounds union(List<Geometry> geometry) {
-        Bounds union = null;
-        for (Geometry element : geometry) {
-            union = union == null ? element.bounds : union.union(element.bounds);
-        }
-        return union == null ? new Bounds(0, 0, 0, 0, 0, 0) : union;
     }
 
     private static VehicleCollisionBox toVehicleBox(Bounds bounds, ModelConfig config) {
@@ -357,7 +607,7 @@ public final class BBModelCollisionExtractor {
                 (float) ((maxY - minY) * 0.5), (float) ((maxZ - minZ) * 0.5));
     }
 
-    private static ParsedModel parse(String json) {
+    private static ParsedModel parse(String json, boolean detailed) {
         Map<String, Object> root = StrictJson.requireObject(
                 StrictJson.parse(json, MAX_JSON_DEPTH), "bbmodel");
         List<Object> elementNodes = optionalArray(root.get("elements"));
@@ -389,13 +639,13 @@ public final class BBModelCollisionExtractor {
         Set<String> visited = new HashSet<>();
         Transform identity = Transform.IDENTITY;
         for (Object node : optionalArray(root.get("outliner"))) {
-            walkNode(node, identity, elements, groups, accumulator, visited, 0);
+            walkNode(node, identity, elements, groups, accumulator, visited, 0, detailed);
         }
         // Match BBModel.computeWorldBounds: an element absent from the outliner is still
         // conservative geometry (legacy exports relied on the previous inclusive fit).
         for (Element element : elements.values()) {
             if (!visited.contains(element.uuid)) {
-                appendElement(element, identity, accumulator);
+                appendElement(element, identity, accumulator, detailed);
             }
         }
         return new ParsedModel(accumulator.geometry(), accumulator.whole());
@@ -403,20 +653,20 @@ public final class BBModelCollisionExtractor {
 
     private static void walkNode(Object node, Transform parent, Map<String, Element> elements,
                                  Map<String, Map<?, ?>> groups, PointAccumulator accumulator,
-                                 Set<String> visited, int depth) {
+                                 Set<String> visited, int depth, boolean detailed) {
         if (depth > 128) {
             throw new IllegalArgumentException("BBMODEL_BONE_DEPTH_EXCEEDED");
         }
         if (node instanceof String uuid) {
             Element element = elements.get(uuid);
             if (element != null) {
-                appendElement(element, parent, accumulator);
+                appendElement(element, parent, accumulator, detailed);
                 visited.add(uuid);
                 return;
             }
             Map<?, ?> group = groups.get(uuid);
             if (group != null) {
-                walkBone(group, parent, elements, groups, accumulator, visited, depth + 1);
+                walkBone(group, parent, elements, groups, accumulator, visited, depth + 1, detailed);
             }
             return;
         }
@@ -426,7 +676,7 @@ public final class BBModelCollisionExtractor {
         String uuid = string(map.get("uuid"));
         Element element = uuid == null ? null : elements.get(uuid);
         if (element != null) {
-            appendElement(element, parent, accumulator);
+            appendElement(element, parent, accumulator, detailed);
             visited.add(uuid);
             return;
         }
@@ -438,12 +688,13 @@ public final class BBModelCollisionExtractor {
             }
         }
         putAll(merged, map);
-        walkBone(merged, parent, elements, groups, accumulator, visited, depth + 1);
+        walkBone(merged, parent, elements, groups, accumulator, visited, depth + 1, detailed);
     }
 
     private static void walkBone(Map<?, ?> bone, Transform parent,
                                  Map<String, Element> elements, Map<String, Map<?, ?>> groups,
-                                 PointAccumulator accumulator, Set<String> visited, int depth) {
+                                 PointAccumulator accumulator, Set<String> visited,
+                                 int depth, boolean detailed) {
         if (isFalse(bone.get("visibility"))) {
             return;
         }
@@ -452,12 +703,13 @@ public final class BBModelCollisionExtractor {
         // Bone pivot: parent * translate(origin) * rotate * translate(-origin).
         Transform childTransform = parent.multiply(Transform.pivot(origin, rotation));
         for (Object child : optionalArray(bone.get("children"))) {
-            walkNode(child, childTransform, elements, groups, accumulator, visited, depth + 1);
+            walkNode(child, childTransform, elements, groups, accumulator, visited, depth + 1,
+                    detailed);
         }
     }
 
     private static void appendElement(Element element, Transform parent,
-                                      PointAccumulator accumulator) {
+                                      PointAccumulator accumulator, boolean detailed) {
         Map<?, ?> json = element.json;
         if (isFalse(json.get("visibility"))) {
             return;
@@ -468,41 +720,112 @@ public final class BBModelCollisionExtractor {
         accumulator.begin(element.name, element.type);
         try {
             if ("cube".equals(element.type)) {
-                Vec3 from = Vec3.from(json.get("from"));
-                Vec3 to = Vec3.from(json.get("to"));
-                double inflate = number(json.get("inflate"), 0.0);
-                double minX = (Math.min(from.x, to.x) - inflate) / MODEL_UNITS_PER_BLOCK;
-                double minY = (Math.min(from.y, to.y) - inflate) / MODEL_UNITS_PER_BLOCK;
-                double minZ = (Math.min(from.z, to.z) - inflate) / MODEL_UNITS_PER_BLOCK;
-                double maxX = (Math.max(from.x, to.x) + inflate) / MODEL_UNITS_PER_BLOCK;
-                double maxY = (Math.max(from.y, to.y) + inflate) / MODEL_UNITS_PER_BLOCK;
-                double maxZ = (Math.max(from.z, to.z) + inflate) / MODEL_UNITS_PER_BLOCK;
-                for (int corner = 0; corner < 8; corner++) {
-                    Vec3 point = new Vec3(
-                            ((corner & 1) == 0 ? minX : maxX) - origin.x,
-                            ((corner & 2) == 0 ? minY : maxY) - origin.y,
-                            ((corner & 4) == 0 ? minZ : maxZ) - origin.z);
-                    accumulator.add(local.apply(point));
-                }
+                appendCube(json, local, origin, accumulator, detailed);
                 return;
             }
-            // Mesh vertices are authored in absolute model space (the client mesh path also
-            // divides them by 16 without subtracting the element origin).
-            Object verticesNode = json.get("vertices");
-            if (!(verticesNode instanceof Map<?, ?> vertices)) {
-                return;
-            }
-            for (Object raw : vertices.values()) {
-                if (!(raw instanceof List<?> coordinates) || coordinates.size() < 3) {
-                    continue;
-                }
-                Vec3 point = new Vec3(number(coordinates.get(0), 0.0) / MODEL_UNITS_PER_BLOCK,
-                        number(coordinates.get(1), 0.0) / MODEL_UNITS_PER_BLOCK,
-                        number(coordinates.get(2), 0.0) / MODEL_UNITS_PER_BLOCK);
-                accumulator.add(local.apply(point));
-            }
+            appendMesh(json, local, accumulator, detailed);
         } finally {
             accumulator.end();
+        }
+    }
+
+    private static void appendCube(Map<?, ?> json, Transform local, Vec3 origin,
+                                   PointAccumulator accumulator, boolean detailed) {
+        Vec3 from = Vec3.from(json.get("from"));
+        Vec3 to = Vec3.from(json.get("to"));
+        double inflate = number(json.get("inflate"), 0.0);
+        double minX = (Math.min(from.x, to.x) - inflate) / MODEL_UNITS_PER_BLOCK;
+        double minY = (Math.min(from.y, to.y) - inflate) / MODEL_UNITS_PER_BLOCK;
+        double minZ = (Math.min(from.z, to.z) - inflate) / MODEL_UNITS_PER_BLOCK;
+        double maxX = (Math.max(from.x, to.x) + inflate) / MODEL_UNITS_PER_BLOCK;
+        double maxY = (Math.max(from.y, to.y) + inflate) / MODEL_UNITS_PER_BLOCK;
+        double maxZ = (Math.max(from.z, to.z) + inflate) / MODEL_UNITS_PER_BLOCK;
+        Vec3[] corners = new Vec3[8];
+        for (int corner = 0; corner < 8; corner++) {
+            Vec3 point = new Vec3(
+                    ((corner & 1) == 0 ? minX : maxX) - origin.x,
+                    ((corner & 2) == 0 ? minY : maxY) - origin.y,
+                    ((corner & 4) == 0 ? minZ : maxZ) - origin.z);
+            corners[corner] = local.apply(point);
+            accumulator.add(corners[corner]);
+        }
+        if (!detailed) {
+            return;
+        }
+        // Twelve triangles covering all cube faces (corner bits: x=1, y=2, z=4).
+        addTriangle(accumulator, corners, 0, 2, 6);
+        addTriangle(accumulator, corners, 0, 6, 4);
+        addTriangle(accumulator, corners, 1, 5, 7);
+        addTriangle(accumulator, corners, 1, 7, 3);
+        addTriangle(accumulator, corners, 0, 4, 5);
+        addTriangle(accumulator, corners, 0, 5, 1);
+        addTriangle(accumulator, corners, 2, 3, 7);
+        addTriangle(accumulator, corners, 2, 7, 6);
+        addTriangle(accumulator, corners, 0, 1, 3);
+        addTriangle(accumulator, corners, 0, 3, 2);
+        addTriangle(accumulator, corners, 4, 6, 7);
+        addTriangle(accumulator, corners, 4, 7, 5);
+    }
+
+    private static void addTriangle(PointAccumulator accumulator, Vec3[] corners,
+                                    int first, int second, int third) {
+        accumulator.addTriangle(corners[first], corners[second], corners[third]);
+    }
+
+    private static void appendMesh(Map<?, ?> json, Transform local,
+                                   PointAccumulator accumulator, boolean detailed) {
+        Object verticesNode = json.get("vertices");
+        if (!(verticesNode instanceof Map<?, ?> vertices)) {
+            return;
+        }
+        Map<String, Vec3> points = new HashMap<>(vertices.size());
+        for (Map.Entry<?, ?> entry : vertices.entrySet()) {
+            if (!(entry.getKey() instanceof String identifier)
+                    || !(entry.getValue() instanceof List<?> coordinates)
+                    || coordinates.size() < 3) {
+                continue;
+            }
+            Vec3 point = new Vec3(number(coordinates.get(0), 0.0) / MODEL_UNITS_PER_BLOCK,
+                    number(coordinates.get(1), 0.0) / MODEL_UNITS_PER_BLOCK,
+                    number(coordinates.get(2), 0.0) / MODEL_UNITS_PER_BLOCK);
+            Vec3 transformed = local.apply(point);
+            points.put(identifier, transformed);
+            accumulator.add(transformed);
+        }
+        if (!detailed) {
+            return;
+        }
+        Object facesNode = json.get("faces");
+        if (!(facesNode instanceof Map<?, ?> faces)) {
+            return;
+        }
+        for (Object faceNode : faces.values()) {
+            if (!(faceNode instanceof Map<?, ?> face)
+                    || !(face.get("vertices") instanceof List<?> identifiers)
+                    || identifiers.size() < 3) {
+                continue;
+            }
+            Vec3 first = null;
+            Vec3 previous = null;
+            for (Object rawIdentifier : identifiers) {
+                if (!(rawIdentifier instanceof String identifier)) {
+                    continue;
+                }
+                Vec3 current = points.get(identifier);
+                if (current == null) {
+                    continue;
+                }
+                if (first == null) {
+                    first = current;
+                    continue;
+                }
+                if (previous == null) {
+                    previous = current;
+                    continue;
+                }
+                accumulator.addTriangle(first, previous, current);
+                previous = current;
+            }
         }
     }
 
@@ -542,7 +865,7 @@ public final class BBModelCollisionExtractor {
     private record ParsedModel(List<Geometry> geometry, Bounds whole) {
     }
 
-    /** Immutable geometry vertex cloud in model block units. */
+    /** Immutable element geometry in model block units, including AIR triangle data. */
     private static final class Geometry {
         private final String name;
         private final String type;
@@ -551,8 +874,14 @@ public final class BBModelCollisionExtractor {
         private final double[] zs;
         private final int count;
         private final Bounds bounds;
+        private final double[] triangleX;
+        private final double[] triangleY;
+        private final double[] triangleZ;
+        private final int triangleCount;
 
-        private Geometry(String name, String type, double[] xs, double[] ys, double[] zs, int count) {
+        private Geometry(String name, String type, double[] xs, double[] ys, double[] zs,
+                         int count, double[] triangleX, double[] triangleY,
+                         double[] triangleZ, int triangleCount) {
             this.name = name;
             this.type = type;
             this.xs = xs;
@@ -574,6 +903,10 @@ public final class BBModelCollisionExtractor {
                 maxZ = Math.max(maxZ, zs[index]);
             }
             this.bounds = new Bounds(minX, minY, minZ, maxX, maxY, maxZ);
+            this.triangleX = triangleX;
+            this.triangleY = triangleY;
+            this.triangleZ = triangleZ;
+            this.triangleCount = triangleCount;
         }
     }
 
@@ -582,10 +915,16 @@ public final class BBModelCollisionExtractor {
         private final List<Double> xs = new ArrayList<>();
         private final List<Double> ys = new ArrayList<>();
         private final List<Double> zs = new ArrayList<>();
+        private final List<Double> triangleXs = new ArrayList<>();
+        private final List<Double> triangleYs = new ArrayList<>();
+        private final List<Double> triangleZs = new ArrayList<>();
         private final List<String> names = new ArrayList<>();
         private final List<String> types = new ArrayList<>();
         private final List<int[]> ranges = new ArrayList<>();
+        private final List<int[]> triangleRanges = new ArrayList<>();
         private int start;
+        private int triangleStart;
+        private int triangles;
         private double minX = Double.POSITIVE_INFINITY;
         private double minY = Double.POSITIVE_INFINITY;
         private double minZ = Double.POSITIVE_INFINITY;
@@ -608,8 +947,24 @@ public final class BBModelCollisionExtractor {
             maxZ = Math.max(maxZ, point.z);
         }
 
+        private void addTriangle(Vec3 first, Vec3 second, Vec3 third) {
+            if (++triangles > MAX_TRIANGLES) {
+                throw new IllegalArgumentException("BBMODEL_TRIANGLES_TOO_MANY");
+            }
+            triangleXs.add(first.x);
+            triangleYs.add(first.y);
+            triangleZs.add(first.z);
+            triangleXs.add(second.x);
+            triangleYs.add(second.y);
+            triangleZs.add(second.z);
+            triangleXs.add(third.x);
+            triangleYs.add(third.y);
+            triangleZs.add(third.z);
+        }
+
         private void begin(String name, String type) {
             start = xs.size();
+            triangleStart = triangleXs.size();
             names.add(name);
             types.add(type);
         }
@@ -617,6 +972,7 @@ public final class BBModelCollisionExtractor {
         private void end() {
             if (names.size() > ranges.size()) {
                 ranges.add(new int[] {start, xs.size()});
+                triangleRanges.add(new int[] {triangleStart, triangleXs.size()});
             }
         }
 
@@ -624,6 +980,7 @@ public final class BBModelCollisionExtractor {
             List<Geometry> result = new ArrayList<>(names.size());
             for (int index = 0; index < names.size(); index++) {
                 int[] range = ranges.get(index);
+                int[] triangleRange = triangleRanges.get(index);
                 int count = range[1] - range[0];
                 if (count <= 0) {
                     continue;
@@ -636,7 +993,18 @@ public final class BBModelCollisionExtractor {
                     gy[offset] = ys.get(range[0] + offset);
                     gz[offset] = zs.get(range[0] + offset);
                 }
-                result.add(new Geometry(names.get(index), types.get(index), gx, gy, gz, count));
+                int triangleValues = triangleRange[1] - triangleRange[0];
+                int triangleCount = triangleValues / 3;
+                double[] tx = new double[triangleValues];
+                double[] ty = new double[triangleValues];
+                double[] tz = new double[triangleValues];
+                for (int offset = 0; offset < triangleValues; offset++) {
+                    tx[offset] = triangleXs.get(triangleRange[0] + offset);
+                    ty[offset] = triangleYs.get(triangleRange[0] + offset);
+                    tz[offset] = triangleZs.get(triangleRange[0] + offset);
+                }
+                result.add(new Geometry(names.get(index), types.get(index), gx, gy, gz, count,
+                        tx, ty, tz, triangleCount));
             }
             return result;
         }
@@ -670,12 +1038,6 @@ public final class BBModelCollisionExtractor {
 
         private double centerZ() {
             return (minZ + maxZ) * 0.5;
-        }
-
-        private Bounds union(Bounds other) {
-            return new Bounds(Math.min(minX, other.minX), Math.min(minY, other.minY),
-                    Math.min(minZ, other.minZ), Math.max(maxX, other.maxX),
-                    Math.max(maxY, other.maxY), Math.max(maxZ, other.maxZ));
         }
     }
 
