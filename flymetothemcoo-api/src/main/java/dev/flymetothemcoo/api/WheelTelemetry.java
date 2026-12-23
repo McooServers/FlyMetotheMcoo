@@ -13,6 +13,7 @@ package dev.flymetothemcoo.api;
  * @since 1.11
  */
 public record WheelTelemetry(boolean grounded, boolean driven, boolean locked, float slipRatio) {
+    /** Validates finite, bounded slip and ensures airborne wheels report zero slip and no lock. */
     public WheelTelemetry {
         if (!Float.isFinite(slipRatio) || Math.abs(slipRatio) > 1
                 || (!grounded && (locked || slipRatio != 0))) {

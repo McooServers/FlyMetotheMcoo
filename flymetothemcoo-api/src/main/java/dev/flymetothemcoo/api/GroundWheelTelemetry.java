@@ -17,6 +17,7 @@ import java.util.List;
  */
 public record GroundWheelTelemetry(int entityId, long physicsTick, boolean spinning,
                                    float yawRateDegPerSec, List<WheelTelemetry> wheels) {
+    /** Validates the sample invariants and defensively copies the four-wheel list. */
     public GroundWheelTelemetry {
         if (wheels == null) throw new IllegalArgumentException("Invalid ground feedback");
         try {
