@@ -13,8 +13,11 @@ import org.junit.jupiter.api.io.TempDir;
 /** Disk-isolated tests for {@code config/flymetothemcoo/server.json} loading and defaults. */
 class ServerConfigTest {
     @Test
-    void driftSpinRequiresExplicitBooleanOptIn() {
-        assertFalse(ServerConfig.fromJsonForTest("{}").driftSpin());
+    void dynamicDrivingDefaultsToSpinUnlessExplicitlyDisabled() {
+        assertTrue(ServerConfig.fromJsonForTest("{}").driftSpin());
+        assertTrue(ServerConfig.fromJsonForTest("{\"broadcastVehicleDestroyed\":false}").driftSpin());
+        var disabled = ServerConfig.fromJsonForTest("{\"driftSpin\":false}");
+        assertFalse(ServerConfig.fromJsonForTest(disabled.toJsonForTest()).driftSpin());
         assertFalse(ServerConfig.fromJsonForTest("{\"driftSpin\":\"true\"}").driftSpin());
         var config = ServerConfig.fromJsonForTest("{\"driftSpin\":true}");
         assertTrue(ServerConfig.fromJsonForTest(config.toJsonForTest()).driftSpin());
@@ -34,6 +37,7 @@ class ServerConfigTest {
         assertTrue(Files.isRegularFile(file), "the default file must be created on first boot");
         String raw = Files.readString(file, StandardCharsets.UTF_8);
         assertTrue(raw.contains("\"broadcastVehicleDestroyed\": true"));
+        assertTrue(raw.contains("\"driftSpin\": true"));
         assertTrue(raw.contains("\n"), "pretty printing keeps the file readable");
         assertTrue(raw.contains("  "), "pretty printing indents nested members");
     }

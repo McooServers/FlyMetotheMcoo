@@ -481,7 +481,7 @@ public final class VehicleRuntime {
         boolean wasOnGround = solver.onGround();
         boolean engineWasOff = solver.enginePower() < 0.05f;
         if (solver instanceof GroundPhysicsSolver ground) {
-            ground.setDriftSpinEnabled(ServerConfig.get().driftSpin());
+            ground.setDriftSpinEnabled(physicsInput.drift() && ServerConfig.get().driftSpin());
         }
         solver.step(physicsInput);
         if (engineWasOff && solver.enginePower() >= 0.05f) {

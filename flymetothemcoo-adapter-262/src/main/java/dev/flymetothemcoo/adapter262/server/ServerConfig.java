@@ -35,7 +35,8 @@ public final class ServerConfig {
     private static volatile ServerConfig instance;
 
     private boolean broadcastVehicleDestroyed = true;
-    private boolean driftSpin;
+    // Permission for dynamic driving only. Ordinary steering never requests this mode.
+    private boolean driftSpin = true;
 
     public boolean driftSpin() { return driftSpin; }
 
@@ -127,8 +128,9 @@ public final class ServerConfig {
 
     private void read(JsonObject json) {
         var spin = json.get(KEY_DRIFT_SPIN);
-        driftSpin = spin != null && spin.isJsonPrimitive() && spin.getAsJsonPrimitive().isBoolean()
-                && spin.getAsBoolean();
+        if (spin != null) {
+            driftSpin = spin.isJsonPrimitive() && spin.getAsJsonPrimitive().isBoolean() && spin.getAsBoolean();
+        }
         if (json.has(KEY_BROADCAST_VEHICLE_DESTROYED)) {
             broadcastVehicleDestroyed = optBoolean(json, KEY_BROADCAST_VEHICLE_DESTROYED, true);
         } else if (json.has(LEGACY_KEY_BROADCAST_VEHICLE_DESTROYED)) {

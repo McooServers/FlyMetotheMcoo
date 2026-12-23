@@ -92,6 +92,22 @@ class GroundSpinTest {
         assertTrue(coast.groundState().forwardSpeedMps() > 1);
     }
 
+    @Test void ordinaryDrivingIsUnchangedEvenWithServerPermission() {
+        for (boolean wheel : new boolean[]{false, true}) {
+            var enabled = new GroundPhysicsSolver(STREET, 0, 64, 0, 0);
+            var disabled = new GroundPhysicsSolver(STREET, 0, 64, 0, 0);
+            enabled.setDriftSpinEnabled(true);
+            for (int t = 0; t < 240; t++) {
+                var input = new VehiclePhysicsInput(new VehicleInput(t, 1, t >= 120 ? -1 : 0, 0, false, t >= 125),
+                        true, false, false, 64, false, 0, GroundTerrainSample.flat(64), wheel, false, 0);
+                enabled.step(input);
+                disabled.step(input);
+                assertEquals(disabled.snapshot(), enabled.snapshot());
+                assertEquals(disabled.groundState(), enabled.groundState());
+            }
+        }
+    }
+
     @Test void collisionClearsRotation() {
         var car = spin();
         car.resolveCollision(car.x(), car.y(), car.z(), 0, 1, 0, true);
