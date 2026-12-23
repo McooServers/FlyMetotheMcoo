@@ -1,10 +1,26 @@
 package dev.flymetothemcoo.adapter262.client.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+
 /**
  * Extra per-frame vehicle attitude carried on {@code LivingEntityRenderState}. Ported from IA
  * 26.2 {@code PassengerLivingEntityRenderState} (GPL-3.0).
  */
 public interface PassengerLivingEntityRenderState {
+    /**
+     * Applies the chassis visual heave in the rider's body space. Verified against MC 26.2
+     * {@code LivingEntityRenderer.submit} bytecode: {@code setupRotations} runs <em>before</em>
+     * {@code poseStack.scale(-1.0F, -1.0F, 1.0F)}, so a positive translate is world-up and must
+     * match {@code ProxyModelRenderer}'s {@code +visualHeave} exactly.
+     *
+     * <p>Kept on this non-mixin interface rather than {@code LivingEntityRendererMixin} because
+     * Sponge Mixin rejects non-private static methods on {@code @Mixin} classes at runtime.</p>
+     */
+    static void applyVehicleHeave(PoseStack poseStack, float heave) {
+        if (heave != 0f && Float.isFinite(heave)) {
+            poseStack.translate(0.0, heave, 0.0);
+        }
+    }
     void flyme$setVehicleAttitude(float yaw, float pitch, float roll, float heave);
 
     /** Backwards-compatible three-argument form; the visual heave defaults to zero. */

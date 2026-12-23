@@ -6,6 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.flymetothemcoo.adapter262.client.render.PassengerLivingEntityRenderState;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -60,7 +66,7 @@ class LivingEntityRendererMixinTest {
     @Test
     void positiveHeaveTranslatesUpBeforeTheInvertedScale() {
         PoseStack poseStack = new PoseStack();
-        LivingEntityRendererMixin.applyVehicleHeave(poseStack, 0.35f);
+        PassengerLivingEntityRenderState.applyVehicleHeave(poseStack, 0.35f);
         assertEquals(0.35f, poseStack.last().pose().m31(), EPS,
                 "positive heave must be +Y before scale(-1,-1,1)");
     }
@@ -68,9 +74,45 @@ class LivingEntityRendererMixinTest {
     @Test
     void zeroAndNonFiniteHeaveLeaveThePoseUntouched() {
         PoseStack poseStack = new PoseStack();
-        LivingEntityRendererMixin.applyVehicleHeave(poseStack, 0f);
-        LivingEntityRendererMixin.applyVehicleHeave(poseStack, Float.NaN);
+        PassengerLivingEntityRenderState.applyVehicleHeave(poseStack, 0f);
+        PassengerLivingEntityRenderState.applyVehicleHeave(poseStack, Float.NaN);
         assertEquals(0f, poseStack.last().pose().m31(), EPS);
+    }
+
+    @Test
+    void mixinClassesNeverDeclareNonPrivateStaticMethods() throws IOException {
+        Pattern staticMethod = Pattern.compile("^\\s*(?:public\\s+|protected\\s+)?static\\s+(?!final\\s+class\\b|class\\b|interface\\b)[^;=]+\\(");
+        List<Path> mixinDirs = List.of(
+                Path.of("src/main/java/dev/flymetothemcoo/adapter262/mixin"),
+                Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/mixin"));
+        for (Path dir : mixinDirs) {
+            assertTrue(Files.isDirectory(dir), "Expected mixin directory: " + dir);
+            try (Stream<Path> files = Files.list(dir)) {
+                for (Path file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+                    List<String> lines = Files.readAllLines(file);
+                    boolean shadowPending = false;
+                    for (int i = 0; i < lines.size(); i++) {
+                        String trimmed = lines.get(i).trim();
+                        if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
+                            continue;
+                        }
+                        if (trimmed.startsWith("@Shadow")) {
+                            shadowPending = true;
+                            continue;
+                        }
+                        if (trimmed.startsWith("@")) {
+                            continue;
+                        }
+                        if (!shadowPending && staticMethod.matcher(lines.get(i)).find()) {
+                            assertFalse(true,
+                                    "Sponge Mixin rejects non-private static methods in @Mixin classes: "
+                                            + file.getFileName() + ":" + (i + 1) + " -> " + trimmed);
+                        }
+                        shadowPending = false;
+                    }
+                }
+            }
+        }
     }
 
     private static final class DelegatingState implements PassengerLivingEntityRenderState {

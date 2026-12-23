@@ -10,7 +10,6 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -48,24 +47,11 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, S extend
         if (!passengerState.flyme$hasVehicleAttitude()) {
             return;
         }
-        applyVehicleHeave(poseStack, passengerState.flyme$vehicleHeave());
+        PassengerLivingEntityRenderState.applyVehicleHeave(poseStack, passengerState.flyme$vehicleHeave());
         float relativeYaw = bodyYaw - passengerState.flyme$vehicleYaw();
         poseStack.mulPose(Axis.YP.rotationDegrees(relativeYaw));
         poseStack.mulPose(Axis.XP.rotationDegrees(-passengerState.flyme$vehiclePitch()));
         poseStack.mulPose(Axis.ZP.rotationDegrees(-passengerState.flyme$vehicleRoll()));
         poseStack.mulPose(Axis.YP.rotationDegrees(-relativeYaw));
-    }
-
-    /**
-     * Applies the chassis visual heave in the rider's body space. Verified against MC 26.2
-     * {@code LivingEntityRenderer.submit} bytecode: {@code setupRotations} runs <em>before</em>
-     * {@code poseStack.scale(-1.0F, -1.0F, 1.0F)}, so a positive translate is world-up and must
-     * match {@code ProxyModelRenderer}'s {@code +visualHeave} exactly.
-     */
-    @Unique
-    static void applyVehicleHeave(PoseStack poseStack, float heave) {
-        if (heave != 0f && Float.isFinite(heave)) {
-            poseStack.translate(0.0, heave, 0.0);
-        }
     }
 }
