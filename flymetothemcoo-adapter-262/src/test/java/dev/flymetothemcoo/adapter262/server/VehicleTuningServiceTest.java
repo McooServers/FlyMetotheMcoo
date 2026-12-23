@@ -21,6 +21,7 @@ import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.physics.DriveLayout;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import dev.flymetothemcoo.core.physics.TuningResolver;
@@ -38,6 +39,30 @@ import org.junit.jupiter.api.Test;
 
 /** Server-authoritative tuning application, timing gate, reload healing and payload wiring. */
 class VehicleTuningServiceTest {
+
+    @Test
+    void switchingBackRestoresSavedGripWithoutReapplyingOrLeakingToAnotherCar() {
+        UUID owner = UUID.randomUUID();
+        VehicleDefinition definition = groundDefinition(defaultConfig());
+        VehicleInstance first = storedInstance(owner, definition.id());
+        VehicleInstance other = storedInstance(owner, definition.id());
+        VehicleTuning tune = new VehicleTuning(-.5f, -.8f, 0f, .4f, 0f, 0f, 0f, 0f, "");
+        VehicleRuntime active = new VehicleRuntime(null, first, definition);
+        first.setTuning(tune);
+        active.refreshEffectivePhysics(definition, first.tuning());
+        GroundPhysicsConfig expected = ((GroundPhysicsSolver) active.solver()).config();
+        assertTrue(expected.grip() > definition.groundPhysics().grip());
+
+        VehicleRuntime stock = new VehicleRuntime(null, other, definition);
+        assertEquals(definition.groundPhysics(), ((GroundPhysicsSolver) stock.solver()).config());
+        VehicleRuntime restored = new VehicleRuntime(null, first, definition);
+        GroundPhysicsConfig actual = ((GroundPhysicsSolver) restored.solver()).config();
+        assertEquals(expected.grip(), actual.grip());
+        assertEquals(expected.driftGrip(), actual.driftGrip());
+        assertEquals(expected.maxForwardSpeed(), actual.maxForwardSpeed());
+        assertEquals(expected.suspensionStiffness(), actual.suspensionStiffness());
+        assertEquals(restored.effectiveGroundPhysics(), actual);
+    }
 
     @Test
     void timingGateAllowsStoredAndParkedButRejectsActiveMotion() {
