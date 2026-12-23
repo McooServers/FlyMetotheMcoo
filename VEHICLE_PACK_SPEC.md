@@ -1925,4 +1925,10 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
+## API 1.10 · 地面驾驶反馈
+
+仅声明驱动布局的车辆在驾驶员请求动态驾驶时提供。服务端按现有 HUD 节拍（最高 10 Hz）向支持 `pilot_wheel_feedback` 的驾驶员单播，原控制帧与车包格式不变。UUID、实体 VarInt、模拟 tick VarLong、失控布尔值、偏航角速度（度/秒 float），随后固定 FL/FR/RL/RR 各一字节标记（位 0 接地、1 驱动、2 抱死）和有符号 short 滑移率（除以 32767）。客户端超过 6 tick 无更新、实例不符或离开驾驶位时返回空。
+
+`FlyMeApi.getGroundWheelTelemetry(entityId, partialTick)` 返回最近完整采样，不插值离散控制信号。滑移率为服务端根据逐轮驱动力、制动力和附着预算估算的轮缘速度相对地速差，沿行驶方向归一到 [-1,1]，正为空转、负为制动；离地归零。地面材料沿用求解器的前后轴平均抓地。估算只读，不参与车身积分。`spinning` 直接读取服务端失控状态，独立于附属预警。
+
 *v1.32（2026-12-23）*

@@ -28,6 +28,7 @@ import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
+import dev.flymetothemcoo.api.GroundWheelTelemetry;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import dev.flymetothemcoo.api.VehicleStatus;
@@ -236,6 +237,11 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         @Override
         public Optional<GroundVehicleStatus> groundStatus(String instanceId) {
             return ClientProxyStateRegistry.groundStatus(instanceId);
+        }
+
+        @Override
+        public Optional<GroundWheelTelemetry> groundWheelTelemetry(int entityId) {
+            return ClientProxyStateRegistry.groundWheelTelemetry(entityId);
         }
 
         @Override

@@ -64,6 +64,7 @@ public final class VehicleNetworking {
                 ProxyAppearancePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PilotWheelFeedback.TYPE, PilotWheelFeedback.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
                 ProxyGroundTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundConfigPayload.TYPE,

@@ -110,6 +110,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private final DriftDynamics drift = new DriftDynamics();
     /** Reused every tick; no allocation on the opt-in drivetrain hot path. */
     private final DriveForces driveForces = new DriveForces();
+    private final WheelFeedback feedback = new WheelFeedback();
+
+    public WheelFeedback wheelFeedback() { return feedback; }
     private double drivetrainYawRateDeg;
     private final double frontX, frontZ, rearX, rearZ;
     private final VehicleProperties properties;
@@ -411,11 +414,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         boolean forwardDrive = false;
+        double directionalBrake = 0;
         if (hasControl && powered && (!handbrakePedal || poweredHandbrake) && !brakePedal
                 && !locked) {
             double pedalBrake = config.braking() * SECONDS_PER_TICK * tractionScale * (linear ? Math.abs(throttle) : 1);
             if (throttle > 0.05f) {
                 if (forwardSpeed < -REVERSE_STOP_EPSILON_MPS) {
+                    directionalBrake = pedalBrake * TICKS_PER_SECOND;
                     braking = true;
                     forwardSpeed = moveTowardZero(forwardSpeed, pedalBrake);
                 } else {
@@ -436,6 +441,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 }
             } else if (throttle < -0.05f) {
                 if (forwardSpeed > REVERSE_STOP_EPSILON_MPS) {
+                    directionalBrake = pedalBrake * TICKS_PER_SECOND;
                     braking = true;
                     forwardSpeed = moveTowardZero(forwardSpeed, pedalBrake);
                 } else {
@@ -599,6 +605,12 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
         }
 
+        if (sport && config.drivetrain() != null && sample.hasFourWheelHeights() && driveForces.valid()) {
+            feedback.update(driveForces, config.drivetrain(), forwardSpeed, footDecel + directionalBrake,
+                    handbrakePedal, launchRequest, drift.spinning, yawRateDeg);
+        } else {
+            feedback.reset();
+        }
         updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier);
 
         velocityX = rolling ? wheels.vx : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
@@ -1006,6 +1018,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     /** Drops both the axle model and its carryover window after a hard reset or collision stop. */
     private void resetDrift() {
         drift.reset();
+        feedback.reset();
         driftCarryover = false;
     }
 
@@ -1282,6 +1295,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         if (config == null) {
             return;
         }
+        feedback.reset();
         this.config = config;
         this.effective = config.derived() == null ? GroundEffectiveTuning.STOCK : config.derived();
         suspension.reconfigure(config);

@@ -29,9 +29,24 @@ class GroundApiTest {
     }
 
     @Test
-    void apiVersionIs19() {
-        assertEquals("1.9", FlyMeApi.API_VERSION);
+    void apiVersionAndMissingWheelBackend() {
+        assertEquals("1.10", FlyMeApi.API_VERSION);
+        assertTrue(FlyMeApi.getGroundWheelTelemetry(42, 1).isEmpty());
+        assertTrue(FlyMeApi.getGroundWheelTelemetry(42, Float.NaN).isEmpty());
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
+    }
+
+    @Test
+    void wheelFramesAreImmutableAndBounded() {
+        var tyre = new WheelTelemetry(true, true, false, .5f);
+        var wheels = new ArrayList<>(List.of(tyre, tyre, tyre, tyre));
+        var frame = new GroundWheelTelemetry(3, 6, false, 0, wheels);
+        wheels.clear();
+        assertEquals(4, frame.wheels().size());
+        assertThrows(UnsupportedOperationException.class, () -> frame.wheels().clear());
+        assertThrows(IllegalArgumentException.class, () -> new GroundWheelTelemetry(3, 6, false, 0, wheels));
+        assertThrows(IllegalArgumentException.class, () -> new WheelTelemetry(false, true, true, 0));
+        assertThrows(IllegalArgumentException.class, () -> new WheelTelemetry(true, true, false, Float.NaN));
     }
 
     @Test

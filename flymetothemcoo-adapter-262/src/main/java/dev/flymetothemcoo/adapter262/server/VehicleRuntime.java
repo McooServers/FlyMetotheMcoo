@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
+import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
@@ -675,6 +676,11 @@ public final class VehicleRuntime {
         }
         ProxyTelemetryPayload telemetry = buildTelemetryPayload();
         ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
+        if (pilot != null && solver instanceof GroundPhysicsSolver car && car.wheelFeedback().valid()
+                && ServerPlayNetworking.canSend(pilot, PilotWheelFeedback.TYPE)) {
+            ServerPlayNetworking.send(pilot, PilotWheelFeedback.snapshot(instance.instanceId(), proxy.getId(),
+                    proxy.level().getGameTime(), car.wheelFeedback()));
+        }
         var r = solver instanceof AirPhysicsSolver air ? air.rotorDrive() : null;
         boolean hasRotor = r != null;
         if (hasRotor || shouldSendRotorClear(hasRotor, rotorSent)) {

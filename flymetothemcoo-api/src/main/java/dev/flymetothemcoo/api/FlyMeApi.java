@@ -88,7 +88,21 @@ public final class FlyMeApi {
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
     /** Current API contract version. */
-    public static final String API_VERSION = "1.9";
+    public static final String API_VERSION = "1.10";
+
+    /**
+     * Query on the client thread while driving a vehicle with a declared drivetrain.
+     * @param entityId proxy entity of the local driver
+     * @param partialTick finite render fraction; discrete feedback uses the last complete sample
+     * @return empty if unsupported, stale, or not driving with dynamic grip
+     * @since 1.10
+     */
+    public static Optional<GroundWheelTelemetry> getGroundWheelTelemetry(int entityId, float partialTick) {
+        var backend = clientQueryBackend;
+        if (backend == null || !Float.isFinite(partialTick)) return Optional.empty();
+        try { return nonNull(backend.groundWheelTelemetry(entityId)); }
+        catch (RuntimeException unavailable) { return Optional.empty(); }
+    }
 
     /**
      * Read on the client thread. Returns the engine visual telemetry of the local pilot's tracked

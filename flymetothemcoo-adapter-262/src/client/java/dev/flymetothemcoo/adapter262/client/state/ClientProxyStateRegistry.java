@@ -6,6 +6,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
+import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
@@ -20,6 +21,7 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
+import dev.flymetothemcoo.api.GroundWheelTelemetry;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import dev.flymetothemcoo.adapter262.client.render.WingWake;
@@ -71,6 +73,14 @@ public final class ClientProxyStateRegistry {
     }
 
     public static void register() {
+        ClientPlayNetworking.registerGlobalReceiver(PilotWheelFeedback.TYPE,
+                (p, context) -> context.client().execute(() -> {
+                    var state = STATES.get(p.frame().entityId());
+                    if (state != null && p.instanceId().equals(state.controlId)) {
+                        state.wheelFrame = p.frame();
+                        state.wheelTick = clientTick;
+                    }
+                }));
         ClientPlayNetworking.registerGlobalReceiver(dev.flymetothemcoo.adapter262.VehicleNetworking.RotorTelemetry.TYPE,
                 (p, context) -> context.client().execute(() -> {
                     var s = STATES.get(p.entityId());
@@ -247,6 +257,15 @@ public final class ClientProxyStateRegistry {
 
     public static Optional<GroundVehicleStatus> currentGroundStatus() {
         return ClientProxyApiMapper.currentGroundStatus();
+    }
+
+    public static Optional<GroundWheelTelemetry> groundWheelTelemetry(int entityId) {
+        var player = Minecraft.getInstance().player;
+        var state = STATES.get(entityId);
+        if (state == null || state.wheelFrame == null || clientTick - state.wheelTick > 6
+                || !state.hasLiveTelemetry() || player == null || player.getVehicle() == null
+                || player.getVehicle().getId() != entityId) return Optional.empty();
+        return Optional.of(state.wheelFrame);
     }
 
     public static Optional<GroundVehicleStatus> groundStatus(String instanceId) {
@@ -490,6 +509,8 @@ public final class ClientProxyStateRegistry {
         public float targetPressingZ;
         dev.flymetothemcoo.api.RotorStatus rotor;
         int rotorTick;
+        private GroundWheelTelemetry wheelFrame;
+        private int wheelTick;
         public dev.flymetothemcoo.api.RotorStatus liveRotor() {
             return rotor != null && hasLiveTelemetry() && clientTick - rotorTick <= 10
                     && "HELICOPTER".equals(ClientProxyApiMapper.flightProfileOf(this)) ? rotor : null;

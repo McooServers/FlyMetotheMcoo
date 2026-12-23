@@ -71,6 +71,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
   销毁**，耐久见底只会停机，可维修恢复。服务端可在 `config/flymetothemcoo/server.json` 配置
   `broadcastVehicleDestroyed`（默认开启），玩家驾驶载具使耐久跌至 ≤1% 或入水归零时全服播报。
 - **漂移失控**（默认关闭）：在 `config/flymetothemcoo/server.json` 添加 `"driftSpin": true` 后执行 `/flymetothemcoo reload`。持续大角度动态漂移可能甩过横向；提前松手刹、收油反打可以救车，失控后踩脚刹可缩短滑行距离。
+- **地面驾驶反馈**：双端支持 API 1.10、车包声明驱动布局且附属请求动态驾驶时，驾驶员可读取四轮接地、驱动、估算滑移和抱死，以及偏航角速度和服务端失控状态。旧服或不支持的车包沿用原有驾驶。
 - **固定翼起降**由载具包的 `physics.takeoff_roll_distance` 和 `physics.landing_brake_distance`
   分别配置，服务器负责计算实际滑跑与落地全刹。
 - **翼尖凝结雾**由装 Mod 的客户端沿固定翼航迹绘制。低速时贴着翼尖，高速时拉长，逐渐变宽、卷绕并散开。
