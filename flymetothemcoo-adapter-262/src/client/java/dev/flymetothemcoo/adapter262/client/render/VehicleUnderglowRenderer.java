@@ -4,10 +4,13 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
+import dev.flymetothemcoo.adapter262.appearance.AppearanceViewMapper;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer.ProxyRenderState;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.UnderglowSnapshot;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.appearance.AmbientLightMode;
 import dev.flymetothemcoo.core.appearance.AppearanceColorMath;
@@ -138,6 +141,15 @@ public final class VehicleUnderglowRenderer {
         Footprint footprint = resolveFootprint(model, proxyState.modelRender,
                 state.modelScale, proxyState.config.hitboxWidth(), false);
         SideStripLayout strips = computeSideStrips(footprint);
+        if (FlyMeApi.hasUnderglowRenderer()) {
+            boolean localPlayerPiloting = client.player != null && state.entity != null
+                    && state.entity.getFirstPassenger() == client.player;
+            UnderglowSnapshot snapshot = buildSnapshot(proxyState, state, footprint, strips, rgb,
+                    totalAlpha, appearance, localPlayerPiloting);
+            if (FlyMeApi.submitUnderglow(snapshot)) {
+                return;
+            }
+        }
         float scale = Math.clamp(totalAlpha * 0.82f, 0f, 1f);
         ensureStripTexture(client);
         collector.submitCustomGeometry(stack,
@@ -148,6 +160,26 @@ public final class VehicleUnderglowRenderer {
                     strip(vertices, pose, strips.rightMinX(), strips.rightMaxX(),
                             strips.minZ(), strips.maxZ(), strips.y(), rgb, scale);
                 });
+    }
+
+    /**
+     * Pure construction seam for the custom-underglow contract test: projects the already
+     * resolved render values into the public API snapshot without touching Minecraft state.
+     */
+    static UnderglowSnapshot buildSnapshot(ClientProxyState proxyState, ProxyRenderState<?> state,
+                                           Footprint footprint, SideStripLayout strips, int rgb,
+                                           float totalAlpha,
+                                           VehicleAppearance appearance,
+                                           boolean localPlayerPiloting) {
+        return new UnderglowSnapshot(
+                proxyState.config.instanceId(), proxyState.config.definitionId(),
+                localPlayerPiloting, proxyState.onGround, rgb, totalAlpha,
+                AppearanceViewMapper.toApi(appearance), state.x, state.y, state.z, state.yaw,
+                proxyState.visualSuspensionOffset(state.partialTick),
+                footprint.minX(), footprint.maxX(), footprint.minZ(), footprint.maxZ(),
+                footprint.minY(), strips.leftMinX(), strips.leftMaxX(),
+                strips.rightMinX(), strips.rightMaxX(), strips.minZ(), strips.maxZ(),
+                strips.y());
     }
 
     private static boolean isFirstPersonHiddenSelf(Minecraft client, ProxyRenderState<?> state,

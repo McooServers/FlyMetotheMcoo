@@ -88,7 +88,7 @@ public final class FlyMeApi {
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
     /** Current API contract version. */
-    public static final String API_VERSION = "1.9";
+    public static final String API_VERSION = "1.10";
 
     /**
      * Read on the client thread. Returns the engine visual telemetry of the local pilot's tracked
@@ -193,6 +193,108 @@ public final class FlyMeApi {
         var renderer = exhaustRenderer;
         try { return renderer != null && renderer.test(status); }
         catch (RuntimeException | LinkageError ignored) { return false; }
+    }
+
+    private static volatile java.util.function.Predicate<UnderglowSnapshot> underglowRenderer;
+
+    /**
+     * Replaces the platform's ground-underglow pass for the current vehicle. Return true only
+     * after accepting the vehicle's entire glow pass. Close the returned handle to release.
+     *
+     * @param renderer glow renderer, called on the client render thread
+     * @return a close handle; close is idempotent and only releases this exact registration
+     * @throws IllegalStateException when another underglow renderer is already registered
+     * @since 1.10
+     */
+    public static synchronized AutoCloseable registerUnderglowRenderer(
+            java.util.function.Predicate<UnderglowSnapshot> renderer) {
+        if (underglowRenderer != null) {
+            throw new IllegalStateException("Underglow renderer already registered");
+        }
+        underglowRenderer = java.util.Objects.requireNonNull(renderer);
+        return () -> {
+            synchronized (FlyMeApi.class) {
+                if (underglowRenderer == renderer) {
+                    underglowRenderer = null;
+                }
+            }
+        };
+    }
+
+    /**
+     * {@return true when an underglow renderer is registered}
+     *
+     * @since 1.10
+     */
+    public static boolean hasUnderglowRenderer() {
+        return underglowRenderer != null;
+    }
+
+    /**
+     * Offers one underglow snapshot to the registered renderer.
+     *
+     * @param snapshot underglow snapshot for the current frame
+     * @return true when the registered renderer accepted the pass
+     * @since 1.10
+     */
+    public static boolean submitUnderglow(UnderglowSnapshot snapshot) {
+        var renderer = underglowRenderer;
+        try {
+            return renderer != null && renderer.test(snapshot);
+        } catch (RuntimeException | LinkageError ignored) {
+            return false;
+        }
+    }
+
+    private static volatile java.util.function.Predicate<SmokeTrailSnapshot> smokeRenderer;
+
+    /**
+     * Replaces the platform's aircraft smoke-trail pass. Return true only after accepting the
+     * aircraft's entire trail pass. Close the returned handle to release.
+     *
+     * @param renderer smoke renderer, called on the client render thread
+     * @return a close handle; close is idempotent and only releases this exact registration
+     * @throws IllegalStateException when another smoke renderer is already registered
+     * @since 1.10
+     */
+    public static synchronized AutoCloseable registerSmokeRenderer(
+            java.util.function.Predicate<SmokeTrailSnapshot> renderer) {
+        if (smokeRenderer != null) {
+            throw new IllegalStateException("Smoke renderer already registered");
+        }
+        smokeRenderer = java.util.Objects.requireNonNull(renderer);
+        return () -> {
+            synchronized (FlyMeApi.class) {
+                if (smokeRenderer == renderer) {
+                    smokeRenderer = null;
+                }
+            }
+        };
+    }
+
+    /**
+     * {@return true when a custom smoke renderer is registered}
+     *
+     * @since 1.10
+     */
+    public static boolean hasSmokeRenderer() {
+        return smokeRenderer != null;
+    }
+
+    /**
+     * Offers one smoke-trail snapshot to the registered renderer.
+     *
+     * @param snapshot smoke-trail snapshot for the current frame
+     * @return true when the registered renderer accepted the pass
+     * @since 1.10
+     */
+    public static boolean submitSmoke(SmokeTrailSnapshot snapshot) {
+        var renderer = smokeRenderer;
+        try {
+            return renderer != null && renderer.test(snapshot);
+        } catch (RuntimeException | LinkageError ignored) {
+            return false;
+        }
     }
 
     // Publish one immutable snapshot per registration change, shared by all sampling ticks.
@@ -592,6 +694,98 @@ public final class FlyMeApi {
         airTuningAddons = List.of();
     }
 
+    private static volatile List<AppearanceAddon> appearanceAddons = List.of();
+
+    /**
+     * Registers an appearance editor add-on (API 1.10).
+     *
+     * <p>Registration order is preserved. Registering the same add-on instance twice is a no-op.
+     * Call during client initialization; the platform evaluates the snapshot only when the
+     * appearance editor opens or the selected vehicle changes, never per GUI tick.</p>
+     *
+     * @param addon add-on instance
+     * @return true when newly registered; false for {@code null} or a duplicate instance
+     * @since 1.10
+     */
+    public static synchronized boolean registerAppearanceAddon(AppearanceAddon addon) {
+        if (addon == null) {
+            return false;
+        }
+        for (AppearanceAddon existing : appearanceAddons) {
+            if (existing == addon) {
+                return false;
+            }
+        }
+        List<AppearanceAddon> updated = new ArrayList<>(appearanceAddons);
+        updated.add(addon);
+        appearanceAddons = List.copyOf(updated);
+        return true;
+    }
+
+    /**
+     * Removes a previously registered appearance editor add-on.
+     *
+     * @param addon add-on instance
+     * @return true when the instance was registered and has been removed
+     * @since 1.10
+     */
+    public static synchronized boolean unregisterAppearanceAddon(AppearanceAddon addon) {
+        if (addon == null) {
+            return false;
+        }
+        for (AppearanceAddon existing : appearanceAddons) {
+            if (existing == addon) {
+                List<AppearanceAddon> updated = new ArrayList<>(appearanceAddons);
+                updated.remove(existing);
+                appearanceAddons = List.copyOf(updated);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@return true when at least one appearance editor add-on is registered}
+     *
+     * @since 1.10
+     */
+    public static boolean hasRegisteredAppearanceAddon() {
+        return !appearanceAddons.isEmpty();
+    }
+
+    /**
+     * {@return the number of registered appearance editor add-ons}
+     *
+     * @since 1.10
+     */
+    public static int registeredAppearanceAddonCount() {
+        return appearanceAddons.size();
+    }
+
+    /**
+     * Returns a registration-order appearance add-on snapshot for the platform bridge.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong></p>
+     *
+     * @return immutable snapshot in registration order
+     * @since 1.10
+     */
+    public static List<AppearanceAddon> appearanceAddonSnapshot() {
+        return appearanceAddons;
+    }
+
+    /**
+     * Removes every appearance editor add-on.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong> Used by the
+     * compatibility bridge's test seam only; normal mods unregister their own instance.</p>
+     *
+     * @since 1.10
+     */
+    public static synchronized void clearAppearanceAddons() {
+        appearanceAddons = List.of();
+    }
+
     /**
      * Query on the client thread, including during provider activation. An older server may
      * supply flight parameters but no independent axes. Check the flag before sampling.
@@ -826,6 +1020,214 @@ public final class FlyMeApi {
         } catch (RuntimeException exception) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Read on the client thread. Returns the persisted appearance of the local pilot's tracked
+     * vehicle, sanitized for its vehicle type (a GROUND vehicle never reports smoke and an AIR
+     * vehicle never reports chassis ambient light).
+     *
+     * @return local pilot appearance, or empty without a local pilot or live telemetry
+     * @since 1.10
+     */
+    public static Optional<VehicleAppearance> currentVehicleAppearance() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.currentVehicleAppearance());
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Returns the tracked appearance of any nearby tracked instance that received the optional
+     * appearance channel. The query does not require the local player to be the pilot.
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the tracked appearance, or empty for unknown or untracked instances
+     * @since 1.10
+     */
+    public static Optional<VehicleAppearance> vehicleAppearance(String instanceId) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.vehicleAppearance(instanceId));
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * {@return the local player's preference for hiding other players' custom lights}
+     *
+     * @since 1.10
+     */
+    public static boolean otherCustomLightsHidden() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return false;
+        }
+        try {
+            return backend.otherCustomLightsHidden();
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
+    /**
+     * Requests a server-authoritative toggle of the current GROUND vehicle's ambient light. Only
+     * available while seated in an owned managed proxy with an operational handshake and the
+     * {@code v4} actuator channel; the server still validates ownership, vehicle type, state and
+     * rate limits independently.
+     *
+     * @return {@code true} when the request was handed to the network layer
+     * @since 1.10
+     */
+    public static boolean toggleCurrentAmbientLight() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return false;
+        }
+        try {
+            return backend.toggleCurrentAmbientLight();
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
+    /**
+     * Requests a server-authoritative toggle of the current AIR vehicle's smoke trail. Only
+     * available while seated in an owned managed proxy with an operational handshake and the
+     * {@code v4} actuator channel; the server still validates ownership, vehicle type, state and
+     * rate limits independently.
+     *
+     * @return {@code true} when the request was handed to the network layer
+     * @since 1.10
+     */
+    public static boolean toggleCurrentSmokeTrail() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return false;
+        }
+        try {
+            return backend.toggleCurrentSmokeTrail();
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
+    private static volatile List<VehicleDestroyedListener> vehicleDestroyedListeners = List.of();
+
+    /**
+     * Registers a server-side vehicle-destroyed lifecycle listener (API 1.10).
+     *
+     * <p>Registration order is preserved. Registering the same listener instance twice is a
+     * no-op. Listeners run on the server thread; keep callbacks short and non-blocking.</p>
+     *
+     * @param listener listener instance
+     * @return true when newly registered; false for {@code null} or a duplicate instance
+     * @since 1.10
+     */
+    public static synchronized boolean registerVehicleDestroyedListener(
+            VehicleDestroyedListener listener) {
+        if (listener == null) {
+            return false;
+        }
+        for (VehicleDestroyedListener existing : vehicleDestroyedListeners) {
+            if (existing == listener) {
+                return false;
+            }
+        }
+        List<VehicleDestroyedListener> updated = new ArrayList<>(vehicleDestroyedListeners);
+        updated.add(listener);
+        vehicleDestroyedListeners = List.copyOf(updated);
+        return true;
+    }
+
+    /**
+     * Removes a previously registered vehicle-destroyed listener.
+     *
+     * @param listener listener instance
+     * @return true when the instance was registered and has been removed
+     * @since 1.10
+     */
+    public static synchronized boolean unregisterVehicleDestroyedListener(
+            VehicleDestroyedListener listener) {
+        if (listener == null) {
+            return false;
+        }
+        for (VehicleDestroyedListener existing : vehicleDestroyedListeners) {
+            if (existing == listener) {
+                List<VehicleDestroyedListener> updated =
+                        new ArrayList<>(vehicleDestroyedListeners);
+                updated.remove(existing);
+                vehicleDestroyedListeners = List.copyOf(updated);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@return true when at least one vehicle-destroyed listener is registered}
+     *
+     * @since 1.10
+     */
+    public static boolean hasRegisteredVehicleDestroyedListener() {
+        return !vehicleDestroyedListeners.isEmpty();
+    }
+
+    /**
+     * {@return the number of registered vehicle-destroyed listeners}
+     *
+     * @since 1.10
+     */
+    public static int registeredVehicleDestroyedListenerCount() {
+        return vehicleDestroyedListeners.size();
+    }
+
+    /**
+     * Dispatches one destruction event to every registered listener.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong> Each
+     * listener is wrapped in {@code try-catch (Throwable)} so one broken companion mod can never
+     * block the remaining listeners or the server tick.</p>
+     *
+     * @param event immutable destruction snapshot; {@code null} is ignored
+     * @since 1.10
+     */
+    public static void dispatchVehicleDestroyed(VehicleDestroyedEvent event) {
+        if (event == null) {
+            return;
+        }
+        List<VehicleDestroyedListener> snapshot = vehicleDestroyedListeners;
+        for (VehicleDestroyedListener listener : snapshot) {
+            if (listener == null) {
+                continue;
+            }
+            try {
+                listener.onVehicleDestroyed(event);
+            } catch (Throwable ignored) {
+                // Iron Law 10: a broken third-party listener must never crash the server tick.
+            }
+        }
+    }
+
+    /**
+     * Removes every vehicle-destroyed listener.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong> Used by the
+     * compatibility bridge's test seam only; normal mods unregister their own instance.</p>
+     *
+     * @since 1.10
+     */
+    public static synchronized void clearVehicleDestroyedListeners() {
+        vehicleDestroyedListeners = List.of();
     }
 
     private static <T> Optional<T> nonNull(Optional<T> value) {

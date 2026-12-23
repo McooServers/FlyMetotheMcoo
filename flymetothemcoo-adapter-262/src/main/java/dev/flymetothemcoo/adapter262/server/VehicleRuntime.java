@@ -11,7 +11,9 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
+import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.RotorStatus;
+import dev.flymetothemcoo.api.VehicleDestroyedEvent;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.VehicleDefinition;
@@ -503,7 +505,9 @@ public final class VehicleRuntime {
         // A high-speed hit against a bank/parapet can project the raw solver position into the
         // water column behind the wall; testing before the clamp would flood a vehicle that never
         // actually reached the water. Air vehicles keep their original buoyancy behaviour.
-        if (definition.isGround() && solver.health() > 0f && ground.groundVehicleSubmerged(level)) {
+        boolean submerged = definition.isGround() && solver.health() > 0f
+                && ground.groundVehicleSubmerged(level);
+        if (submerged) {
             ground.applyWaterDamage(level, pilot);
         }
         collision.tickCooldowns();
@@ -513,9 +517,17 @@ public final class VehicleRuntime {
         long entityStart = profiled ? System.nanoTime() : 0L;
         applyToEntity();
         syncInstance();
-        if (destroyBroadcast.update(ServerConfig.get().broadcastVehicleDestroyed(),
-                pilot != null, solver.health(), solver.maxHealth())) {
-            broadcastVehicleDestroyed(level, pilot);
+        // Detect the destruction edge independently of the optional chat switch: the API 1.10
+        // lifecycle event must fire even when the server-wide broadcast is disabled, while the
+        // chat announcement itself stays strictly gated by that switch.
+        boolean destroyedNow = destroyBroadcast.update(true, pilot != null || submerged,
+                solver.health(), solver.maxHealth());
+        if (destroyedNow) {
+            handleDestroyedTransition(true, ServerConfig.get().broadcastVehicleDestroyed(),
+                    FlyMeApi.hasRegisteredVehicleDestroyedListener(),
+                    pilot == null ? null : () -> broadcastVehicleDestroyed(level, pilot),
+                    () -> FlyMeApi.dispatchVehicleDestroyed(
+                            buildDestroyedEvent(pilot, submerged)));
         }
         accumulateStats(pilot);
         if (++persistTicker >= PERSIST_INTERVAL_TICKS) {
@@ -566,6 +578,42 @@ public final class VehicleRuntime {
         instance.setRotation(solver.yaw(), solver.pitch());
         instance.setFuel(solver.fuel());
         instance.setHealth(solver.health());
+    }
+
+    /**
+     * Package-private pure decision seam for the destruction edge contract.
+     *
+     * <p>The chat broadcast and the API lifecycle event intentionally use different gates: a
+     * disabled chat switch must never suppress a registered {@code VehicleDestroyedListener}.</p>
+     *
+     * @param transitioned        whether this tick crossed into the destroyed state
+     * @param broadcastEnabled    server chat-broadcast switch
+     * @param listenerRegistered  whether any API 1.10 listener is registered
+     * @param broadcast           chat broadcast action; {@code null} when there is no pilot
+     * @param dispatch            lifecycle-event action
+     * @return true when the lifecycle event was dispatched
+     */
+    static boolean handleDestroyedTransition(boolean transitioned, boolean broadcastEnabled,
+                                             boolean listenerRegistered, Runnable broadcast,
+                                             Runnable dispatch) {
+        if (!transitioned) {
+            return false;
+        }
+        if (broadcastEnabled && broadcast != null) {
+            broadcast.run();
+        }
+        if (!listenerRegistered || dispatch == null) {
+            return false;
+        }
+        dispatch.run();
+        return true;
+    }
+
+    private VehicleDestroyedEvent buildDestroyedEvent(ServerPlayer pilot, boolean underwater) {
+        return new VehicleDestroyedEvent(instance.instanceId().toString(), definition.id(),
+                definition.displayName(), owner,
+                pilot == null ? null : pilot.getUUID(),
+                pilot == null ? "" : pilot.getName().getString(), underwater);
     }
 
     /**

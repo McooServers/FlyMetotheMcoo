@@ -261,6 +261,15 @@ public final class ClientProxyStateRegistry {
         return ClientProxyApiMapper.groundParams(instanceId);
     }
 
+    public static Optional<dev.flymetothemcoo.api.VehicleAppearance> currentVehicleAppearance() {
+        return ClientProxyApiMapper.currentVehicleAppearance();
+    }
+
+    public static Optional<dev.flymetothemcoo.api.VehicleAppearance> vehicleAppearance(
+            String instanceId) {
+        return ClientProxyApiMapper.vehicleAppearance(instanceId);
+    }
+
     public static Optional<dev.flymetothemcoo.api.RotorStatus> rotorStatus(String id) {
         return ClientProxyApiMapper.rotorStatus(id);
     }

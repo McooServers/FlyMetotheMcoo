@@ -77,10 +77,24 @@ public final class GroundVehicleParams {
     /**
      * Creates an immutable ground-parameter snapshot with tuning capability information (API 1.8).
      *
-     * @param tuningBounds   pack-authored tuning range; {@code null} becomes
-     *                       {@link GroundTuningBounds#LOCKED}
-     * @param drivetrainType {@code ""}, {@code "FWD"}, {@code "RWD"} or {@code "AWD"}; unknown
-     *                       values become {@code ""}
+     * @param instanceId          server-issued instance UUID string; {@code null} becomes
+     *                            {@code ""}
+     * @param definitionId        vehicle pack definition id; {@code null} becomes {@code ""}
+     * @param groundProfile       resolved profile; unknown or {@code null} becomes {@code ""}
+     * @param maxForwardSpeed     forward speed ceiling in m/s, or NaN when unknown
+     * @param maxReverseSpeed     reverse speed ceiling in m/s, or NaN when unknown
+     * @param stepHeight          maximum step height in blocks, or NaN when unknown
+     * @param wheelRadius         wheel radius in blocks, or NaN when unknown
+     * @param wheelbase           axle distance in blocks, or NaN when unknown
+     * @param trackWidth          left/right track width in blocks, or NaN when unknown
+     * @param collisionSafeSpeed  collision damage threshold in m/s, or NaN when unknown
+     * @param launchControlEnabled whether launch control is available
+     * @param launchChargeSeconds full launch-charge duration in seconds, or NaN when unknown
+     * @param launchSpeedRatio    launch-release speed ratio, or NaN when unknown
+     * @param revSoundSupported   whether the pack declares a rev loop key
+     * @param tuningBounds        pack-authored tuning range; {@code null} becomes
+     *                            {@link GroundTuningBounds#LOCKED}
+     * @param drivetrainType      {@code ""}, {@code "FWD"}, {@code "RWD"} or {@code "AWD"}
      * @since 1.8
      */
     public GroundVehicleParams(String instanceId, String definitionId, String groundProfile,

@@ -1,8 +1,6 @@
-# 飞行附属开发指南 · API 1.9
+# 飞行附属开发指南 · API 1.10
 
-适用于 Fly Me to the Mcoo `26.70.137+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
-
-> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文），API 1.9 新增 5 轴航空调教与 `AirTuningAddon` 外部编辑器（见下文）。
+> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文），API 1.9 新增 5 轴航空调教与 `AirTuningAddon` 外部编辑器（见下文），API 1.10 新增外观查询与热切换、外观编辑器 Add-on、调教预设目录、自定义底盘灯/拉烟渲染接管与服务端载具销毁事件（见下文）。
 
 **从 1.0 或 1.1 迁移时先检查普通飞控的启停逻辑。** API 1.2 取消机库的逐实例「模拟飞行」开关。只要驾驶允许飞控的载具，普通 `FlightSimControlProvider` 就能收到采样。自动驾驶断开时请返回 `false`。若以前依靠机库开关来避免接管，现在需要由附属自行判断。旧接口签名和控制帧保持兼容。
 
@@ -252,6 +250,80 @@ FlyMeApi.unregisterAirTuningAddon(addon);
 ```
 
 平台在点击右侧悬浮栏的独立改装入口或原生工坊入口时评估一次 `airTuningAddonSnapshot()`；所有回调均以 `try-catch (Throwable)` 隔离，异常或崩溃自动回退原生航空工坊。空中的载具必须先停稳/接地才会应用调教。
+
+### 外观、自定义渲染与销毁事件（API 1.10）
+
+API 1.10 将外观（外观查询、热切换、编辑器 Add-on）、调教预设目录、客户端 VFX 渲染接管与服务端销毁事件一并开放，全部保持 1.0–1.9 的源码与二进制兼容。
+
+**外观值对象**：`VehicleAppearance` 是 JDK-only 不可变快照，字段为 `primaryLightRgb()`、`accentLightRgb()`（`-1` 表示沿用载具包颜色）、`ambientEnabled()`、`ambientMode()`、`ambientPrimaryRgb()`、`ambientSecondaryRgb()`、`ambientCycleSeconds()`、`smokeEnabled()` 与 `smokeRgb()`。`sanitize(airborne)` 按车型裁剪能力：`GROUND` 关闭表演拉烟、`AIR` 关闭底盘氛围灯。`resolveAmbientRgb(timeSeconds)` / `resolveAmbientAlpha(timeSeconds)` 与平台原生渲染严格同步，附属 HUD 或自定义渲染不需要复刻颜色数学。`AmbientLightMode` 为 `OFF` / `STATIC` / `BREATHING` / `RAINBOW` / `DUAL_ALTERNATE`；`ambientCycleSeconds()` 自动落在 `2.0–8.0` 秒。
+
+```java
+FlyMeApi.currentVehicleAppearance().ifPresent(a -> {
+    int rgb = a.resolveAmbientRgb(level.getGameTime() / 20.0);
+    float alpha = a.resolveAmbientAlpha(level.getGameTime() / 20.0);
+    // 绘制自定义 HUD / 仪表
+});
+FlyMeApi.vehicleAppearance(instanceId);      // 任意已追踪实例
+boolean hidden = FlyMeApi.otherCustomLightsHidden();
+boolean ambientSent = FlyMeApi.toggleCurrentAmbientLight(); // 仅 GROUND
+boolean smokeSent = FlyMeApi.toggleCurrentSmokeTrail();     // 仅 AIR
+```
+
+`toggleCurrentAmbientLight()` / `toggleCurrentSmokeTrail()` 只在端坐于自己的受管代理、握手可用、车型匹配且 `v4` `ActuatorActionPayload` 可发送时返回 `true`；服务端仍独立校验归属、车型、状态与频率。全部查询在无本机驾驶、旧服或未收到下行时返回 `Optional.empty()` / `false`，不会抛出。
+
+**外观编辑器 Add-on**：与 `GroundTuningAddon` 同构。注册后平台在打开外观工坊时评估一次（绝不逐帧），回调全部以 `try-catch (Throwable)` 隔离。
+
+| 类型 | 用途 |
+| --- | --- |
+| `VehicleAppearance` | 完整外观快照；`DEFAULT` / `STOCK_COLOR`，`sanitize(airborne)` 与同步颜色数学 |
+| `AppearancePreset` | 官方或包作者预设：id、名称/描述 key + fallback、完整外观 |
+| `AppearanceContext` | 实例/定义/显示名、`airborne()`、`currentAppearance()`、`presets()`、`packAuthoredPresets()`、`submit(appearance)` |
+| `AppearanceAddon` | `overridesNativeEditor`、`disabledReasonKey`、`openEditor` |
+
+```java
+public final class MyAppearanceEditor implements AppearanceAddon {
+    @Override public boolean overridesNativeEditor(AppearanceContext context) { return true; }
+    @Override public void openEditor(AppearanceContext context) {
+        VehicleAppearance draft = context.currentAppearance()
+                .withSmoke(true, 0x66CCFF);
+        context.submit(draft); // 自动 sanitize，服务端最终裁决
+    }
+}
+FlyMeApi.registerAppearanceAddon(new MyAppearanceEditor());
+```
+
+**航空调教预设**：`AirTuningContext.presets()` 返回 `List<AirTuningPreset>`，`packAuthoredPresets()` 标明来源是载具包还是官方目录。旧 8 参 `AirTuningContext` 构造器保留，新建实例时预设为空。
+
+**自定义世界 VFX 渲染**：与 API 1.4 的 `registerExhaustRenderer` 同一单例 + `AutoCloseable` 模式。
+
+| 方法 | 用途 |
+| --- | --- |
+| `registerUnderglowRenderer(Predicate<UnderglowSnapshot>)` | 接管底盘氛围灯整帧；`UnderglowSnapshot` 含实例/定义、`localPlayerPiloting()`、`onGround()`、`resolvedRgb()`/`resolvedAlpha()`、`appearance()`、世界坐标/`yawDeg()`/`visualHeave()`、足迹与双侧灯带几何 |
+| `registerSmokeRenderer(Predicate<SmokeTrailSnapshot>)` | 接管表演拉烟整帧；`SmokeTrailSnapshot` 含 `smokeActive()`、`smokeRgb()`、位姿、`speedMps()` 与 `emitters()`（每个 `Emitter` 含模型局部与世界坐标） |
+
+```java
+AutoCloseable handle = FlyMeApi.registerSmokeRenderer(snapshot -> {
+    for (SmokeTrailSnapshot.Emitter emitter : snapshot.emitters()) {
+        // 用 emitter.worldX/Y/Z() 生成自定义烟雾
+    }
+    return true; // 返回 true 表示完全接管本帧，平台跳过默认烟团
+});
+handle.close();
+```
+
+只有注册了渲染器时才构造快照；未注册时零额外分配。渲染器抛 `RuntimeException`/`LinkageError` 时该帧回退平台默认效果，不会中断整帧渲染。
+
+**服务端载具销毁事件**：
+
+```java
+FlyMeApi.registerVehicleDestroyedListener(event -> {
+    // event.instanceId()/definitionId()/vehicleName()
+    // event.ownerUuid()/pilotUuid()/pilotName()
+    // event.underwater()
+});
+```
+
+事件在载具耐久从 >1% 跌破 ≤1% 且有人驾驶时触发一次；进水损毁（`underwater() == true`）同样触发。事件派发与聊天广播开关**完全解耦**：`ServerConfig.broadcastVehicleDestroyed()` 只控制聊天公告，不抑制 `VehicleDestroyedListener`。每个监听器都包裹 `try-catch (Throwable)`，坏附属不会阻塞其他监听器或服务端 tick。监听器运行在服务端线程，应快速返回。
 
 ### 航天器
 

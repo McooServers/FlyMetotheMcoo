@@ -7,6 +7,9 @@ import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer.ProxyRenderState;
 import dev.flymetothemcoo.adapter262.client.render.VehicleSmokeTrail.Plume;
 import dev.flymetothemcoo.adapter262.client.render.VehicleSmokeTrail.Puff;
+import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.SmokeTrailSnapshot;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -17,6 +20,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
@@ -39,6 +43,9 @@ final class VehicleSmokeRenderer {
     private static final float LOD_DISTANCE = 90f;
     private static final float RANGE_FADE_START = 150f;
     private static final ThreadLocal<Workspace> SCRATCH = ThreadLocal.withInitial(Workspace::new);
+    private static final ThreadLocal<Quaternionf> ATTITUDE =
+            ThreadLocal.withInitial(Quaternionf::new);
+    private static final ThreadLocal<Vector3f> EMITTER = ThreadLocal.withInitial(Vector3f::new);
     private static boolean textureRegistered;
 
     /** Six soft lobes; slightly off-centre so the silhouette reads as an organic cloud. */
@@ -56,12 +63,18 @@ final class VehicleSmokeRenderer {
 
     static void submit(VehicleSmokeTrail trail, ProxyRenderState<?> state, PoseStack stack,
                        SubmitNodeCollector collector, Vec3 camera) {
-        if (trail == null || camera == null || !trail.hasTrail()) {
+        if (trail == null || camera == null || state == null) {
+            return;
+        }
+        ClientProxyState proxyState = state.proxyState;
+        boolean customRequested = FlyMeApi.hasSmokeRenderer();
+        boolean smokeActive = smokeActive(proxyState);
+        if (!trail.hasTrail() && !(customRequested && smokeActive)) {
             return;
         }
         Minecraft client = Minecraft.getInstance();
-        if (client == null || (state.proxyState != null
-                && !state.proxyState.shouldRenderCustomLights(client))) {
+        if (client == null || (proxyState != null
+                && !proxyState.shouldRenderCustomLights(client))) {
             return;
         }
         float lodScale = ClientSettings.get().lodDistanceScale();
@@ -70,10 +83,61 @@ final class VehicleSmokeRenderer {
         if (state.distanceToCameraSq >= effectiveViewDistance * effectiveViewDistance) {
             return;
         }
+        if (customRequested) {
+            boolean localPlayerPiloting = client.player != null && state.entity != null
+                    && state.entity.getFirstPassenger() == client.player;
+            SmokeTrailSnapshot snapshot = buildSnapshot(trail, state, proxyState, smokeActive,
+                    localPlayerPiloting);
+            if (FlyMeApi.submitSmoke(snapshot)) {
+                return;
+            }
+        }
+        if (!trail.hasTrail()) {
+            return;
+        }
         ensureTexture(client);
         collector.submitCustomGeometry(stack, Layer.TRAIL,
                 (pose, vertices) -> draw(trail, state, pose, vertices, camera,
                         effectiveViewDistance));
+    }
+
+    static boolean smokeActive(ClientProxyState proxyState) {
+        return proxyState != null && proxyState.appearance != null
+                && proxyState.appearance.smokeEnabled() && proxyState.hasLiveTelemetry();
+    }
+
+    /**
+     * Pure construction seam for the custom-smoke contract test: resolves every nozzle emitter
+     * through the same {@code YP(-yaw) -> XP(pitch) -> ZP(roll)} transform as the default trail.
+     */
+    static SmokeTrailSnapshot buildSnapshot(VehicleSmokeTrail trail, ProxyRenderState<?> state,
+                                            ClientProxyState proxyState, boolean smokeActive,
+                                            boolean localPlayerPiloting) {
+        String instanceId = proxyState == null || proxyState.config == null
+                ? "" : proxyState.config.instanceId();
+        String definitionId = proxyState == null || proxyState.config == null
+                ? "" : proxyState.config.definitionId();
+        int smokeRgb = proxyState == null || proxyState.appearance == null
+                ? 0xFFFFFF : proxyState.appearance.smokeRgb();
+        float speedBlocksPerTick = (float) Math.sqrt(state.vx * state.vx + state.vy * state.vy
+                + state.vz * state.vz);
+        java.util.ArrayList<SmokeTrailSnapshot.Emitter> emitters =
+                new java.util.ArrayList<>(trail.plumes.length);
+        if (trail.plumes.length > 0) {
+            Quaternionf attitude = ATTITUDE.get();
+            WingWake.rotate(attitude, state.yaw, state.pitch, state.roll);
+            Vector3f offset = EMITTER.get();
+            for (Plume plume : trail.plumes) {
+                attitude.transform(offset.set(plume.emitter.x(), plume.emitter.y(),
+                        plume.emitter.z()));
+                emitters.add(new SmokeTrailSnapshot.Emitter(plume.emitter.x(), plume.emitter.y(),
+                        plume.emitter.z(), state.x + offset.x, state.y + offset.y,
+                        state.z + offset.z));
+            }
+        }
+        return new SmokeTrailSnapshot(instanceId, definitionId, localPlayerPiloting, smokeActive,
+                smokeRgb, state.x, state.y, state.z, state.yaw, state.pitch, state.roll,
+                speedBlocksPerTick * 20.0f, emitters);
     }
 
     private static void draw(VehicleSmokeTrail trail, ProxyRenderState<?> state,

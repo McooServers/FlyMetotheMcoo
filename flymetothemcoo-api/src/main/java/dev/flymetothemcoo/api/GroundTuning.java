@@ -25,6 +25,7 @@ public record GroundTuning(float gearRatio, float driftBalance, float brakeBias,
     /** Every axis at the stock value. */
     public static final GroundTuning STOCK = new GroundTuning(0f, 0f, 0f, 0f, 0f);
 
+    /** Creates a validated ground tuning draft. */
     public GroundTuning {
         gearRatio = requireAxis("gearRatio", gearRatio);
         driftBalance = requireAxis("driftBalance", driftBalance);
@@ -82,6 +83,7 @@ public record GroundTuning(float gearRatio, float driftBalance, float brakeBias,
      * Clamps every axis to {@code bounds}; a {@code null} bounds value behaves like
      * {@link GroundTuningBounds#FULL}.
      *
+     * @param bounds allowed range; {@code null} maps to {@link GroundTuningBounds#FULL}
      * @return the clamped draft, or {@code this} when nothing changed
      * @since 1.8
      */

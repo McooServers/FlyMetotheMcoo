@@ -34,6 +34,7 @@ public record AirTuningBounds(float cruiseMin, float cruiseMax,
     public static final AirTuningBounds LOCKED = new AirTuningBounds(
             0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
 
+    /** Creates validated airborne tuning bounds. */
     public AirTuningBounds {
         requireAxis("cruise", cruiseMin, cruiseMax);
         requireAxis("agility", agilityMin, agilityMax);
@@ -42,7 +43,12 @@ public record AirTuningBounds(float cruiseMin, float cruiseMax,
         requireAxis("power", powerMin, powerMax);
     }
 
-    /** Clamps every axis of {@code tuning} to this range. */
+    /**
+     * Clamps every axis of {@code tuning} to this range.
+     *
+     * @param tuning a tuning draft; {@code null} maps to {@link AirTuning#STOCK}
+     * @return the clamped immutable draft, or {@code tuning} when nothing changed
+     */
     public AirTuning clamp(AirTuning tuning) {
         AirTuning value = tuning == null ? AirTuning.STOCK : tuning;
         float c = clamp(value.cruise(), cruiseMin, cruiseMax);

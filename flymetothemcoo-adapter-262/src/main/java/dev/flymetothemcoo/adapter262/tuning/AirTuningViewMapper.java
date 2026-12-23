@@ -3,8 +3,12 @@ package dev.flymetothemcoo.adapter262.tuning;
 import dev.flymetothemcoo.api.AirTuning;
 import dev.flymetothemcoo.api.AirTuningBounds;
 import dev.flymetothemcoo.api.AirTuningContext;
+import dev.flymetothemcoo.api.AirTuningPreset;
+import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.physics.OfficialTuningPresets;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
+import java.util.List;
 
 /**
  * Converts between the core airborne tuning model and the public API 1.9 value objects
@@ -47,13 +51,63 @@ public final class AirTuningViewMapper {
                 value.damping(), value.power(), 0f, 0f, 0f, presetName);
     }
 
+    /** {@return the API preset list of a core airborne preset catalogue; never {@code null}} */
+    public static List<AirTuningPreset> apiPresets(List<OfficialTuningPresets.TuningPreset> presets) {
+        if (presets == null || presets.isEmpty()) {
+            return List.of();
+        }
+        java.util.ArrayList<AirTuningPreset> mapped = new java.util.ArrayList<>(presets.size());
+        for (OfficialTuningPresets.TuningPreset preset : presets) {
+            mapped.add(new AirTuningPreset(preset.id(), preset.nameKey(), preset.fallbackName(),
+                    preset.descKey(), preset.fallbackDesc(), apiTuning(preset.tuning())));
+        }
+        return List.copyOf(mapped);
+    }
+
+    /**
+     * Resolves the API preset catalogue for an airborne vehicle: pack-authored presets win when
+     * the pack declares any, otherwise the official profile catalogue is used.
+     *
+     * @param packPresets   pack-authored presets; {@code null} or empty falls back to official
+     * @param flightProfile pack flight profile used to select the official catalogue
+     * @return the immutable API preset list, never {@code null}
+     */
+    public static List<AirTuningPreset> resolvePresets(
+            List<OfficialTuningPresets.TuningPreset> packPresets, String flightProfile) {
+        boolean packAuthored = packPresets != null && !packPresets.isEmpty();
+        return apiPresets(packAuthored ? packPresets
+                : OfficialTuningPresets.forVehicle(VehicleType.AIR, flightProfile));
+    }
+
+    /** {@return true when the pack authored its own tuning presets} */
+    public static boolean packAuthored(List<OfficialTuningPresets.TuningPreset> packPresets) {
+        return packPresets != null && !packPresets.isEmpty();
+    }
+
     /** Builds the immutable context handed to a third-party airborne add-on. */
     public static AirTuningContext buildContext(String instanceId, String definitionId,
                                                 String displayName, String flightProfile,
                                                 TuningBoundsView bounds, VehicleTuning current,
                                                 AirTuningContext.AirTuningSubmitter submitter) {
+        return buildContext(instanceId, definitionId, displayName, flightProfile, bounds, current,
+                List.of(), false, submitter);
+    }
+
+    /**
+     * Builds the API 1.10 airborne context including the fused official/pack preset catalogue.
+     *
+     * @param presets            resolved API preset catalogue
+     * @param packAuthoredPresets whether the presets came from the vehicle pack
+     */
+    public static AirTuningContext buildContext(String instanceId, String definitionId,
+                                                String displayName, String flightProfile,
+                                                TuningBoundsView bounds, VehicleTuning current,
+                                                List<AirTuningPreset> presets,
+                                                boolean packAuthoredPresets,
+                                                AirTuningContext.AirTuningSubmitter submitter) {
         VehicleTuning tuning = current == null ? VehicleTuning.STOCK : current;
         return new AirTuningContext(instanceId, definitionId, displayName, flightProfile,
-                apiTuning(tuning), apiBounds(bounds), tuning.presetName(), submitter);
+                apiTuning(tuning), apiBounds(bounds), tuning.presetName(), presets,
+                packAuthoredPresets, submitter);
     }
 }

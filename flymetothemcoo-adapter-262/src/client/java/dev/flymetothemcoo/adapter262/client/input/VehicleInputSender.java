@@ -187,20 +187,72 @@ public final class VehicleInputSender {
         }
     }
 
-    private static void sendAppearanceToggle(Minecraft minecraft, int action) {
+    /**
+     * Sends one server-authoritative appearance hot-toggle.
+     *
+     * <p>Returns {@code true} only when the local player is seated in an owned managed proxy with
+     * an operational handshake, the request matches the synced vehicle type (GROUND ambient /
+     * AIR smoke) and the {@code v4} actuator channel is available. The server still validates
+     * ownership, type, state and rate limits independently.</p>
+     *
+     * @param minecraft client instance
+     * @param action    {@link ActuatorActionPayload#ACTION_TOGGLE_AMBIENT} or
+     *                  {@link ActuatorActionPayload#ACTION_TOGGLE_SMOKE}
+     * @return {@code true} when the request was handed to the network layer
+     * @since 1.10
+     */
+    public static boolean sendAppearanceToggle(Minecraft minecraft, int action) {
+        if (minecraft == null) {
+            return false;
+        }
+        if (action != ActuatorActionPayload.ACTION_TOGGLE_AMBIENT
+                && action != ActuatorActionPayload.ACTION_TOGGLE_SMOKE) {
+            return false;
+        }
         Entity vehicle = pilotVehicle(minecraft);
         if (vehicle == null) {
-            return;
+            return false;
         }
         ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
         if (state == null || state.config == null
                 || !ClientHandshake.isOperational()
                 || !ClientPlayNetworking.canSend(ActuatorActionPayload.TYPE)) {
-            return;
+            return false;
+        }
+        if (minecraft.player == null || state.ownerId == null
+                || !state.ownerId.equals(minecraft.player.getUUID())) {
+            return false;
+        }
+        boolean ambientAction = action == ActuatorActionPayload.ACTION_TOGGLE_AMBIENT;
+        if (ambientAction == state.config.airplane()) {
+            return false;
         }
         appearanceRequestSequence = (appearanceRequestSequence + 1) & 0x3FFFFFFF;
         ClientPlayNetworking.send(new ActuatorActionPayload(state.config.entityId(), action, -1,
                 appearanceRequestSequence));
+        return true;
+    }
+
+    /**
+     * Requests a server-authoritative toggle of the current GROUND vehicle's ambient light.
+     *
+     * @param minecraft client instance
+     * @return {@code true} when the request was handed to the network layer
+     * @since 1.10
+     */
+    public static boolean toggleCurrentAmbientLight(Minecraft minecraft) {
+        return sendAppearanceToggle(minecraft, ActuatorActionPayload.ACTION_TOGGLE_AMBIENT);
+    }
+
+    /**
+     * Requests a server-authoritative toggle of the current AIR vehicle's smoke trail.
+     *
+     * @param minecraft client instance
+     * @return {@code true} when the request was handed to the network layer
+     * @since 1.10
+     */
+    public static boolean toggleCurrentSmokeTrail(Minecraft minecraft) {
+        return sendAppearanceToggle(minecraft, ActuatorActionPayload.ACTION_TOGGLE_SMOKE);
     }
 
     static Entity pilotVehicle(Minecraft client) {        LocalPlayer player = client.player;

@@ -8,10 +8,12 @@ import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.ExhaustPort;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.adapter262.appearance.AppearanceViewMapper;
 import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
 import dev.flymetothemcoo.api.ShipProgram;
+import dev.flymetothemcoo.api.VehicleAppearance;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import java.util.Map;
@@ -172,6 +174,41 @@ final class ClientProxyApiMapper {
             }
         }
         return Optional.empty();
+    }
+
+    static Optional<VehicleAppearance> currentVehicleAppearance() {
+        return appearanceOf(currentPilot());
+    }
+
+    static Optional<VehicleAppearance> vehicleAppearance(String instanceId) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        for (Map.Entry<Integer, ClientProxyState> entry
+                : ClientProxyStateRegistry.activeStates().entrySet()) {
+            ClientProxyState state = entry.getValue();
+            if (!state.hasTelemetry || state.config == null
+                    || !instanceId.equals(state.config.instanceId())) {
+                continue;
+            }
+            Entity vehicle = client.level.getEntity(entry.getKey());
+            if (vehicle != null && !vehicle.isRemoved()) {
+                return appearanceOf(state);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Pure construction seam for unit tests: projects one tracked appearance and sanitizes it for
+     * the synced vehicle type.
+     */
+    static Optional<VehicleAppearance> appearanceOf(ClientProxyState state) {
+        if (state == null || state.config == null) {
+            return Optional.empty();
+        }
+        return Optional.of(AppearanceViewMapper.toApi(state.appearance, state.config.airplane()));
     }
 
     /** Pure construction seam for unit tests: builds the API snapshot from one tracked ground state. */

@@ -32,6 +32,7 @@ public record GroundTuningBounds(float gearMin, float gearMax, float driftMin, f
     public static final GroundTuningBounds LOCKED = new GroundTuningBounds(
             0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
 
+    /** Creates validated ground tuning bounds. */
     public GroundTuningBounds {
         requireAxis("gear", gearMin, gearMax);
         requireAxis("drift", driftMin, driftMax);

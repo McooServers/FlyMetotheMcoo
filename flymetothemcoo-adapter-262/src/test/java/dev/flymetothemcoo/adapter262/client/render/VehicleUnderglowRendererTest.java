@@ -4,12 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParser;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
+import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer.ProxyRenderState;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
+import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.api.UnderglowSnapshot;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
 import org.junit.jupiter.api.Test;
 
 /** Geometry contracts for the underglow footprint resolver and dual side-strip layout. */
@@ -193,6 +199,60 @@ class VehicleUnderglowRendererTest {
                 "underglow must follow heading yaw");
         assertTrue(pitchIdx > underglowIdx && rollIdx > underglowIdx,
                 "underglow must be submitted before body pitch/roll so it stays parallel to the ground");
+    }
+
+    @Test
+    void customSnapshotProjectsResolvedGeometryAndAppearance() {
+        ClientProxyState proxy = new ClientProxyState();
+        proxy.config = config(false, "ground-1");
+        proxy.onGround = true;
+        proxy.appearance = new dev.flymetothemcoo.core.appearance.VehicleAppearance(
+                0x112233, -1, true,
+                dev.flymetothemcoo.core.appearance.AmbientLightMode.STATIC,
+                0x445566, 0x778899, 4f, false, 0xFFFFFF);
+        ProxyRenderState<Entity> state = new ProxyRenderState<>();
+        state.x = 2.5;
+        state.y = 64.0;
+        state.z = -3.5;
+        state.yaw = 30f;
+        state.partialTick = 0.5f;
+        VehicleUnderglowRenderer.Footprint footprint =
+                new VehicleUnderglowRenderer.Footprint(-1f, 1f, -2f, 2f, 0f);
+        VehicleUnderglowRenderer.SideStripLayout strips =
+                VehicleUnderglowRenderer.computeSideStrips(footprint);
+        UnderglowSnapshot snapshot = VehicleUnderglowRenderer.buildSnapshot(proxy, state,
+                footprint, strips, 0x445566, 0.8f, proxy.appearance, true);
+        assertEquals("ground-1", snapshot.instanceId());
+        assertEquals("pack:test", snapshot.definitionId());
+        assertTrue(snapshot.localPlayerPiloting());
+        assertTrue(snapshot.onGround());
+        assertEquals(0x445566, snapshot.resolvedRgb());
+        assertEquals(0.8f, snapshot.resolvedAlpha());
+        assertEquals(2.5, snapshot.x());
+        assertEquals(64.0, snapshot.y());
+        assertEquals(-3.5, snapshot.z());
+        assertEquals(30f, snapshot.yawDeg());
+        assertEquals(strips.leftMinX(), snapshot.stripLeftMinX());
+        assertEquals(strips.y(), snapshot.stripY());
+        assertEquals(0x112233, snapshot.appearance().primaryLightRgb());
+    }
+
+    @Test
+    void customRendererHookRunsBeforeDefaultQuadSubmission() throws IOException {
+        Path renderer = Path.of(
+                "src/client/java/dev/flymetothemcoo/adapter262/client/render/VehicleUnderglowRenderer.java");
+        String src = Files.readString(renderer);
+        int hook = src.indexOf("FlyMeApi.submitUnderglow(snapshot)");
+        int texture = src.indexOf("ensureStripTexture(client);", hook);
+        assertTrue(hook > 0, "custom underglow hook must exist");
+        assertTrue(texture > hook,
+                "custom renderer must be offered before the default glow quad pass");
+    }
+
+    private static ProxyConfigPayload config(boolean airplane, String instanceId) {
+        return new ProxyConfigPayload(1, "pack:test", "model.bbmodel", 1.5f, 1.2f,
+                0f, 0.5f, 0f, 0f, 0f, 0f, 3f, 1f, 1f, 1f, 96f, 0.5f, 0f, 0f, true,
+                0.5f, 0.1f, airplane, instanceId, true, true, List.of());
     }
 
     private static void assertStripsValid(VehicleUnderglowRenderer.Footprint footprint,

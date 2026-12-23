@@ -1,8 +1,6 @@
-# 地面载具附属开发指南 · API 1.9
+# 地面载具附属开发指南 · API 1.10
 
-适用于 Fly Me to the Mcoo `26.70.137+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
-
-**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.9"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。API 1.8 的五轴调教与外部编辑器继续可用；1.9 只新增 21 轴高级调教，不改变旧构造器、旧 `submit(...)` 或网络协议 `v4`。
+**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.10"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。API 1.8 的五轴调教与外部编辑器继续可用；1.9 只新增 21 轴高级调教，不改变旧构造器、旧 `submit(...)` 或网络协议 `v4`。API 1.10 新增外观查询/热切换、外观编辑器 Add-on、地面调教预设目录与自定义底盘灯渲染接管，全部保持旧构造器兼容。
 
 只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.70.137+26.2` 或更高版本。
 
@@ -241,6 +239,26 @@ FlyMeApi.unregisterGroundTuningAddon(addon);
 平台只在维护弹窗打开或切换选中载具时评估外部附属，**不会在 GUI tick 每帧轮询**；每次回调均包裹
 `try-catch (Throwable)`，异常或崩溃回退到原生 L2 编辑器。`GroundTuningContext.submit(...)` 会在本地
 按当前 `bounds` 钳制后发送，服务端仍会重新校验并可能拒绝（例如载具未停稳或空中）。
+
+### 地面调教预设与外观 API（API 1.10）
+
+`GroundTuningContext` 新增 `presets()`（`List<GroundTuningPreset>`）与 `packAuthoredPresets()`。预设来自载具包同名目录时 `packAuthoredPresets()` 为 `true`，否则平台使用官方地面目录。每个 `GroundTuningPreset` 同时携带 5 轴 `tuning()`、21 轴 `advancedTuning()` 与 `differentialOffset()`，可直接预览或一键填充草稿；提交仍走原来的 3/4 参 `submit(...)`。旧 10 参与 11 参 `GroundTuningContext` 构造器保留，新建实例时预设为空、`packAuthoredPresets()` 为 `false`。
+
+```java
+for (GroundTuningPreset preset : context.presets()) {
+    // preset.name() / preset.description() / preset.tuning() ...
+}
+context.submit(preset.tuning(), preset.differentialOffset(),
+        preset.advancedTuning(), preset.name());
+```
+
+**外观查询与热切换**（与飞行指南共用同一组 `VehicleAppearance` API）：`FlyMeApi.currentVehicleAppearance()` / `vehicleAppearance(instanceId)` 返回按车型裁剪后的外观（`GROUND` 永远没有拉烟、`AIR` 永远没有底盘灯）；`otherCustomLightsHidden()` 返回本地“隐藏他人自定义灯光”偏好；`toggleCurrentAmbientLight()` 仅在本地驾驶自己的 GROUND 受管代理且 `v4` 动作通道可用时返回 `true`，`toggleCurrentSmokeTrail()` 对应 AIR。服务端仍独立校验 owner、车型、状态与频率。
+
+**自定义底盘灯渲染**：`FlyMeApi.registerUnderglowRenderer(Predicate<UnderglowSnapshot>)` 与尾焰渲染器同构——返回 `true` 表示整帧接管，平台跳过默认双侧灯带；`UnderglowSnapshot` 提供已解析的 `resolvedRgb()`、`resolvedAlpha()`、`appearance()`、世界坐标/`yawDeg()`/`visualHeave()`、`footprint*()` 与 `strip*()` 几何，附属无需重复颜色数学或足迹计算。未注册渲染器时零额外分配；渲染器抛出 `RuntimeException`/`LinkageError` 时该帧回退默认灯带，不影响整帧渲染。
+
+**外观编辑器 Add-on**：`FlyMeApi.registerAppearanceAddon(...)` 接受与 `GroundTuningAddon` 同构的 `AppearanceAddon`（`overridesNativeEditor` / `disabledReasonKey` / `openEditor`）。打开外观工坊时评估一次；`AppearanceContext` 携带 `currentAppearance()`、`presets()`、`packAuthoredPresets()` 与 `submit(appearance)`。所有回调以 `try-catch (Throwable)` 隔离，异常自动回退原生外观编辑器。`AppearanceContext.submit(...)` 会先按 `airborne()` 清洗外观再走服务端权威的 `v4/apply_appearance`。
+
+**服务端销毁事件**：`FlyMeApi.registerVehicleDestroyedListener(...)` 同样适用于地面载具。地面耐久跌破 1% 或进水损毁（`event.underwater() == true`）时触发一次，与聊天广播开关无关。
 
 ## 漂移驾驶与跟随镜头（API 1.5）
 

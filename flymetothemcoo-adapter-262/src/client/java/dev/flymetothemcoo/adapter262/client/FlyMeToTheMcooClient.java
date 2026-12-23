@@ -249,6 +249,32 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         }
 
         @Override
+        public Optional<dev.flymetothemcoo.api.VehicleAppearance> currentVehicleAppearance() {
+            return ClientProxyStateRegistry.currentVehicleAppearance();
+        }
+
+        @Override
+        public Optional<dev.flymetothemcoo.api.VehicleAppearance> vehicleAppearance(
+                String instanceId) {
+            return ClientProxyStateRegistry.vehicleAppearance(instanceId);
+        }
+
+        @Override
+        public boolean otherCustomLightsHidden() {
+            return ClientSettings.get().hideOtherCustomLights();
+        }
+
+        @Override
+        public boolean toggleCurrentAmbientLight() {
+            return VehicleInputSender.toggleCurrentAmbientLight(Minecraft.getInstance());
+        }
+
+        @Override
+        public boolean toggleCurrentSmokeTrail() {
+            return VehicleInputSender.toggleCurrentSmokeTrail(Minecraft.getInstance());
+        }
+
+        @Override
         public Optional<VehicleAttitude> currentVehicleAttitude() {
             return ClientProxyStateRegistry.currentVehicleAttitude();
         }

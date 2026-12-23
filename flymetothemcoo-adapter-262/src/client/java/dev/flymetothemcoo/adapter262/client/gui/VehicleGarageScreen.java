@@ -4,12 +4,16 @@ import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
+import dev.flymetothemcoo.adapter262.appearance.AppearanceAddonBridge;
+import dev.flymetothemcoo.adapter262.appearance.AppearanceViewMapper;
 import dev.flymetothemcoo.adapter262.tuning.AirTuningAddonBridge;
 import dev.flymetothemcoo.adapter262.tuning.AirTuningViewMapper;
 import dev.flymetothemcoo.adapter262.tuning.GroundTuningAddonBridge;
 import dev.flymetothemcoo.adapter262.tuning.GroundTuningViewMapper;
 import dev.flymetothemcoo.api.AirTuningAddon;
 import dev.flymetothemcoo.api.AirTuningContext;
+import dev.flymetothemcoo.api.AppearanceAddon;
+import dev.flymetothemcoo.api.AppearanceContext;
 import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.GroundTuningAddon;
 import dev.flymetothemcoo.api.GroundTuningContext;
@@ -577,10 +581,14 @@ public final class VehicleGarageScreen extends Screen {
         GroundTuningContext.GroundTuningSubmitter submitter =
                 GroundTuningViewMapper.preservingSubmitter(instance.tuning(),
                         tuning -> applyTuning(instance.instanceId(), tuning));
+        List<dev.flymetothemcoo.api.GroundTuningPreset> presets =
+                GroundTuningViewMapper.resolvePresets(def.packTuningPresets(),
+                        def.flightProfile());
         GroundTuningContext context = GroundTuningViewMapper.buildContext(
                 instance.instanceId(), def.id(),
                 ClientPackLangOverlay.resolve(def.nameKey(), def.name()), def.tuningBounds(),
-                instance.tuning(), submitter);
+                instance.tuning(), presets,
+                GroundTuningViewMapper.packAuthored(def.packTuningPresets()), submitter);
         GroundTuningAddonBridge.Evaluation evaluation =
                 GroundTuningAddonBridge.evaluate(addons, context);
         if (evaluation.disabled()) {
@@ -596,10 +604,13 @@ public final class VehicleGarageScreen extends Screen {
         if (addons.isEmpty()) {
             return false;
         }
+        List<dev.flymetothemcoo.api.AirTuningPreset> presets =
+                AirTuningViewMapper.resolvePresets(def.packTuningPresets(), def.flightProfile());
         AirTuningContext context = AirTuningViewMapper.buildContext(
                 instance.instanceId(), def.id(),
                 ClientPackLangOverlay.resolve(def.nameKey(), def.name()), def.flightProfile(),
-                def.tuningBounds(), instance.tuning(),
+                def.tuningBounds(), instance.tuning(), presets,
+                AirTuningViewMapper.packAuthored(def.packTuningPresets()),
                 (tuning, presetName) -> applyTuning(instance.instanceId(),
                         AirTuningViewMapper.coreTuning(tuning, presetName)));
         AirTuningAddonBridge.Evaluation evaluation =
@@ -632,8 +643,44 @@ public final class VehicleGarageScreen extends Screen {
         if (def == null || instance == null) {
             return;
         }
+        if (tryOpenAppearanceAddon(def, instance)) {
+            return;
+        }
         appearanceModal = new VehicleAppearanceModal(this, garageContext.context(), def, instance);
         appearanceModal.open();
+    }
+
+    /**
+     * Evaluates registered third-party appearance editors once (click time, never per tick).
+     *
+     * @return true when the click was consumed by an add-on or its disabled reason was shown;
+     *         false asks the caller to open the native editor
+     */
+    public boolean tryOpenAppearanceAddon(DefView def, InstView instance) {
+        if (def == null || instance == null) {
+            return false;
+        }
+        List<AppearanceAddon> addons = FlyMeApi.appearanceAddonSnapshot();
+        if (addons.isEmpty()) {
+            return false;
+        }
+        boolean airborne = "AIR".equals(def.type());
+        AppearanceViewMapper.PresetResolution resolved =
+                AppearanceViewMapper.resolvePresets(airborne, def.packAppearancePresets());
+        AppearanceContext context = AppearanceViewMapper.buildContext(
+                instance.instanceId(), def.id(),
+                ClientPackLangOverlay.resolve(def.nameKey(), def.name()), airborne,
+                instance.appearance(), resolved.presets(), resolved.packAuthoredPresets(),
+                appearance -> applyAppearance(instance.instanceId(),
+                        AppearanceViewMapper.toCore(appearance)));
+        AppearanceAddonBridge.Evaluation evaluation =
+                AppearanceAddonBridge.evaluate(addons, context);
+        if (evaluation.disabled()) {
+            showFeedback(GarageTexts.tr(evaluation.disabledReasonKey(),
+                    "该附属外观界面当前不可用"), true);
+            return true;
+        }
+        return AppearanceAddonBridge.open(evaluation);
     }
 
     /** Sends a server-authoritative appearance draft and requests the usual result feedback. */

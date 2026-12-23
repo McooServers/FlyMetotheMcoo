@@ -67,6 +67,7 @@ public record GroundAdvancedTuning(
     public static final GroundAdvancedTuning STOCK = new GroundAdvancedTuning(
             0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
 
+    /** Creates a validated 21-axis advanced tuning draft. */
     public GroundAdvancedTuning {
         tirePressureFront = requireSigned("tirePressureFront", tirePressureFront);
         tirePressureRear = requireSigned("tirePressureRear", tirePressureRear);
@@ -91,7 +92,32 @@ public record GroundAdvancedTuning(
         lsdPreload = requireNonNegative("lsdPreload", lsdPreload);
     }
 
-    /** Strict factory identical to the canonical constructor. */
+    /**
+     * Strict factory identical to the canonical constructor.
+     *
+     * @param tirePressureFront front tyre pressure offset in {@code [-1, 1]}
+     * @param tirePressureRear  rear tyre pressure offset in {@code [-1, 1]}
+     * @param lowEndTorque      low-end torque bias in {@code [-1, 1]}
+     * @param camberFront       front camber offset in {@code [-1, 1]}
+     * @param camberRear        rear camber offset in {@code [-1, 1]}
+     * @param toeFront          front toe offset in {@code [-1, 1]}
+     * @param toeRear           rear toe offset in {@code [-1, 1]}
+     * @param arbFront          front anti-roll-bar stiffness in {@code [-1, 1]}
+     * @param arbRear           rear anti-roll-bar stiffness in {@code [-1, 1]}
+     * @param springFront       front spring stiffness in {@code [-1, 1]}
+     * @param springRear        rear spring stiffness in {@code [-1, 1]}
+     * @param bumpFront         front compression damping in {@code [-1, 1]}
+     * @param bumpRear          rear compression damping in {@code [-1, 1]}
+     * @param reboundFront      front rebound damping in {@code [-1, 1]}
+     * @param reboundRear       rear rebound damping in {@code [-1, 1]}
+     * @param rideHeight        static ride-height offset in {@code [-1, 1]}
+     * @param downforceFront    front downforce in {@code [0, 1]}
+     * @param downforceRear     rear downforce in {@code [0, 1]}
+     * @param brakeFrontBias    front/rear brake-bias offset in {@code [-1, 1]}
+     * @param brakePressure     brake-pressure offset in {@code [-1, 1]}
+     * @param lsdPreload        limited-slip preload in {@code [0, 1]}
+     * @return a validated advanced tuning draft
+     */
     public static GroundAdvancedTuning of(
             float tirePressureFront, float tirePressureRear, float lowEndTorque,
             float camberFront, float camberRear, float toeFront, float toeRear,
@@ -108,6 +134,8 @@ public record GroundAdvancedTuning(
     /**
      * Lossy repair factory for imported data: non-finite axes become zero, signed axes are
      * clamped to {@code [-1, 1]} and the three non-negative axes are clamped to {@code [0, 1]}.
+     *
+     * @return a safe advanced tuning draft, never {@code null}
      */
     public static GroundAdvancedTuning sanitize(
             float tirePressureFront, float tirePressureRear, float lowEndTorque,
@@ -149,7 +177,12 @@ public record GroundAdvancedTuning(
         return true;
     }
 
-    /** Returns the axis value at {@code index} or {@code 0} when out of range. */
+    /**
+     * Returns the axis value at {@code index}.
+     *
+     * @param index zero-based axis index
+     * @return the axis value, or {@code 0} when the index is out of range
+     */
     public float axis(int index) {
         return switch (index) {
             case 0 -> tirePressureFront;
@@ -177,7 +210,11 @@ public record GroundAdvancedTuning(
         };
     }
 
-    /** Serializes the axes in fixed server-core order into a fresh array. */
+    /**
+     * Serializes the axes in fixed server-core order into a fresh array.
+     *
+     * @return a new 21-element array in server-core axis order
+     */
     public float[] toArray() {
         return new float[] {tirePressureFront, tirePressureRear, lowEndTorque, camberFront,
                 camberRear, toeFront, toeRear, arbFront, arbRear, springFront, springRear,
@@ -188,6 +225,10 @@ public record GroundAdvancedTuning(
     /**
      * Builds axes from a fixed-order array, repairing illegal entries to the documented window.
      * A {@code null} array or a short range fills the missing values with stock.
+     *
+     * @param values fixed-order source array; {@code null} behaves like an empty array
+     * @param offset first index to read
+     * @return a safe advanced tuning draft, never {@code null}
      */
     public static GroundAdvancedTuning fromArray(float[] values, int offset) {
         float[] source = values == null ? new float[0] : values;
@@ -201,7 +242,13 @@ public record GroundAdvancedTuning(
                 at(source, offset, 18), at(source, offset, 19), at(source, offset, 20));
     }
 
-    /** Builds a copy with one axis replaced; other axes are preserved. */
+    /**
+     * Builds a copy with one axis replaced; other axes are preserved.
+     *
+     * @param index zero-based axis index
+     * @param value replacement value
+     * @return a new advanced tuning draft
+     */
     public GroundAdvancedTuning withAxis(int index, float value) {
         float[] values = toArray();
         if (index >= 0 && index < AXIS_COUNT) {

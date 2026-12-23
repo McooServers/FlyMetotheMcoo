@@ -22,6 +22,7 @@ public record Differential(float split, float accel, float coast) {
     /** All zeros: an open differential in stock semantics, or no change in offset semantics. */
     public static final Differential ZERO = new Differential(0f, 0f, 0f);
 
+    /** Creates an immutable differential snapshot after validating every component. */
     public Differential {
         requireFinite("split", split);
         requireFinite("accel", accel);

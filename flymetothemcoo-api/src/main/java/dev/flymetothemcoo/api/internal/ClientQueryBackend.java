@@ -8,6 +8,7 @@ import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
 import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.api.ShipProgram;
+import dev.flymetothemcoo.api.VehicleAppearance;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import dev.flymetothemcoo.api.VehicleStatus;
@@ -128,5 +129,50 @@ public interface ClientQueryBackend {
      */
     default Optional<GroundVehicleParams> groundParams(String instanceId) {
         return Optional.empty();
+    }
+
+    /**
+     * {@return the local pilot's persisted appearance snapshot, if available}
+     * @since 1.10
+     */
+    default Optional<VehicleAppearance> currentVehicleAppearance() {
+        return Optional.empty();
+    }
+
+    /**
+     * {@return the tracked appearance of one instance, if available}
+     * @param instanceId server-issued vehicle instance UUID string
+     * @since 1.10
+     */
+    default Optional<VehicleAppearance> vehicleAppearance(String instanceId) {
+        return Optional.empty();
+    }
+
+    /**
+     * {@return the local player's "hide other players' custom lights" preference}
+     * @since 1.10
+     */
+    default boolean otherCustomLightsHidden() {
+        return false;
+    }
+
+    /**
+     * Requests a server-authoritative toggle of the current GROUND vehicle's ambient light.
+     *
+     * @return {@code true} when the request was handed to the network layer
+     * @since 1.10
+     */
+    default boolean toggleCurrentAmbientLight() {
+        return false;
+    }
+
+    /**
+     * Requests a server-authoritative toggle of the current AIR vehicle's smoke trail.
+     *
+     * @return {@code true} when the request was handed to the network layer
+     * @since 1.10
+     */
+    default boolean toggleCurrentSmokeTrail() {
+        return false;
     }
 }

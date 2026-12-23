@@ -1,13 +1,17 @@
 package dev.flymetothemcoo.api;
 
+import java.util.List;
+
 /**
- * Read-only per-instance tuning context handed to a {@link GroundTuningAddon} (API 1.8 / 1.9).
+ * Read-only per-instance tuning context handed to a {@link GroundTuningAddon} (API 1.8 / 1.9 / 1.10).
  *
  * <p>The platform builds a fresh immutable snapshot whenever the editor is opened. Values mirror
  * the server-authoritative garage state: {@code currentTuning} is the persisted per-instance
  * five-axis tuning, {@code currentAdvancedTuning} the persisted 21 advanced axes, {@code bounds}
  * is the pack's authored allowed range, and the differential fields split the authored stock
- * configuration from the current tuning offset.</p>
+ * configuration from the current tuning offset. Since API 1.10 {@code presets} carries the fused
+ * official/pack preset catalogue and {@code packAuthoredPresets} tells the add-on which source it
+ * came from.</p>
  *
  * <p>Submissions must go through {@link #submit}; the platform translates them into the
  * server-authoritative {@code v4/apply_ground_tuning} payload. The server remains the final
@@ -19,6 +23,9 @@ package dev.flymetothemcoo.api;
  * the platform's submitter keeps the instance's persisted advanced axes when a legacy 1.8 add-on
  * uses it, so a legacy editor can never silently reset the player's advanced setup.</p>
  *
+ * <p><strong>API 1.9/1.10 compatibility:</strong> the eleven-argument (1.9) constructor still
+ * exists and leaves {@code presets} empty with {@code packAuthoredPresets == false}.</p>
+ *
  * @param instanceId                server-issued vehicle instance UUID string
  * @param definitionId              vehicle pack definition id
  * @param displayName               localized or fallback vehicle display name
@@ -29,6 +36,8 @@ package dev.flymetothemcoo.api;
  * @param currentDifferentialOffset current per-instance differential tuning offset
  * @param presetName                persisted preset name, never {@code null}
  * @param currentAdvancedTuning     persisted 21-axis advanced tuning, never {@code null}
+ * @param presets                   resolved tuning preset catalogue, never {@code null}
+ * @param packAuthoredPresets       whether {@code presets} came from the vehicle pack
  * @param submitter                 platform submission callback; may be {@code null} when detached
  * @since 1.8
  */
@@ -37,12 +46,23 @@ public record GroundTuningContext(String instanceId, String definitionId, String
                                   String drivetrainType, Differential stockDifferential,
                                   Differential currentDifferentialOffset, String presetName,
                                   GroundAdvancedTuning currentAdvancedTuning,
+                                  List<GroundTuningPreset> presets, boolean packAuthoredPresets,
                                   GroundTuningSubmitter submitter) {
 
     /**
      * API 1.8 compatibility constructor: no advanced snapshot and no advanced submitter. The
      * platform still preserves a persisted advanced setup through its own submitter adapter.
      *
+     * @param instanceId                server-issued vehicle instance UUID string
+     * @param definitionId              vehicle pack definition id
+     * @param displayName               localized or fallback vehicle display name
+     * @param currentTuning             persisted five-axis tuning
+     * @param bounds                    pack-authored allowed tuning range
+     * @param drivetrainType            drivetrain token
+     * @param stockDifferential         authored differential configuration
+     * @param currentDifferentialOffset current per-instance differential tuning offset
+     * @param presetName                persisted preset name
+     * @param submitter                 platform submission callback
      * @since 1.8
      */
     public GroundTuningContext(String instanceId, String definitionId, String displayName,
@@ -52,9 +72,37 @@ public record GroundTuningContext(String instanceId, String definitionId, String
                                GroundTuningSubmitter submitter) {
         this(instanceId, definitionId, displayName, currentTuning, bounds, drivetrainType,
                 stockDifferential, currentDifferentialOffset, presetName,
-                GroundAdvancedTuning.STOCK, submitter);
+                GroundAdvancedTuning.STOCK, List.of(), false, submitter);
     }
 
+    /**
+     * API 1.9 compatibility constructor: no preset catalogue.
+     *
+     * @param instanceId                server-issued vehicle instance UUID string
+     * @param definitionId              vehicle pack definition id
+     * @param displayName               localized or fallback vehicle display name
+     * @param currentTuning             persisted five-axis tuning
+     * @param bounds                    pack-authored allowed tuning range
+     * @param drivetrainType            drivetrain token
+     * @param stockDifferential         authored differential configuration
+     * @param currentDifferentialOffset current per-instance differential tuning offset
+     * @param presetName                persisted preset name
+     * @param currentAdvancedTuning     persisted 21-axis advanced tuning
+     * @param submitter                 platform submission callback
+     * @since 1.9
+     */
+    public GroundTuningContext(String instanceId, String definitionId, String displayName,
+                               GroundTuning currentTuning, GroundTuningBounds bounds,
+                               String drivetrainType, Differential stockDifferential,
+                               Differential currentDifferentialOffset, String presetName,
+                               GroundAdvancedTuning currentAdvancedTuning,
+                               GroundTuningSubmitter submitter) {
+        this(instanceId, definitionId, displayName, currentTuning, bounds, drivetrainType,
+                stockDifferential, currentDifferentialOffset, presetName, currentAdvancedTuning,
+                List.of(), false, submitter);
+    }
+
+    /** Creates a normalized immutable ground tuning context. */
     public GroundTuningContext {
         instanceId = instanceId == null ? "" : instanceId;
         definitionId = definitionId == null ? "" : definitionId;
@@ -68,6 +116,7 @@ public record GroundTuningContext(String instanceId, String definitionId, String
         presetName = presetName == null ? "" : presetName;
         currentAdvancedTuning = currentAdvancedTuning == null
                 ? GroundAdvancedTuning.STOCK : currentAdvancedTuning;
+        presets = presets == null ? List.of() : List.copyOf(presets);
     }
 
     /**
@@ -123,6 +172,9 @@ public record GroundTuningContext(String instanceId, String definitionId, String
         /**
          * Sends one validated five-axis draft through the platform's server-authoritative channel.
          *
+         * @param tuning            five-axis draft
+         * @param differentialOffset differential offset
+         * @param presetName        optional display name
          * @return {@code true} when the frame was sent
          * @since 1.8
          */
@@ -132,6 +184,10 @@ public record GroundTuningContext(String instanceId, String definitionId, String
          * Sends one full draft with advanced axes. The default drops the advanced values and
          * delegates to the three-argument form for compatibility with a 1.8 host.
          *
+         * @param tuning            five-axis draft
+         * @param differentialOffset differential offset
+         * @param advanced          advanced axes
+         * @param presetName        optional display name
          * @return {@code true} when the frame was sent
          * @since 1.9
          */

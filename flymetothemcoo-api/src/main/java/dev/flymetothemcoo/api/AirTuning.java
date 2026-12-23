@@ -31,6 +31,11 @@ package dev.flymetothemcoo.api;
  * {@link #sanitize} for arbitrary imported data and {@link #STOCK} for the zero-allocation
  * stock snapshot.</p>
  *
+ * @param cruise  high-speed/low-drag cruise offset in {@code [-1, 1]}
+ * @param agility aerobatic/agility offset in {@code [-1, 1]}
+ * @param braking pitch/braking authority offset in {@code [-1, 1]}
+ * @param damping flight-control damping offset in {@code [-1, 1]}
+ * @param power   engine power/fuel-burn offset in {@code [-1, 1]}
  * @since 1.9
  */
 public record AirTuning(float cruise, float agility, float braking, float damping, float power) {
@@ -38,6 +43,7 @@ public record AirTuning(float cruise, float agility, float braking, float dampin
     /** Every airborne axis at the stock value. */
     public static final AirTuning STOCK = new AirTuning(0f, 0f, 0f, 0f, 0f);
 
+    /** Creates a validated airborne tuning draft. */
     public AirTuning {
         cruise = requireAxis("cruise", cruise);
         agility = requireAxis("agility", agility);
@@ -46,7 +52,16 @@ public record AirTuning(float cruise, float agility, float braking, float dampin
         power = requireAxis("power", power);
     }
 
-    /** Strict factory identical to the canonical constructor. */
+    /**
+     * Strict factory identical to the canonical constructor.
+     *
+     * @param cruise  high-speed/low-drag cruise offset in {@code [-1, 1]}
+     * @param agility aerobatic/agility offset in {@code [-1, 1]}
+     * @param braking pitch/braking authority offset in {@code [-1, 1]}
+     * @param damping flight-control damping offset in {@code [-1, 1]}
+     * @param power   engine power/fuel-burn offset in {@code [-1, 1]}
+     * @return a validated airborne tuning draft
+     */
     public static AirTuning of(float cruise, float agility, float braking, float damping,
                                float power) {
         return new AirTuning(cruise, agility, braking, damping, power);
@@ -55,6 +70,13 @@ public record AirTuning(float cruise, float agility, float braking, float dampin
     /**
      * Lossy repair factory: non-finite axes become zero and finite axes are clamped to
      * {@code [-1, 1]}.
+     *
+     * @param cruise  high-speed/low-drag cruise offset
+     * @param agility aerobatic/agility offset
+     * @param braking pitch/braking authority offset
+     * @param damping flight-control damping offset
+     * @param power   engine power/fuel-burn offset
+     * @return a safe airborne tuning draft, never {@code null}
      */
     public static AirTuning sanitize(float cruise, float agility, float braking, float damping,
                                      float power) {
@@ -62,23 +84,37 @@ public record AirTuning(float cruise, float agility, float braking, float dampin
                 sanitizeAxis(damping), sanitizeAxis(power));
     }
 
-    /** {@return true when every axis is finite and inside {@code [-1, 1]}} */
+    /**
+     * {@return true when every axis is finite and inside {@code [-1, 1]}}
+     */
     public boolean hasValidAxes() {
         return validAxis(cruise) && validAxis(agility) && validAxis(braking)
                 && validAxis(damping) && validAxis(power);
     }
 
-    /** {@return true when every axis is zero} */
+    /**
+     * {@return true when every axis is zero}
+     */
     public boolean isStock() {
         return cruise == 0f && agility == 0f && braking == 0f && damping == 0f && power == 0f;
     }
 
-    /** Serializes the axes in server-core order into a fresh array. */
+    /**
+     * Serializes the axes in server-core order into a fresh array.
+     *
+     * @return a new five-element array in {@code cruise, agility, braking, damping, power} order
+     */
     public float[] toArray() {
         return new float[] {cruise, agility, braking, damping, power};
     }
 
-    /** Builds a draft from a fixed-order array, sanitizing every value. */
+    /**
+     * Builds a draft from a fixed-order array, sanitizing every value.
+     *
+     * @param values fixed-order source array; {@code null} behaves like an empty array
+     * @param offset first index to read
+     * @return a safe airborne tuning draft, never {@code null}
+     */
     public static AirTuning fromArray(float[] values, int offset) {
         float[] source = values == null ? new float[0] : values;
         return sanitize(at(source, offset, 0), at(source, offset, 1), at(source, offset, 2),

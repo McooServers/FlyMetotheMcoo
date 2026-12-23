@@ -5,9 +5,13 @@ import dev.flymetothemcoo.api.GroundAdvancedTuning;
 import dev.flymetothemcoo.api.GroundTuning;
 import dev.flymetothemcoo.api.GroundTuningBounds;
 import dev.flymetothemcoo.api.GroundTuningContext;
+import dev.flymetothemcoo.api.GroundTuningPreset;
+import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.physics.GroundTuningAxes;
+import dev.flymetothemcoo.core.physics.OfficialTuningPresets;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
+import java.util.List;
 
 /**
  * Converts between the core tuning model and the public API 1.8/1.9 value objects.
@@ -79,6 +83,42 @@ public final class GroundTuningViewMapper {
         return Differential.offset(value.diffSplit(), value.diffAccel(), value.diffCoast());
     }
 
+    /** {@return the API preset list of a core ground preset catalogue; never {@code null}} */
+    public static List<GroundTuningPreset> apiPresets(
+            List<OfficialTuningPresets.TuningPreset> presets) {
+        if (presets == null || presets.isEmpty()) {
+            return List.of();
+        }
+        java.util.ArrayList<GroundTuningPreset> mapped = new java.util.ArrayList<>(presets.size());
+        for (OfficialTuningPresets.TuningPreset preset : presets) {
+            VehicleTuning tuning = preset.tuning();
+            mapped.add(new GroundTuningPreset(preset.id(), preset.nameKey(),
+                    preset.fallbackName(), preset.descKey(), preset.fallbackDesc(),
+                    apiTuning(tuning), apiAdvancedTuning(tuning), differentialOffset(tuning)));
+        }
+        return List.copyOf(mapped);
+    }
+
+    /**
+     * Resolves the API preset catalogue for a ground vehicle: pack-authored presets win when the
+     * pack declares any, otherwise the official ground catalogue is used.
+     *
+     * @param packPresets pack-authored presets; {@code null} or empty falls back to official
+     * @param flightProfile pack flight profile (unused for GROUND, kept for symmetry)
+     * @return the immutable API preset list, never {@code null}
+     */
+    public static List<GroundTuningPreset> resolvePresets(
+            List<OfficialTuningPresets.TuningPreset> packPresets, String flightProfile) {
+        boolean packAuthored = packPresets != null && !packPresets.isEmpty();
+        return apiPresets(packAuthored ? packPresets
+                : OfficialTuningPresets.forVehicle(VehicleType.GROUND, flightProfile));
+    }
+
+    /** {@return true when the pack authored its own tuning presets} */
+    public static boolean packAuthored(List<OfficialTuningPresets.TuningPreset> packPresets) {
+        return packPresets != null && !packPresets.isEmpty();
+    }
+
     /**
      * Merges an API draft and differential offset back into the core tuning record.
      *
@@ -108,11 +148,27 @@ public final class GroundTuningViewMapper {
                                                    String displayName, TuningBoundsView bounds,
                                                    VehicleTuning current,
                                                    GroundTuningContext.GroundTuningSubmitter submitter) {
+        return buildContext(instanceId, definitionId, displayName, bounds, current, List.of(),
+                false, submitter);
+    }
+
+    /**
+     * Builds the API 1.10 context including the fused official/pack preset catalogue.
+     *
+     * @param presets            resolved API preset catalogue
+     * @param packAuthoredPresets whether the presets came from the vehicle pack
+     */
+    public static GroundTuningContext buildContext(String instanceId, String definitionId,
+                                                   String displayName, TuningBoundsView bounds,
+                                                   VehicleTuning current,
+                                                   List<GroundTuningPreset> presets,
+                                                   boolean packAuthoredPresets,
+                                                   GroundTuningContext.GroundTuningSubmitter submitter) {
         VehicleTuning tuning = current == null ? VehicleTuning.STOCK : current;
         return new GroundTuningContext(instanceId, definitionId, displayName, apiTuning(tuning),
                 apiBounds(bounds), bounds == null ? "" : bounds.drivetrainType(),
                 stockDifferential(bounds), differentialOffset(tuning), tuning.presetName(),
-                apiAdvancedTuning(tuning), submitter);
+                apiAdvancedTuning(tuning), presets, packAuthoredPresets, submitter);
     }
 
     /**
