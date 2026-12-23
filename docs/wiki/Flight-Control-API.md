@@ -12,7 +12,7 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.70.137+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.74.145+26.2.jar')
 }
 ```
 

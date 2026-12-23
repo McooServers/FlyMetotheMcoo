@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.33（2026-12-23）**（Phase 7A：新增 `VehicleAppearance` 实例外观、`v4/apply_appearance` 与 `v4/proxy_appearance` 协议、`custom_slot` 灯组语义、`smoke_emitters` AIR 表演拉烟喷口、载具包内置 `tuning.presets` / `appearance_presets`（每类最多 4 套）与 reload 非致命告警；`appearance` NBT 稀疏子标签；世界渲染新增通用底盘/氛围灯与客户端拉烟带；v1.33 起 `ambient_enabled`/`ambient_mode` 为 GROUND-only，AIR 强制 `false`/`OFF`（与 GROUND 的 `smoke_enabled` 限制对称），地面底盘氛围灯改为 4 颗内嵌软光球）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.34（2026-12-23）**（Phase 7A + API 1.10：新增 `VehicleAppearance` 实例外观、`v4/apply_appearance` 与 `v4/proxy_appearance` 协议、`custom_slot` 灯组语义、`smoke_emitters` AIR 表演拉烟喷口、载具包内置 `tuning.presets` / `appearance_presets`（每类最多 4 套）与 reload 非致命告警；`appearance` NBT 稀疏子标签；地面底盘氛围灯采用基于模型足迹的左右双柔光贴地灯带（严格平行地面、恒 ≥ 1 MC 像素离地，GROUND-only，AIR 强制 `false`/`OFF`，与 GROUND 的 `smoke_enabled` 限制对称）与 AIR 多瓣体积扩散拉烟；API 1.10 开放外观查询/热切换、`AppearanceAddon`、官方/车包预设目录、底盘灯/拉烟自定义渲染接管与服务端销毁事件）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1923,4 +1923,4 @@ public interface VehiclePhysicsSolverFactory {
 
 ---
 
-*v1.33（2026-12-23）*
+*v1.34（2026-12-23）*
