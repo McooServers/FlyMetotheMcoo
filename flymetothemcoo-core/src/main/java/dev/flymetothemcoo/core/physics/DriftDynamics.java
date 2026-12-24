@@ -25,7 +25,7 @@ final class DriftDynamics {
         if (!tyres.valid()) {
             // Legacy packs have no contact solver. Keep their inertial slide to rest.
             double speed = Math.hypot(forward, side);
-            double loss = (9.81 * grip + brake) * .05;
+            double loss = (9.81 * Math.max(.15, grip) + brake) * .05;
             double remaining = Math.max(0, speed - loss);
             double scale = remaining < .1 ? 0 : remaining / speed;
             omega *= scale;
@@ -54,6 +54,9 @@ final class DriftDynamics {
                     // Scale rolling resistance with rotational speed (reference 1 m/s).
                     double radius = Math.hypot(x, z);
                     double budget = forces.capacity(i);
+                    // A zero or non-finite budget must not divide into the scrub/drive
+                    // ratios; skip the patch instead of poisoning the whole step with NaN.
+                    if (budget <= 0 || !Double.isFinite(budget)) continue;
                     // A driven tyre regains lateral reserve as its rim speed matches
                     // the ground. Keep sliding grip at large angles and under lock.
                     if (tyres.driven(i) && !tyres.locked(i)) {

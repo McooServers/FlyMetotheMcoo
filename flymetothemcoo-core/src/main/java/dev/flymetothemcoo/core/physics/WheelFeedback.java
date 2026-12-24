@@ -65,7 +65,8 @@ public final class WheelFeedback {
                        double lateral, double omega, double rack) {
         // Solver inputs are normally finite, but a single NaN/Infinity must never poison the
         // observer or make the wire encoder throw; drop to the invalid state instead.
-        if (!Double.isFinite(speed) || !Double.isFinite(brake)) {
+        if (!Double.isFinite(speed) || !Double.isFinite(brake)
+                || !Double.isFinite(lateral) || !Double.isFinite(omega) || !Double.isFinite(rack)) {
             reset();
             return;
         }

@@ -109,6 +109,28 @@ class WheelFeedbackTest {
         assertReset("overflowing rate");
     }
 
+    @Test void nonFiniteSpinKinematicsResetTheFrame() {
+        var layout = DriveLayout.rwd();
+        var road = GroundTerrainSample.fourWheel(.6f, 64, 64, 64, 64, false);
+        forces.resolve(layout, config, road, 64, 8, 0, 20, 0, false, 0);
+        for (double bad : new double[]{Double.NaN, Double.POSITIVE_INFINITY,
+                Double.NEGATIVE_INFINITY}) {
+            frame.update(forces, layout, 8, 0, false, false, true, 12);
+            assertTrue(frame.valid());
+            frame.solveContacts(forces, layout, 8, 0, false, false, true, config, bad, 0, 0);
+            assertReset("lateral " + bad);
+            assertEquals(0d, frame.maxOverspeed(), "lateral " + bad + " overspeed");
+            frame.update(forces, layout, 8, 0, false, false, true, 12);
+            frame.solveContacts(forces, layout, 8, 0, false, false, true, config, 0, bad, 0);
+            assertReset("omega " + bad);
+            assertEquals(0d, frame.maxOverspeed(), "omega " + bad + " overspeed");
+            frame.update(forces, layout, 8, 0, false, false, true, 12);
+            frame.solveContacts(forces, layout, 8, 0, false, false, true, config, 0, 0, bad);
+            assertReset("rack " + bad);
+            assertEquals(0d, frame.maxOverspeed(), "rack " + bad + " overspeed");
+        }
+    }
+
     @Test void zeroSpeedZeroCapacityAndExtremeInputsStayBounded() {
         var layout = DriveLayout.awd(.5f, 0, 0);
         var road = new GroundTerrainSample(.6f, true, 64, 64, 64, 64, false, 1, 1);
