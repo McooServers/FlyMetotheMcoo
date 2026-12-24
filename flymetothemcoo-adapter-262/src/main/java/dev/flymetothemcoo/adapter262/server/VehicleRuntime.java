@@ -122,6 +122,11 @@ public final class VehicleRuntime {
             dirty = true;
         }
         this.solver = VehiclePhysicsSolverRegistry.defaults().create(definition, instance);
+        // The factory starts from pack defaults. Restore the same effective setup that
+        // terrain sampling and telemetry use before the first physics tick.
+        if (solver instanceof GroundPhysicsSolver groundSolver && effectiveGroundPhysics != null) {
+            groundSolver.reconfigure(effectiveGroundPhysics);
+        }
         if (solver instanceof AirPhysicsSolver airSolver && effectiveAirPhysics != null) {
             airSolver.reconfigure(effectiveAirPhysics.properties(), effectiveAirPhysics.fuelConsumption(),
                     effectiveAirPhysics.engineReactionSpeed());

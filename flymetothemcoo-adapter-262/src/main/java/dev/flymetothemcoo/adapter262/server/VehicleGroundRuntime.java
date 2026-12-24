@@ -60,6 +60,7 @@ final class VehicleGroundRuntime {
     private final GroundMoveResolver.Result groundMoveResult = new GroundMoveResolver.Result();
     private final GroundStepResolver.SupportSurfaceProbe stepSurfaceProbe = this::probeStepSurface;
     private final float[] wheelSampleHeights = new float[4];
+    private final float[] wheelGrip = new float[4];
     private GroundTerrainSample lastGroundSample;
     private double groundSampleX;
     private double groundSampleY;
@@ -258,6 +259,7 @@ final class VehicleGroundRuntime {
                         }
                     }
                 }
+                wheelGrip[index] = grip;
                 if (index < 2) {
                     front += grip * .5f;
                 } else {
@@ -266,10 +268,11 @@ final class VehicleGroundRuntime {
             }
         } else {
             front = rear = GroundTerrainSample.defaultGrip(friction);
+            java.util.Arrays.fill(wheelGrip, front);
         }
         return new GroundTerrainSample(friction, true, wheelSampleHeights[0],
                 wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3],
-                inWater, front, rear, looseDrag);
+                inWater, front, rear, looseDrag, wheelGrip[0], wheelGrip[1], wheelGrip[2], wheelGrip[3]);
     }
 
     static float looseResistance(BlockState state) {
