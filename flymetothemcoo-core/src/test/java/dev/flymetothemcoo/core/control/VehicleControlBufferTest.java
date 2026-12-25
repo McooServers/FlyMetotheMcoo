@@ -74,6 +74,18 @@ class VehicleControlBufferTest {
     }
 
     @Test
+    void coastExpiresAndCannotReplayAfterTimeout() {
+        int features = ADVANCED | ProtocolConstants.FEATURE_SPACESHIP_AXES;
+        var ship = new VehicleControlBuffer(instance, definition(VehicleType.AIR, "SPACESHIP", true));
+        var frame = VehicleInput.spaceship(1, 0, 1, 0, 0, 0).coastSpaceship();
+        assertEquals(Result.UNSUPPORTED, ship.submit(pilot, true, ADVANCED, target, frame));
+        assertEquals(Result.ACCEPTED, ship.submit(pilot, true, features, target, frame));
+        for (int i = 0; i < 5; i++) assertTrue(ship.next(features).shipCoast());
+        assertFalse(ship.next(features).shipCoast());
+        assertEquals(Result.STALE, ship.submit(pilot, true, features, target, frame));
+    }
+
+    @Test
     void disablingFlightSimulatorKeepsNativeSpaceshipAxes() {
         int features = ADVANCED | ProtocolConstants.FEATURE_BODY_AXES
                 | ProtocolConstants.FEATURE_SPACESHIP_AXES;

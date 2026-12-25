@@ -1346,6 +1346,7 @@ reload 请求
 | C2S | `v4/control_rotor_axes` | `ControlRotorAxesPayload` | 三种输入帧共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload` 原布局后接 lateral (float) | §9.2；仅协商后用于 `HELICOPTER`，横移输入须有限且在 [-1,1] |
 | C2S | `v4/control_rotor_collective` | `CollectiveControl` | 与旋翼输入共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload`（首轴 `0..1` 绝对总距，yaw/pitch/roll `[-1,1]`） | API 1.7 可选；通道边界校验实例非空、全部轴有限且非越界，非法帧直接丢弃 |
 | C2S | `v4/control_spaceship_axes` | `ControlSpaceshipAxesPayload` | 与其他输入帧共享频率和序号，每 tick 至多一帧 | `ControlAxesPayload` + `longitudinal`、`strafe`（float）+ `bodyAxes`（boolean） | 仅 SPACESHIP；全部轴有限并在 `[-1,1]`，`bodyAxes` 开启时 brake 位表示制动穿地分量 |
+| C2S | `v4/control_spaceship_coast` | `ShipCoastPayload` | 与航天器输入共用驾驶权、实例、序号、频率和超时 | `ControlSpaceshipAxesPayload` 完整帧 | 可选，空中机体系三平移轴为零时保持世界速度，仍可旋转。恢复普通输入即退出，地面、无动力、碰撞和高度限制按原规则处理 |
 | C2S | `v4/control_spaceship_boost` | `ShipBoostPayload` | 与航天器输入共享频率与序号，每 tick 至多一帧 | `ControlSpaceshipAxesPayload` 完整帧 | 加力布尔随轴帧发送；服务端按驾驶权/实例校验 |
 | C2S | `v4/control_ship_program` | `ProgramControl` | 起降程序活跃期替代普通轴帧，每 tick 至多一帧 | `ControlSpaceshipAxesPayload` + `boost`（boolean）+ `program`（phase/progress 各一字节） | 程序优先；phase 0–7、progress 百分比 0–100，共用身份/限频/序号校验 |
 | S2C | `v4/rotor_status` | `RotorTelemetry` | ≤ 10 Hz；仅旋翼载具的 tracking viewer 与 pilot | `entityId`、`instanceId`、8 × 归一化 float、2 × boolean；`status=null` 为清除帧 | API 1.7 可选；tracking 首帧立即补发当前快照，消除 100 ms 空白 |

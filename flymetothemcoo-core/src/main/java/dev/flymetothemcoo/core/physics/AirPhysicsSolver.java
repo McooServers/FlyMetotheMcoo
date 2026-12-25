@@ -785,6 +785,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
         float drive = onGround || blockedDrive != 0 ? 0f : control.spaceshipAxes() ? control.longitudinal() : control.pitch();
         shipDrive = drive;
+        // updateSpaceship runs only on powered flight. Leave world velocity untouched;
+        // the outer tick still integrates movement and enforces altitude and collisions.
+        if (control.shipCoast() && bodyAttitude != null && !onGround && control.spaceshipAxes()
+                && control.longitudinal() == 0 && control.throttle() == 0 && control.lateral() == 0) return;
         double forwardLimit = Math.min(MAX_AIR_SPEED_MPS, spaceshipLimits.forward() * boost);
         double longitudinal = drive * (drive >= 0f ? forwardLimit : spaceshipLimits.reverse()) / TICKS_PER_SECOND;
         double bearing = Math.toRadians(yaw);

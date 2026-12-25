@@ -81,6 +81,13 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
     default void boostSpaceship() {}
 
     /**
+     * Request inertial coast after staging zero translation and body rates on a ship.
+     * Repeat each tick while held. Check {@link FlyMeApi#shipCoastAvailable()} first.
+     * Rotation remains active. Server collision, fuel and altitude rules still apply.
+     */
+    default void coastSpaceship() {}
+
+    /**
      * After {@link #setSpaceshipAxes}, requests continued flight when the hull contacts a surface
      * for this frame. The request only brakes the penetrating velocity component; normal landing
      * behaviour resumes when it is omitted.

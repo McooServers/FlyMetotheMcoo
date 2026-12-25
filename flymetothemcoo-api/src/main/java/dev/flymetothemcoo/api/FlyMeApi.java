@@ -58,6 +58,12 @@ public final class FlyMeApi {
         return backend != null && backend.collectiveAvailable();
     }
 
+    /** @return whether the connected server accepts optional inertial ship control frames */
+    public static boolean shipCoastAvailable() {
+        var backend = clientQueryBackend;
+        return backend != null && backend.shipCoastAvailable();
+    }
+
     /**
      * Read on the client thread. Returns the most recent rotor telemetry sample of the local
      * pilot's tracked instance. The snapshot follows the same 10 Hz replay clock as attitude and

@@ -365,3 +365,11 @@ FlyMeApi.registerVehicleDestroyedListener(event -> {
 API 1.6 起航天器还可调用 `setShipLook(yaw, pitch)`：以度为单位设置相对机身的自由观察偏移，正值向右/向下，在完整机身姿态之后合成，因此第三人称 Alt 环顾仍保持机身横滚语义。非航天器 Provider 或非当前抽样窗口的调用会被忽略。航天器 `setThirdPersonOffset` 的距离上限提高至 21 格（基础 16 格之外额外 5 格），用于速度/加力动态后拉；距离按渲染帧插值，避免遥测跳变。
 
 生效期间平台暂停 MouseFlight，保留自由观察语义。释放时采用玩家最新的基础偏好和鼠标开关，不写 `client.json`。镜头和 HUD 共用原有 Camera 旋转、方向向量、碰撞与视锥路径。已经读取 `Camera.getViewRotationMatrix()` 的水平仪无需再次叠加横滚。
+
+### 航天器惯性滑行（26.77.152）
+
+先检查 `FlyMeApi.shipCoastAvailable()`。在每个需要滑行的输入帧调用
+`setSpaceshipAxes(0, yaw, pitch, roll, 0, 0)` 后调用 `coastSpaceship()`。
+仅对有动力、离地的机体系航天器生效。服务端保留世界速度，继续处理旋转、碰撞、燃料及高度限制。
+不与加力、非零平移或起降程序叠加。停止请求后按载具包加减速度重新跟踪目标速度。
+旧服务端没有该通道，附属应保留原有巡航输入。客户端每 tick 仍仅发送一帧。

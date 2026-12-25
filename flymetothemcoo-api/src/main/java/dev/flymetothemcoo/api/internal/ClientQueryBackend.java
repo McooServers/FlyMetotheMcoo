@@ -37,6 +37,9 @@ public interface ClientQueryBackend {
      */
     default boolean collectiveAvailable() { return false; }
 
+    /** @return whether the connected server accepts optional ship coast frames */
+    default boolean shipCoastAvailable() { return false; }
+
     /**
      * {@return the tracked rotor telemetry, if available}
      * @param instanceId server-issued vehicle instance UUID string
