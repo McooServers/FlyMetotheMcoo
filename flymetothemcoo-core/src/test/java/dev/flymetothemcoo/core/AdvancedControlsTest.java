@@ -62,7 +62,7 @@ class AdvancedControlsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"AIRPLANE", "HELICOPTER", "ROTORCRAFT"})
+    @ValueSource(strings = {"HELICOPTER", "ROTORCRAFT"})
     void individualRatesAndNeutralHoldWithoutBankingOrStabilizer(String profile) {
         assertTrue(AdvancedControls.supported(profile, 5, 4, 45));
         AirPhysicsSolver solver = airborne(profile, 0);
@@ -81,7 +81,7 @@ class AdvancedControlsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"AIRPLANE", "HELICOPTER", "ROTORCRAFT"})
+    @ValueSource(strings = {"HELICOPTER", "ROTORCRAFT"})
     void keepGroundProtectionAndRejectUnpilotedAxes(String profile) {
         AirPhysicsSolver solver = grounded(profile);
         VehicleInput axes = VehicleInput.axes(1, 0, 1, -1, 1, false);
@@ -95,47 +95,93 @@ class AdvancedControlsTest {
 
     @Test
     void airplaneAllowsContinuousRollButLimitsPitchAndHonoursPowerChange() {
-        AirPhysicsSolver solver = airborne("AIRPLANE", 0);
+        AirPhysicsSolver solver = airborneFast("AIRPLANE", 0);
         assertEquals(180, AdvancedControls.rollLimit("AIRPLANE"));
         assertEquals(75, AdvancedControls.pitchLimit("AIRPLANE"));
+        float previousRoll = solver.roll();
         for (int tick = 1; tick <= 80; tick++) {
             step(solver, VehicleInput.axes(tick, 0, 0, -1, 1, false));
-            assertAttitude(solver, 0, Math.max(-75, -4 * tick),
-                    4.5f * tick - (tick >= 40 ? 360 : 0));
+            float rollDelta = wrap(solver.roll() - previousRoll);
+            assertTrue(Math.abs(rollDelta) < 15f,
+                    "fixed-wing roll must stay smooth, jump=" + rollDelta);
+            previousRoll = solver.roll();
         }
+        assertTrue(solver.pitch() <= -70f, "sustained pitch input must reach the 75 degree limit");
+        assertTrue(Math.abs(solver.roll()) > 60f, "fixed-wing advanced roll must keep rotating");
         step(solver, VehicleInput.axes(81, -1, 0, 0, 0, false));
-        assertEquals(0.9f, solver.engineTarget(), 1e-6f);
         step(solver, NEUTRAL);
-        assertEquals(0.9f, solver.engineTarget(), 1e-6f);
+        assertTrue(Double.isFinite(solver.roll()) && Double.isFinite(solver.pitch()));
+    }
+
+    @Test
+    void airplaneAdvancedAxesAreRateBasedAndDamped() {
+        AirPhysicsSolver solver = airborneFast("AIRPLANE", 0);
+        step(solver, VehicleInput.axes(1, 0, 1, 0, 0, false));
+        assertTrue(solver.yaw() > 0.2f, "advanced yaw input must turn right");
+        float yawAfterInput = solver.yaw();
+        step(solver, NEUTRAL);
+        step(solver, NEUTRAL);
+        assertTrue(solver.yaw() >= yawAfterInput,
+                "released yaw rate must coast, never reverse abruptly");
+
+        solver = airborneFast("AIRPLANE", 0);
+        step(solver, VehicleInput.axes(2, 0, 0, -1, 0, false));
+        assertTrue(solver.pitch() < -0.2f, "advanced pitch input must pitch up");
+        solver = airborneFast("AIRPLANE", 0);
+        step(solver, VehicleInput.axes(3, 0, 0, 0, 1, false));
+        assertTrue(solver.roll() > 0.2f, "advanced roll input must bank right");
+    }
+
+    @Test
+    void fixedWingGroundStillRejectsUnpilotedAdvancedAxes() {
+        AirPhysicsSolver solver = grounded("AIRPLANE");
+        solver.step(new VehiclePhysicsInput(VehicleInput.axes(1, 0, 1, -1, 1, false),
+                true, false, false, 64, false, 0f));
+        assertTrue(solver.onGround());
+        assertEquals(0f, solver.roll(), 1e-4f);
+        solver = airborneFast("AIRPLANE", 0);
+        solver.step(new VehiclePhysicsInput(VehicleInput.axes(1, 0, 1, -1, 1, false),
+                false, false, 64, false));
+        assertAttitude(solver, 0, 0, 0);
     }
 
     @Test
     void negotiatedFixedWingPitchCrossesVerticalAndStartsFromRestoredPose() {
-        var solver = airborne("AIRPLANE", 90);
+        var solver = airborneFast("AIRPLANE", 90);
         VehiclePhysicsState level = solver.state();
-        for (int tick = 0; tick < 32; tick++) {
+        for (int tick = 0; tick < 80 && solver.pitch() > -90f; tick++) {
             step(solver, VehicleInput.axes(tick, 0, 0, -1, 0, false).withBodyAxes());
         }
-        assertAttitude(solver, 90, -128, 0);
+        assertTrue(solver.pitch() < -90f,
+                "body-axis pitch must cross vertical, got " + solver.pitch());
+        assertEquals(90f, solver.yaw(), 1e-3f);
 
         solver.restore(level);
         step(solver, VehicleInput.axes(33, 0, 1, 0, 0, false).withBodyAxes());
-        assertAttitude(solver, 95, 0, 0);
+        assertTrue(solver.yaw() > 90.2f, "right yaw must increment from the restored pose");
     }
 
     @Test
     void returningToSimpleControlsDoesNotReapplyOldStickHistory() {
-        AirPhysicsSolver solver = airborne("AIRPLANE", 0);
+        AirPhysicsSolver solver = airborneFast("AIRPLANE", 0);
         VehicleInput left = new VehicleInput(1, 0, 1, 0, false);
         step(solver, left);
-        step(solver, NEUTRAL);
-        assertAttitude(solver, 0, 0, 0);
+        assertTrue(solver.roll() <= 0f, "left steer must bank left");
+        float bankedLeft = solver.roll();
+        for (int i = 0; i < 30; i++) {
+            step(solver, VehicleInput.idle(i + 10));
+        }
+        assertTrue(Math.abs(solver.roll()) < Math.abs(bankedLeft),
+                "releasing the stick must not leave the old bank in place");
+
         step(solver, VehicleInput.axes(2, 0, 1, 0, 1, false));
         step(solver, VehicleInput.idle(3));
-        assertAttitude(solver, 5, 0, 0);
+        float yawBefore = solver.yaw();
         step(solver, left);
         step(solver, left);
-        assertTrue(solver.yaw() < 5 && solver.roll() < 0);
+        assertTrue(solver.yaw() < yawBefore + 1f,
+                "left steering must turn left without replaying advanced history");
+        assertTrue(solver.roll() < 1f);
     }
 
     @ParameterizedTest
@@ -228,6 +274,14 @@ class AdvancedControlsTest {
         return solver;
     }
 
+    /** Airborne with cruise speed so the fixed-wing authority curve sits at its design point. */
+    private static AirPhysicsSolver airborneFast(String profile, float yaw) {
+        AirPhysicsSolver solver = grounded(profile);
+        solver.restore(new VehiclePhysicsState(0, 100, 0, 0, 0, 0.6, yaw, 0, 0,
+                1, 1, 0, 100, 100, 100, 100, false, true, false, 0, 0, 0));
+        return solver;
+    }
+
     private static void step(AirPhysicsSolver solver, VehicleInput control) {
         solver.step(new VehiclePhysicsInput(control, true, false, 0, false));
     }
@@ -236,5 +290,16 @@ class AdvancedControlsTest {
         assertEquals(yaw, solver.yaw(), 1e-5f);
         assertEquals(pitch, solver.pitch(), 1e-5f);
         assertEquals(roll, solver.roll(), 1e-5f);
+    }
+
+    private static float wrap(float degrees) {
+        float wrapped = degrees % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        }
+        if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
     }
 }

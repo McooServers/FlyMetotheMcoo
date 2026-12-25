@@ -67,9 +67,14 @@ class VehicleControlBufferIntegrationTest {
                 assertFalse(solver.onGround());
                 float initialPitch = solver.pitch();
                 solver.step(new VehiclePhysicsInput(buffer.next(ADVANCED), true, false, 0, false));
-                assertEquals(i == 0 ? 5f : 0f, solver.yaw(), 1e-5f);
-                assertEquals(i == 1 ? -4f : 0f, solver.pitch() - initialPitch, 1e-5f);
-                assertEquals(i == 2 ? 4.5f : 0f, solver.roll(), 1e-5f);
+                if (i == 0) {
+                    assertTrue(solver.yaw() > 0.02f, "yaw axis must reach the unified solver");
+                } else if (i == 1) {
+                    assertTrue(solver.pitch() - initialPitch < -0.02f,
+                            "pitch axis must reach the unified solver");
+                } else {
+                    assertTrue(solver.roll() > 0.02f, "roll axis must reach the unified solver");
+                }
             } finally {
                 bytes.release();
             }

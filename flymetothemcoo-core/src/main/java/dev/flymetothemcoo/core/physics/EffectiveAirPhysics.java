@@ -4,12 +4,13 @@ import dev.flymetothemcoo.core.ia.VehicleProperties;
 
 /**
  * Immutable effective air-physics snapshot after a per-instance {@link VehicleTuning} has been
- * applied (Phase 7C / FR-16).
+ * applied (Phase 7C / FR-16 / Issue #14).
  *
- * <p>Only the three values the air solver and the payload bridge need are carried: the immutable
- * IA stat map, the fuel-consumption scalar and the engine reaction-speed scalar. Everything that
- * must never be tunable (hitbox, collision thresholds, health, fuel capacity, dimensions and
- * altitude ceiling) deliberately stays on the {@link dev.flymetothemcoo.core.VehicleDefinition}.</p>
+ * <p>Only the values the air solver and the payload bridge need are carried: the immutable IA stat
+ * map, the fuel-consumption scalar, the engine reaction-speed scalar and the optional fixed-wing
+ * aero configuration. Everything that must never be tunable (hitbox, collision thresholds, health,
+ * fuel capacity, dimensions and altitude ceiling) deliberately stays on the
+ * {@link dev.flymetothemcoo.core.VehicleDefinition}.</p>
  *
  * <p>A stock tuning returns the definition's exact {@link VehicleProperties} reference, so the
  * historical flight model reads the same stat values instance for instance.</p>
@@ -18,9 +19,16 @@ import dev.flymetothemcoo.core.ia.VehicleProperties;
  * @param fuelConsumption     effective fuel consumption in fuel units per second
  * @param engineReactionSpeed effective engine spool time constant; {@code 0} keeps the profile
  *                            default
+ * @param aero                tuned fixed-wing aero config, or {@code null} when unchanged/absent
  */
 public record EffectiveAirPhysics(VehicleProperties properties, float fuelConsumption,
-                                  float engineReactionSpeed) {
+                                  float engineReactionSpeed, FixedWingAeroConfig aero) {
+
+    /** Compatibility constructor for callers that only project the legacy three values. */
+    public EffectiveAirPhysics(VehicleProperties properties, float fuelConsumption,
+                               float engineReactionSpeed) {
+        this(properties, fuelConsumption, engineReactionSpeed, null);
+    }
 
     public EffectiveAirPhysics {
         properties = properties == null ? new VehicleProperties(null) : properties;

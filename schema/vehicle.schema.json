@@ -133,6 +133,39 @@
         "landing_brake_distance": {
           "type": "number",
           "minimum": 0
+        },
+        "aero": {
+          "type": "object",
+          "description": "Optional fixed-wing simcade aero template and overrides (Issue #14).",
+          "additionalProperties": false,
+          "properties": {
+            "profile": {
+              "type": "string",
+              "enum": ["BIPLANE", "CRUISER", "AEROBATIC", "JET", "HEAVY"]
+            },
+            "cl0": { "type": "number", "minimum": 0.01, "maximum": 2.0 },
+            "lift_slope": { "type": "number", "minimum": 0.01, "maximum": 0.5 },
+            "inverted_lift_ratio": { "type": "number", "minimum": 0, "maximum": 1.5 },
+            "max_lift_g": { "type": "number", "minimum": 0.5, "maximum": 15 },
+            "stall_aoa_deg": { "type": "number", "minimum": 5, "maximum": 45 },
+            "post_stall_lift_floor": { "type": "number", "minimum": 0.05, "maximum": 1 },
+            "stall_nose_drop": { "type": "number", "minimum": 0, "maximum": 2 },
+            "induced_drag": { "type": "number", "minimum": 0, "maximum": 0.5 },
+            "side_force_gain": { "type": "number", "minimum": 0, "maximum": 2 },
+            "knife_edge_lift": { "type": "number", "minimum": 0, "maximum": 2 },
+            "high_speed_authority": { "type": "number", "minimum": 0.1, "maximum": 1 },
+            "roll_response": { "type": "number", "minimum": 0.01, "maximum": 2 },
+            "pitch_response": { "type": "number", "minimum": 0.01, "maximum": 2 },
+            "yaw_response": { "type": "number", "minimum": 0.01, "maximum": 2 },
+            "angular_damping": { "type": "number", "minimum": 0.01, "maximum": 1.5 },
+            "assist_auto_trim": { "type": "number", "minimum": 0, "maximum": 1 },
+            "assist_coord_turn": { "type": "number", "minimum": 0, "maximum": 1 },
+            "assist_auto_level": { "type": "number", "minimum": 0, "maximum": 1 },
+            "assist_aoa_cushion": { "type": "number", "minimum": 0, "maximum": 1 },
+            "reference_speed": { "type": "number", "minimum": 6, "maximum": 55 },
+            "stall_speed": { "type": "number", "exclusiveMinimum": 0 },
+            "corner_speed": { "type": "number", "exclusiveMinimum": 0 }
+          }
         }
       }
     },

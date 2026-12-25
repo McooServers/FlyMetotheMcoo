@@ -17,6 +17,7 @@ import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.pack.JsoncStripper;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.FixedWingAeroConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import dev.flymetothemcoo.core.render.RenderConfig;
@@ -309,6 +310,9 @@ public final class DefinitionLoader {
         if (allowedDimensions == null) {
             allowedDimensions = VehicleDefinition.DEFAULT_ALLOWED_DIMENSIONS;
         }
+        // Read after limits so a declared limits.stall_speed can seed the inferred aero config.
+        FixedWingAeroConfig aero = PhysicsSectionReader.readFixedWingAero(
+                root, type, flightProfile, properties, unknownKeys);
         if (root.has("destroy_confirm_seconds")) {
             // D9 removed the destroy countdown: accepted for legacy packs and ignored.
             logDeprecated(sourceLabel, "destroy_confirm_seconds", logger);
@@ -346,7 +350,7 @@ public final class DefinitionLoader {
                 fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
                 trails, sound, actuators, render, engineReactionSpeed, groundPhysics,
                 airTuningBounds, smokeEmitters, presets.tuningPresets(), presets.appearancePresets(),
-                collisionBox);
+                collisionBox, aero);
         return new PackParseResult(definition, presets.warnings());
     }
 }

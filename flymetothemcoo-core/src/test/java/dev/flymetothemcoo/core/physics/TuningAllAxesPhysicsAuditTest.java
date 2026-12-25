@@ -432,8 +432,7 @@ class TuningAllAxesPhysicsAuditTest {
                     vehicleState(0.0, 100.0, 0.5, false), 30, 1f, 1f, 0f, false, 64.0);
             case AIRPLANE_BRAKE -> airSpeed(profile, effective,
                     vehicleState(0.0, 100.0, 1.0, false), 30, 0f, 0f, 0f, true, 64.0);
-            case AIRPLANE_DAMPING -> airSpeed(profile, effective,
-                    vehicleState(0.0, 100.0, 1.0, false), 30, 0f, 0f, 0f, false, 64.0);
+            case AIRPLANE_DAMPING -> airRollDamping(profile, effective);
             case AIRPLANE_POWER -> airSpeed(profile, effective,
                     vehicleState(0.0, 64.0, 0.0, true), 40, 1f, 0f, 0f, false, 64.0);
             case HELI_CLIMB -> airVerticalSpeed(profile, effective,
@@ -492,6 +491,24 @@ class TuningAllAxesPhysicsAuditTest {
                     false, false, groundY, false, 0f));
         }
         return Math.abs(solver.yaw());
+    }
+
+    /**
+     * Measures how much roll rate survives a fixed pulse, so the damping tuning axis is audited
+     * against the real fixed-wing angular integrator rather than a proxy speed reading.
+     */
+    private static double airRollDamping(String profile, EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(profile, effective, 100.0, 64.0);
+        solver.restore(vehicleState(0.0, 100.0, 0.6, false));
+        for (int tick = 0; tick < 10; tick++) {
+            solver.step(new VehiclePhysicsInput(VehicleInput.axes(tick, 0f, 0f, 0f, 1f, false)
+                    .withBodyAxes(), true, false, false, 64.0, false, 0f));
+        }
+        for (int tick = 10; tick < 20; tick++) {
+            solver.step(new VehiclePhysicsInput(VehicleInput.axes(tick, 0f, 0f, 0f, 0f, false)
+                    .withBodyAxes(), true, false, false, 64.0, false, 0f));
+        }
+        return Math.abs(solver.aeroState().rollRateDegPerSec());
     }
 
     private static double airPitch(String profile, EffectiveAirPhysics effective,
@@ -602,8 +619,11 @@ class TuningAllAxesPhysicsAuditTest {
 
     private static AirPhysicsSolver airSolver(String profile, EffectiveAirPhysics effective,
                                               double startY, double groundY) {
-        return new AirPhysicsSolver(effective.properties(), profile, 100f, 0f, false, 100f,
-                1f, 512.0, 0.0, startY, 0.0, 0f, 0f, 100f, 100f, AfterburnerConfig.DISABLED);
+        AirPhysicsSolver solver = new AirPhysicsSolver(effective.properties(), profile, 100f, 0f,
+                false, 100f, 1f, 512.0, 0.0, startY, 0.0, 0f, 0f, 100f, 100f,
+                AfterburnerConfig.DISABLED);
+        solver.setAeroConfig(effective.aero());
+        return solver;
     }
 
     private static VehicleDefinition airDefinition(String flightProfile) {

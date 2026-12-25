@@ -727,7 +727,83 @@ unifiedH   = top - bottom
 - 抬轮参考速度取正常标称极速 `engineSpeed × 500` 的 70% 与 IA 翼升力平飞参考 `2 / lift` 的 105% 中较大值，限制在 `[8, 35] m/s`。`lift` 不为正时只使用标称极速。液体与离地后沿用 IA 飞行解算，地面高差与碰撞仍由服务端解析。
 - 替换载具包并执行 `/flymetothemcoo reload` 后，新召唤的载具使用新的距离。已召唤的载具可收纳后重新召唤来应用配置。
 
-#### 4.5.13 航天器（`SPACESHIP`）
+#### 4.5.13 固定翼统一 Simcade 气动（`physics.aero`）
+
+```jsonc
+"physics": {
+  "aero": {
+    // 可选模板：BIPLANE / CRUISER / AEROBATIC / JET / HEAVY（大小写不敏感）
+    "profile": "CRUISER",
+    // 以下 22 个数值均可选；未写的字段继承模板
+    "cl0": 0.36,
+    "lift_slope": 0.085,
+    "inverted_lift_ratio": 0.55,
+    "max_lift_g": 4.0,
+    "stall_aoa_deg": 17.0,
+    "post_stall_lift_floor": 0.50,
+    "stall_nose_drop": 0.35,
+    "induced_drag": 0.035,
+    "side_force_gain": 0.70,
+    "knife_edge_lift": 0.15,
+    "high_speed_authority": 0.80,
+    "roll_response": 0.30,
+    "pitch_response": 0.28,
+    "yaw_response": 0.28,
+    "angular_damping": 0.52,
+    "assist_auto_trim": 0.90,
+    "assist_coord_turn": 0.80,
+    "assist_auto_level": 0.50,
+    "assist_aoa_cushion": 0.80,
+    "reference_speed": 18.0,
+    "stall_speed": 8.1,
+    "corner_speed": 16.2
+  }
+}
+```
+
+`physics.aero` 仅对 `AIR` + `AIRPLANE` 生效。未声明该对象的旧固定翼包按 `properties` 的 `engineSpeed` / `rollFactor` / `mass` / `glideFactor` 自动选择模板并推导 `referenceSpeed = clamp(engineSpeed × 500, 8, 55)`、`stallSpeed = referenceSpeed × 0.45`、`cornerSpeed = referenceSpeed × 0.90`；`limits.stall_speed` 若已声明则优先作为 `stall_speed`。非 `AIRPLANE` 剖面忽略该对象（记录未知键告警，不崩溃）。
+
+| 字段 | 类型/默认（CRUISER） | 安全范围 | 语义 |
+| :--- | :--- | :--- | :--- |
+| `profile` | string / 自动推导 | 5 个模板之一 | 选择基础手感模板；未知名称按单包隔离 |
+| `cl0` | float / `0.36` | `[0.01, 2.0]` | 零迎角升力系数 |
+| `lift_slope` | float / `0.085` | `[0.01, 0.50]` | 线性区升力斜率（每度） |
+| `inverted_lift_ratio` | float / `0.55` | `[0, 1.5]` | 负迎角升力斜率相对正迎角的比例 |
+| `max_lift_g` | float / `4.0` | `[0.5, 15]` | 允许的最大法向过载 |
+| `stall_aoa_deg` | float / `17.0` | `[5, 45]` | 正侧临界迎角（负侧按 70%） |
+| `post_stall_lift_floor` | float / `0.50` | `[0.05, 1.0]` | 完全失速后保留的峰值升力比例 |
+| `stall_nose_drop` | float / `0.35` | `[0, 2]` | 失速时温和低头改出的角加速度系数 |
+| `induced_drag` | float / `0.035` | `[0, 0.50]` | 诱导阻力系数（随 CL² 增长） |
+| `side_force_gain` | float / `0.70` | `[0, 2]` | 侧滑抑制力增益 |
+| `knife_edge_lift` | float / `0.15` | `[0, 2]` | 90° 侧飞时机身侧向托举系数 |
+| `high_speed_authority` | float / `0.80` | `[0.1, 1]` | 高速时的操纵权威收敛值 |
+| `roll_response` | float / `0.30` | `[0.01, 2]` | 滚转响应与最大滚转角速度 |
+| `pitch_response` | float / `0.28` | `[0.01, 2]` | 俯仰响应与最大俯仰角速度 |
+| `yaw_response` | float / `0.28` | `[0.01, 2]` | 偏航响应 |
+| `angular_damping` | float / `0.52` | `[0.01, 1.5]` | 松杆角速度衰减；越大衰减越快 |
+| `assist_auto_trim` | float / `0.90` | `[0, 1]` | 原生模式平飞自动配平强度 |
+| `assist_coord_turn` | float / `0.80` | `[0, 1]` | 原生模式隐形协调转弯强度 |
+| `assist_auto_level` | float / `0.50` | `[0, 1]` | 原生模式松杆自动回平强度 |
+| `assist_aoa_cushion` | float / `0.80` | `[0, 1]` | 原生模式迎角缓冲保护强度 |
+| `reference_speed` | float / 自动 | `[6, 55]` m/s | 升力/阻力标定参考速度；`<=0` 自动 |
+| `stall_speed` | float / 自动 | `(0, 0.95×reference)` m/s | 失速参考速度；`<=0` 自动 |
+| `corner_speed` | float / 自动 | `[stall×1.05, reference×1.10]` m/s | 最大角速度对应速度；`<=0` 自动 |
+
+**五大模板**（详细默认值见 `FixedWingAeroProfile.java`）：
+
+| 模板 | 适用场景 | 特征 |
+| :--- | :--- | :--- |
+| `BIPLANE` | 双翼机 / 慢速观光机 | 高升力、低翼载、极柔和失速，滚转适中 |
+| `CRUISER` | 通用运输机 | 中性稳定、易上手 |
+| `AEROBATIC` | 特技机 | 近对称翼型、滚转/俯仰最快、回平最弱 |
+| `JET` | 喷气机 | 高速权威好、高速阻尼强、刀锋飞行能力强 |
+| `HEAVY` | 重轰炸机 / 客机 | 响应最慢、角阻尼最弱、自动配平最强 |
+
+- 数值越界、NaN/Infinity、未知 `profile` 或非数字类型一律抛 `PHYSICS_INVALID`，由载具包加载器按单包隔离，不影响其他载具。
+- `advanced` 独立轴或 `assistEnabled=false` 时服务端自动配平、协调转弯、自动回平与迎角缓冲全部关闭，保证纯气动响应和外部飞控接管干净；原生模式默认开启四项护栏。
+- 空中 tick 的升力/阻力/侧向力与角速度全部由 `FixedWingAeroModel` 统一计算；地面滑跑、`takeoff_roll_distance`、`landing_brake_distance` 与 `ground_taxi_speed` 继续沿用既有逻辑。
+
+#### 4.5.14 航天器（`SPACESHIP`）
 
 基础控制帧的油门控制垂直速度，转向轴控制偏航，前后轴控制沿水平航向的推进与倒车。落地时正垂直输入启动起飞。飞行中释放推进或升降后，服务端将对应速度目标收至零。失去驾驶权、燃料/耐久不可用或进入液体后交回已有重力与阻力逻辑。
 

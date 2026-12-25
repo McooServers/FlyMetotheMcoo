@@ -128,8 +128,7 @@ public final class VehicleRuntime {
             groundSolver.reconfigure(effectiveGroundPhysics);
         }
         if (solver instanceof AirPhysicsSolver airSolver && effectiveAirPhysics != null) {
-            airSolver.reconfigure(effectiveAirPhysics.properties(), effectiveAirPhysics.fuelConsumption(),
-                    effectiveAirPhysics.engineReactionSpeed());
+            airSolver.reconfigure(effectiveAirPhysics);
         }
         this.collision = new VehicleCollisionResolver(this);
         this.ground = new VehicleGroundRuntime(this);
@@ -287,8 +286,7 @@ public final class VehicleRuntime {
         EffectiveAirPhysics effectiveAir = TuningResolver.resolveAir(definition, tuning);
         this.effectiveAirPhysics = effectiveAir;
         if (effectiveAir != null && solver instanceof AirPhysicsSolver airSolver) {
-            airSolver.reconfigure(effectiveAir.properties(), effectiveAir.fuelConsumption(),
-                    effectiveAir.engineReactionSpeed());
+            airSolver.reconfigure(effectiveAir);
         }
     }
 

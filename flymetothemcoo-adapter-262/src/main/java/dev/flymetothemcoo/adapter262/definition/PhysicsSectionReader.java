@@ -13,6 +13,8 @@ import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.AirTuningMath;
+import dev.flymetothemcoo.core.physics.FixedWingAeroConfig;
+import dev.flymetothemcoo.core.physics.FixedWingAeroProfile;
 import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,7 +46,8 @@ final class PhysicsSectionReader {
      * it must not emit a migration warning.
      */
     private static final Set<String> MODERN_PHYSICS_KEYS = Set.of("engine_reaction_speed",
-            "ground_taxi_speed", "tuning_bounds", TAKEOFF_ROLL_DISTANCE, LANDING_BRAKE_DISTANCE);
+            "ground_taxi_speed", "tuning_bounds", "aero", TAKEOFF_ROLL_DISTANCE,
+            LANDING_BRAKE_DISTANCE);
 
     private PhysicsSectionReader() {
     }
@@ -111,6 +114,10 @@ final class PhysicsSectionReader {
             if ("tuning_bounds".equals(entry.getKey())) {
                 // The optional tuning-bound object is parsed by readAirTuningBounds; it is not a
                 // legacy IA physics-property value.
+                continue;
+            }
+            if ("aero".equals(entry.getKey())) {
+                // The optional fixed-wing aero object is parsed by readFixedWingAero.
                 continue;
             }
             if ("ground_taxi_speed".equals(entry.getKey())) {
@@ -316,6 +323,79 @@ final class PhysicsSectionReader {
 
     private static final Set<String> KNOWN_TUNING_BOUNDS_KEYS = Set.of(
             "gear_ratio", "drift_balance", "brake_bias", "suspension", "steering_ratio");
+
+    private static final Set<String> KNOWN_AERO_KEYS =
+            Set.of(FixedWingAeroConfig.FIELD_NAMES);
+
+    /**
+     * Reads the optional {@code physics.aero} block for fixed-wing packs (Issue #14).
+     *
+     * <p>A pack may select one of the five named templates and override any of the 22 numeric
+     * fields. Unknown fields are reported through the standard unknown-key channel; malformed
+     * types, unknown templates and out-of-range numbers reject only this pack through the
+     * existing per-pack parse isolation.</p>
+     *
+     * @return the effective aero config, or {@code null} when the block is absent or the vehicle
+     *         is not a fixed wing (the definition then infers one from IA stats)
+     */
+    static FixedWingAeroConfig readFixedWingAero(JsonObject root, VehicleType type,
+                                                 String flightProfile, VehicleProperties properties,
+                                                 DefinitionJsonSupport.UnknownKeys unknownKeys) {
+        if (!(root.get("physics") instanceof JsonObject physics) || !physics.has("aero")) {
+            return null;
+        }
+        JsonElement element = physics.get("aero");
+        if (element == null || element.isJsonNull()) {
+            return null;
+        }
+        if (type != VehicleType.AIR || !VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(flightProfile)) {
+            unknownKeys.add("physics.aero");
+            return null;
+        }
+        JsonObject aero = requireObject(element, "physics.aero");
+        FixedWingAeroProfile template = null;
+        if (aero.has("profile") && !aero.get("profile").isJsonNull()) {
+            JsonElement profileElement = aero.get("profile");
+            if (!profileElement.isJsonPrimitive()
+                    || !profileElement.getAsJsonPrimitive().isString()) {
+                throw new IllegalArgumentException(
+                        "PHYSICS_INVALID: physics.aero.profile must be a string");
+            }
+            String rawProfile = profileElement.getAsString();
+            template = FixedWingAeroProfile.parse(rawProfile);
+            if (template == null) {
+                throw new IllegalArgumentException(
+                        "PHYSICS_INVALID: unknown physics.aero.profile " + rawProfile);
+            }
+        }
+        FixedWingAeroConfig base = template == null
+                ? FixedWingAeroConfig.inferFrom(properties)
+                : FixedWingAeroConfig.template(template, properties);
+        Map<String, Float> overrides = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry : aero.entrySet()) {
+            String key = entry.getKey();
+            if ("profile".equals(key)) {
+                continue;
+            }
+            if (!KNOWN_AERO_KEYS.contains(key)) {
+                unknownKeys.add("physics.aero." + key);
+                continue;
+            }
+            JsonElement value = entry.getValue();
+            if (value == null || value.isJsonNull() || !value.isJsonPrimitive()
+                    || !value.getAsJsonPrimitive().isNumber()) {
+                throw new IllegalArgumentException(
+                        "PHYSICS_INVALID: physics.aero." + key + " must be a finite number");
+            }
+            double number = value.getAsDouble();
+            if (!Double.isFinite(number)) {
+                throw new IllegalArgumentException(
+                        "PHYSICS_INVALID: physics.aero." + key + " must be a finite number");
+            }
+            overrides.put(key, (float) number);
+        }
+        return base.override(overrides);
+    }
 
     private static float[] readAxisBound(JsonObject obj, String key, float defaultMin,
                                          float defaultMax) {

@@ -12,6 +12,7 @@ import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.appearance.OfficialAppearancePresets;
 import dev.flymetothemcoo.core.physics.AirTuningMath;
+import dev.flymetothemcoo.core.physics.FixedWingAeroConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.OfficialTuningPresets;
 import dev.flymetothemcoo.core.physics.GroundProfile;
@@ -82,7 +83,8 @@ public record VehicleDefinition(
         List<TrailEmitterConfig> smokeEmitters,
         List<OfficialTuningPresets.TuningPreset> tuningPresets,
         List<OfficialAppearancePresets.AppearancePreset> appearancePresets,
-        VehicleCollisionBox collisionBox) {
+        VehicleCollisionBox collisionBox,
+        FixedWingAeroConfig aero) {
 
     /** Hard cap on pack-declared performance smoke nozzles. */
     public static final int MAX_SMOKE_EMITTERS = 4;
@@ -509,8 +511,74 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                 fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
                 collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
+                 engineReactionSpeed, groundPhysics, airTuningBounds, smokeEmitters,
+                 List.of(), List.of(), null, null);
+    }
+
+    /**
+     * Compatibility constructor matching the canonical surface before {@code physics.aero} was
+     * introduced (Issue #14). The aero config is inferred from the IA properties.
+     */
+    public VehicleDefinition(
+            String id,
+            VehicleType type,
+            String displayName,
+            String modelFile,
+            String textureFile,
+            VehicleProperties iaProperties,
+            boolean fuelEnabled,
+            float fuelCapacity,
+            float fuelConsumption,
+            int researchLevels,
+            List<MaterialRequirement> craftMaterials,
+            List<MaterialRequirement> repairMaterials,
+            float maxHealth,
+            float minDurability,
+            double maxAltitudeY,
+            int maxOwned,
+            String proxyEntity,
+            boolean proxyBaby,
+            String glowColor,
+            BoundingBoxDescriptor.UnifiedHitbox hitbox,
+            List<BoundingBoxDescriptor> boundingBoxes,
+            SeatCameraConfig seatCamera,
+            String author,
+            String license,
+            List<String> acceptedFuels,
+            String packId,
+            String description,
+            Map<String, String> performanceSummary,
+            String flightProfile,
+            AfterburnerConfig afterburner,
+            FlightSimulatorConfig flightSimulator,
+            ModelConfig model,
+            List<FuelEntry> fuelItems,
+            Map<String, Map<String, String>> lang,
+            float repairHealthPerBatch,
+            float blocksPerFuel,
+            List<String> allowedDimensions,
+            float collisionSafeSpeed,
+            float collisionDamageScale,
+            List<TrailEmitterConfig> trails,
+            SoundConfig sound,
+            ActuatorConfig actuators,
+            RenderConfig render,
+            float engineReactionSpeed,
+            GroundPhysicsConfig groundPhysics,
+            GroundTuningBounds airTuningBounds,
+            List<TrailEmitterConfig> smokeEmitters,
+            List<OfficialTuningPresets.TuningPreset> tuningPresets,
+            List<OfficialAppearancePresets.AppearancePreset> appearancePresets,
+            VehicleCollisionBox collisionBox) {
+        this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
+                fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
+                minDurability, maxAltitudeY, maxOwned, proxyEntity, proxyBaby,
+                glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
+                description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
+                fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
+                collisionSafeSpeed, collisionDamageScale, trails, sound, actuators, render,
                 engineReactionSpeed, groundPhysics, airTuningBounds, smokeEmitters,
-                List.of(), List.of(), null);
+                tuningPresets, appearancePresets, collisionBox, null);
     }
 
     public VehicleDefinition {
@@ -649,6 +717,10 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
             appearancePresets = List.copyOf(appearancePresets.subList(0,
                     Math.min(appearancePresets.size(), OfficialAppearancePresets.MAX_PRESETS)));
         }
+        if (aero == null) {
+            aero = type == VehicleType.AIR && FLIGHT_PROFILE_AIRPLANE.equals(flightProfile)
+                    ? FixedWingAeroConfig.inferFrom(iaProperties) : null;
+        }
     }
 
     /**
@@ -752,12 +824,22 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
                 flightSimulator, model, fuelItems, lang, repairHealthPerBatch, blocksPerFuel,
                 allowedDimensions, collisionSafeSpeed, collisionDamageScale, trails, sound,
                 actuators, render, engineReactionSpeed, groundPhysics, airTuningBounds,
-                smokeEmitters, tuningPresets, appearancePresets, box);
+                smokeEmitters, tuningPresets, appearancePresets, box, aero);
     }
 
     /** @return true for AIR definitions (the only type that may enable performance smoke) */
     public boolean isAir() {
         return type == VehicleType.AIR;
+    }
+
+    /**
+     * Fixed-wing stall speed in m/s, kept in sync with the effective aero config.
+     *
+     * @return the stall speed, or {@code NaN} for non-fixed-wing vehicles
+     */
+    public float stallSpeed() {
+        return aero != null ? aero.stallSpeed()
+                : iaProperties.get(dev.flymetothemcoo.core.ia.VehicleStat.STALL_SPEED);
     }
 
     /**

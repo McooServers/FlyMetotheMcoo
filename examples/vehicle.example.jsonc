@@ -178,6 +178,14 @@
   // "flight_simulator": { "supported": true },
   // "trails": [{ "x": 0.0, "y": 0.5, "z": -1.0, "min_speed": 2.0,
   //              "interval": 3, "lifetime": 20, "spread": 0.04 }],
+  //
+  // AIRPLANE 还可选 physics.aero：先用 profile 选择 BIPLANE / CRUISER / AEROBATIC /
+  // JET / HEAVY 模板，再按需覆写 cl0、lift_slope、max_lift_g、stall_aoa_deg、
+  // induced_drag、roll_response、reference_speed 等 22 个字段。未声明时平台按
+  // engineSpeed / rollFactor / mass / glideFactor 自动推导，旧包无需迁移。
+  // "physics": {
+  //   "aero": { "profile": "CRUISER", "cl0": 0.36, "reference_speed": 18.0 }
+  // },
 
   // 可选引擎音效。GROUND_BASIC 未配置时使用原版低速引擎音色。
   "sound": {

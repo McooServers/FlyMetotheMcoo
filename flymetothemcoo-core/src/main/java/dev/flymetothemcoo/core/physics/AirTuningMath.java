@@ -94,11 +94,11 @@ public final class AirTuningMath {
         float reaction = definition.engineReactionSpeed();
         VehicleTuning baseTuning = tuning == null ? null : tuning.withoutAdvanced();
         if (baseTuning == null || baseTuning.isStock()) {
-            return new EffectiveAirPhysics(base, fuel, reaction);
+            return new EffectiveAirPhysics(base, fuel, reaction, definition.aero());
         }
         VehicleTuning clamped = baseTuning.clampTo(definition.airTuningBounds(), null);
         if (clamped.isStock()) {
-            return new EffectiveAirPhysics(base, fuel, reaction);
+            return new EffectiveAirPhysics(base, fuel, reaction, definition.aero());
         }
         Map<VehicleStat, Float> values = new LinkedHashMap<>(base.rawValues());
         String profile = AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile());
@@ -109,7 +109,7 @@ public final class AirTuningMath {
                  VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT,
                  VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER ->
                     applyRotor(base, values, clamped, fuel, reaction);
-            default -> applyWing(base, values, clamped, fuel, reaction);
+            default -> applyWing(base, values, clamped, fuel, reaction, definition.aero());
         };
     }
 
@@ -117,7 +117,8 @@ public final class AirTuningMath {
 
     private static EffectiveAirPhysics applyWing(VehicleProperties base,
                                                  Map<VehicleStat, Float> values,
-                                                 VehicleTuning t, float fuel, float reaction) {
+                                                 VehicleTuning t, float fuel, float reaction,
+                                                 FixedWingAeroConfig baseAero) {
         float a0 = t.gearRatio();
         float a1 = t.driftBalance();
         float a2 = t.brakeBias();
@@ -149,7 +150,47 @@ public final class AirTuningMath {
         multiply(values, base, VehicleStat.ACCELERATION, 1f + 0.25f * a4, 0.05f, 20f);
         fuel = Math.max(0f, fuel * (1f + 0.30f * a4));
         reaction = reactionSpeed(base, reaction, a4);
-        return new EffectiveAirPhysics(new VehicleProperties(values), fuel, reaction);
+        return new EffectiveAirPhysics(new VehicleProperties(values), fuel, reaction,
+                tuneWingAero(baseAero, a0, a1, a2, a3, a4));
+    }
+
+    /**
+     * Projects the five base tuning axes onto the fixed-wing simcade coefficients.
+     *
+     * <p>The trade-offs stay zero-sum: a cruise tune trades low-speed lift for top speed, an agile
+     * tune trades native stability for response, a braking tune trades pitch softness for stall
+     * margin, a damping tune trades rotation freedom for lateral grip, and a power tune trades a
+     * small aero reference gain for the mapped fuel burn. Every value is clamped to the same safe
+     * interval {@link FixedWingAeroConfig} enforces, so a tuning can never poison the hot solver.</p>
+     */
+    private static FixedWingAeroConfig tuneWingAero(FixedWingAeroConfig base, float a0, float a1,
+                                                    float a2, float a3, float a4) {
+        if (base == null) {
+            return null;
+        }
+        Map<String, Float> overrides = new LinkedHashMap<>();
+        overrides.put("cl0", clamp(base.cl0() * (1f - 0.05f * a0), 0.05f, 1.5f));
+        overrides.put("reference_speed", clamp(
+                base.referenceSpeed() * (1f + 0.10f * a0 + 0.04f * a4),
+                6f, (float) AirPhysicsSolver.MAX_AIR_SPEED_MPS));
+        overrides.put("induced_drag", clamp(base.inducedDrag() * (1f - 0.12f * a0), 0f, 0.5f));
+        overrides.put("roll_response", clamp(base.rollResponse() * (1f + 0.35f * a1), 0.01f, 2f));
+        overrides.put("yaw_response", clamp(base.yawResponse() * (1f + 0.30f * a1), 0.01f, 2f));
+        overrides.put("assist_auto_level", clamp(
+                base.assistAutoLevel() * (1f - 0.35f * a1), 0f, 1f));
+        overrides.put("assist_auto_trim", clamp(
+                base.assistAutoTrim() * (1f - 0.10f * a1), 0f, 1f));
+        overrides.put("pitch_response", clamp(
+                base.pitchResponse() * (1f + 0.20f * a2), 0.01f, 2f));
+        overrides.put("stall_aoa_deg", clamp(base.stallAoaDeg() * (1f + 0.10f * a2), 5f, 45f));
+        overrides.put("assist_aoa_cushion", clamp(
+                base.assistAoaCushion() * (1f + 0.15f * a2), 0f, 1f));
+        overrides.put("angular_damping", clamp(
+                base.angularDamping() * (1f + 0.25f * a3), 0.01f, 1.5f));
+        overrides.put("side_force_gain", clamp(
+                base.sideForceGain() * (1f + 0.15f * a3), 0f, 2f));
+        overrides.put("max_lift_g", clamp(base.maxLiftG() * (1f + 0.05f * a4), 0.5f, 15f));
+        return base.override(overrides);
     }
 
     // ---------------------------------------------------------------- rotor
@@ -190,7 +231,7 @@ public final class AirTuningMath {
         multiply(values, base, VehicleStat.ACCELERATION, 1f + 0.25f * a4, 0.05f, 20f);
         fuel = Math.max(0f, fuel * (1f + 0.30f * a4));
         reaction = reactionSpeed(base, reaction, a4);
-        return new EffectiveAirPhysics(new VehicleProperties(values), fuel, reaction);
+        return new EffectiveAirPhysics(new VehicleProperties(values), fuel, reaction, null);
     }
 
     // -------------------------------------------------------------- spaceship
@@ -231,7 +272,7 @@ public final class AirTuningMath {
         multiply(values, base, VehicleStat.ACCELERATION, 1f + 0.25f * a4, 0.05f, 20f);
         fuel = Math.max(0f, fuel * (1f + 0.30f * a4));
         reaction = reactionSpeed(base, reaction, a4);
-        return new EffectiveAirPhysics(new VehicleProperties(values), fuel, reaction);
+        return new EffectiveAirPhysics(new VehicleProperties(values), fuel, reaction, null);
     }
 
     // ---------------------------------------------------------------- helpers

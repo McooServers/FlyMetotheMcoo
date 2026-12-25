@@ -132,6 +132,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private float roll;
     private boolean advanced;
 
+    /** Immutable fixed-wing simcade configuration; inferred for legacy packs. */
+    private FixedWingAeroConfig aeroConfig;
+    /** Reusable fixed-wing rate/telemetry state: zero allocation in the 20 Hz hot path. */
+    private final FixedWingAeroState aeroState = new FixedWingAeroState();
+    /** Explicit assist override used by tests; {@code null} follows {@code !advanced}. */
+    private Boolean aeroAssistOverride;
+
     private double lastY;
     private boolean lastYInitialized;
     private boolean onGround = true;
@@ -187,6 +194,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 instance.z(), instance.yaw(), instance.pitch(), instance.fuel(), instance.health(),
                 definition.afterburner(), definition.blocksPerFuel(),
                 definition.engineReactionSpeed());
+        this.aeroConfig = definition.aero();
     }
 
     public AirPhysicsSolver(VehicleProperties properties, String flightProfile, float fuelCapacity,
@@ -225,6 +233,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         this.minDurability = Math.min(this.maxHealth, Math.max(0.0f, minDurability));
         this.afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
         refreshDerivedProperties(this.properties, fuelConsumptionPerSecond, engineReactionSpeed);
+        this.aeroConfig = FixedWingAeroConfig.inferFrom(this.properties);
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
         this.y = y;
@@ -256,6 +265,47 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             return;
         }
         refreshDerivedProperties(effectiveProperties, fuelConsumption, engineReactionSpeed);
+    }
+
+    /**
+     * Applies a fully resolved tuning snapshot (Phase 7C / Issue #14): IA stats, fuel consumption,
+     * engine spool and the fixed-wing aero configuration all swap in place. A tuning without an
+     * explicit aero config falls back to the inferred one for the tuned stats.
+     */
+    public void reconfigure(EffectiveAirPhysics effective) {
+        if (effective == null) {
+            return;
+        }
+        reconfigure(effective.properties(), effective.fuelConsumption(),
+                effective.engineReactionSpeed());
+        this.aeroConfig = effective.aero() != null ? effective.aero()
+                : FixedWingAeroConfig.inferFrom(effective.properties());
+        this.aeroState.reset();
+    }
+
+    /** Replaces the fixed-wing aero configuration without touching motion state (tests/reload). */
+    public void setAeroConfig(FixedWingAeroConfig config) {
+        if (config != null) {
+            this.aeroConfig = config;
+            this.aeroState.reset();
+        }
+    }
+
+    /** @return the read-only fixed-wing rate/telemetry state for HUD and tests */
+    public FixedWingAeroState aeroState() {
+        return aeroState;
+    }
+
+    /**
+     * Forces the native-mode assist guard rails on or off for deterministic tests.
+     * Passing {@code null} restores the default automatic rule ({@code !advanced}).
+     */
+    public void setAeroAssistEnabled(Boolean enabled) {
+        this.aeroAssistOverride = enabled;
+    }
+
+    private boolean aeroAssistActive() {
+        return !advanced && (aeroAssistOverride == null || aeroAssistOverride);
     }
 
     private void refreshDerivedProperties(VehicleProperties effective, float fuelConsumption,
@@ -353,6 +403,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         boolean inWater = input.inWater();
         boolean inLava = input.inLava();
+        // Issue #14: the unified fixed-wing model owns every airborne tick. Ground, water and
+        // lava handling stay on the historical IA path so taxi/takeoff/landing never regress.
+        boolean fixedWingFlight = isAirplane() && !onGround && !inWater && !inLava;
 
         if (!Double.isFinite(velocityX) || !Double.isFinite(velocityY)
                 || !Double.isFinite(velocityZ)) {
@@ -415,7 +468,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             helicopterAssist.reset();
         }
         // 2. Roll interpolation and immersion.
-        if (spaceshipLimits == null && !assistAirborne && !bodyAxes) {
+        if (spaceshipLimits == null && !assistAirborne && !bodyAxes && !fixedWingFlight) {
             updateRoll(control);
         }
         if (inWater) {
@@ -440,12 +493,17 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             updateSpaceship(control, throttle, effectivePower, speedMultiplier);
         } else {
             shipDrive = 0f;
-            updateVelocity(inWater, inLava, spaceshipLimits == null ? effectivePower : 0f,
-                    assist, lateralManeuver, calibratedRoll);
+            if (fixedWingFlight) {
+                updateFixedWingAir(control, throttle, pitchInput, effectivePower, speedMultiplier,
+                        hasControl);
+            } else {
+                updateVelocity(inWater, inLava, spaceshipLimits == null ? effectivePower : 0f,
+                        assist, lateralManeuver, calibratedRoll);
+            }
         }
 
         // 5. Pilot controller.
-        if (hasControl && spaceshipLimits == null && !governed) {
+        if (hasControl && spaceshipLimits == null && !governed && !fixedWingFlight) {
             if (assist) {
                 updateAssistedHelicopter(control, throttle, pitchInput, effectivePower, speedMultiplier);
             } else {
@@ -580,6 +638,102 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             roll = -pressingX.getSmooth() * properties.get(VehicleStat.ROLL_FACTOR)
                     * (1.0f - inWaterLevel);
         }
+    }
+
+    /**
+     * Issue #14 fixed-wing airborne path: engine thrust plus the unified simcade aero model.
+     * Ground/taxi/runway logic never reaches this method.
+     */
+    private void updateFixedWingAir(VehicleInput control, float throttle, float pitchInput,
+                                    float effectivePower, float speedMultiplier,
+                                    boolean hasControl) {
+        boolean assist = hasControl && aeroAssistActive();
+        float brakeStrength = Math.max(0f, -throttle);
+        if (control.brake()) {
+            brakeStrength = 1f;
+        }
+        if (brakeStrength > 0f) {
+            float keep = 1f + brakeStrength * (properties.get(VehicleStat.BRAKE_FACTOR) - 1f);
+            velocityX *= keep;
+            velocityY *= keep;
+            velocityZ *= keep;
+        }
+
+        computeForwardDirection();
+        float engineSpeed = properties.get(VehicleStat.ENGINE_SPEED) * speedMultiplier;
+        float thrust = (float) (Math.pow(effectivePower, 2.0) * engineSpeed * ENGINE_THRUST_SCALE);
+        float maxSpeed = (float) Math.min(engineSpeed * ENGINE_SPEED_TO_MAX_SPEED,
+                MAX_AIR_SPEED_MPS);
+        if (maxSpeed > 0f) {
+            double forwardSpeedMps = Math.max(0.0, velocityX * forwardX + velocityY * forwardY
+                    + velocityZ * forwardZ) * TICKS_PER_SECOND;
+            thrust *= (float) clamp((1.0 - forwardSpeedMps / maxSpeed) / 0.25, 0.0, 1.0);
+        }
+
+        double windX = 0.0;
+        double windZ = 0.0;
+        float windStat = properties.get(VehicleStat.WIND);
+        if (Float.isFinite(windStat) && windStat != 0f) {
+            float mass = Math.max(0.1f, properties.get(VehicleStat.MASS));
+            double windStrength = windStat * 0.015;
+            windX = cosNoise(tickCount / 20.0 / mass) * windStrength;
+            windZ = cosNoise(tickCount / 21.0 / mass) * windStrength;
+        }
+
+        // Native steering is left-positive; the aero model uses right-positive roll/yaw axes.
+        float controlledPitch = hasControl ? clamp(pitchInput, -1f, 1f) : 0f;
+        float rollInput = !hasControl ? 0f
+                : advanced ? clamp(control.roll(), -1f, 1f) : clamp(-control.steer(), -1f, 1f);
+        float yawInput = !hasControl ? 0f
+                : advanced ? clamp(control.yaw(), -1f, 1f) : clamp(-control.steer(), -1f, 1f);
+        double maxYawRate = rateStat(VehicleStat.YAW_SPEED, aeroConfig.yawResponse() * 2.5);
+        double maxPitchRate = rateStat(VehicleStat.PITCH_SPEED,
+                aeroConfig.pitchResponse() * 5.0);
+        double maxRollRate = rollRateStat(aeroConfig);
+        FixedWingAeroModel.step(aeroConfig, aeroState, velocityX, velocityY, velocityZ,
+                yaw, pitch, roll, controlledPitch, yawInput, rollInput, thrust,
+                assist, windX, 0.0, windZ, maxYawRate, maxPitchRate, maxRollRate);
+
+        double yawStep = aeroState.omegaYawDegPerTick();
+        double pitchStep = aeroState.omegaPitchDegPerTick();
+        double rollStep = aeroState.omegaRollDegPerTick();
+        if (bodyAttitude != null) {
+            bodyAttitude = bodyAttitude.step(yawStep, pitchStep, rollStep);
+            var attitude = bodyAttitude.angles(yaw, pitch, roll);
+            yaw = attitude.yaw();
+            // Body-axis mode deliberately allows pitch past vertical (Jagger / aerobatics).
+            pitch = attitude.pitch();
+            roll = attitude.roll();
+        } else {
+            yaw = wrapDegrees((float) (yaw + yawStep));
+            pitch = clamp((float) (pitch + pitchStep), -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+            roll = wrapDegrees((float) (roll + rollStep));
+        }
+        computeForwardDirection();
+        velocityX += aeroState.accelX();
+        velocityY += aeroState.accelY();
+        velocityZ += aeroState.accelZ();
+        lastY = y;
+        lastYInitialized = true;
+    }
+
+    /**
+     * Reads a pack-declared maximum angular rate, falling back to the aero template only when the
+     * legacy stat is missing or unusable. The value mirrors the same pack field reported by
+     * {@link AdvancedControls} to external flight-control providers.
+     */
+    private double rateStat(VehicleStat stat, double fallback) {
+        float value = properties.get(stat);
+        return Float.isFinite(value) && value > 0f ? value : fallback;
+    }
+
+    /** Pack {@code rollFactor} converted to degrees per tick, matching the Jagger capability. */
+    private double rollRateStat(FixedWingAeroConfig config) {
+        float rollFactor = properties.get(VehicleStat.ROLL_FACTOR);
+        if (!Float.isFinite(rollFactor) || rollFactor <= 0f) {
+            return config.rollResponse() * 8.0;
+        }
+        return AdvancedControls.rollRate(rollFactor);
     }
 
     private void updateVelocity(boolean inWater, boolean inLava, float effectivePower, boolean assist,
@@ -1474,6 +1628,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         pressingX.reset(saved.pressingX());
         pressingY.reset(saved.pressingY());
         pressingZ.reset(saved.pressingZ());
+        aeroState.reset();
         lastY = y;
         lastYInitialized = true;
     }
@@ -1549,6 +1704,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         onGround = !retainShipFlight;
         if (retainShipFlight) velocityY = Math.max(0, velocityY);
         else if (spaceshipLimits != null) velocityX = velocityZ = 0;
+        if (isAirplane()) {
+            // Fixed-wing rotational momentum never survives a touchdown.
+            aeroState.reset();
+        }
     }
 
     @Override
@@ -1574,6 +1733,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         if (helicopterAssist != null) {
             helicopterAssist.reset();
         }
+        aeroState.reset();
         velocityX = 0.0;
         velocityY = 0.0;
         velocityZ = 0.0;
