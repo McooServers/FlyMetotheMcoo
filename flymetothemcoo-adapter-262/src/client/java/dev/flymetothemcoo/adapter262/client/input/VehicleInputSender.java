@@ -151,6 +151,10 @@ public final class VehicleInputSender {
                     ClientPlayNetworking.send(new VehicleNetworking.ProgramControl(frame,SAMPLE_SINK.boost,SAMPLE_SINK.program));
                 } else if (SAMPLE_SINK.boost && ClientPlayNetworking.canSend(VehicleNetworking.ShipBoostPayload.TYPE)) {
                     ClientPlayNetworking.send(new VehicleNetworking.ShipBoostPayload(frame));
+                } else if (SAMPLE_SINK.coast && !SAMPLE_SINK.boost && SAMPLE_SINK.spaceshipBody
+                        && SAMPLE_SINK.throttle == 0 && SAMPLE_SINK.longitudinal == 0 && SAMPLE_SINK.lateral == 0
+                        && ClientPlayNetworking.canSend(VehicleNetworking.ShipCoastPayload.TYPE)) {
+                    ClientPlayNetworking.send(new VehicleNetworking.ShipCoastPayload(frame));
                 } else ClientPlayNetworking.send(frame);
             } else if (SAMPLE_SINK.rotor && rotorChannel()
                     && VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(state.flightParams.flightProfile())) {
@@ -561,10 +565,11 @@ public final class VehicleInputSender {
         }
         private boolean spaceship;
         private boolean spaceshipBody;
-        private boolean boost;
+        private boolean boost, coast;
         private dev.flymetothemcoo.api.ShipProgram program;
         @Override public void setShipProgram(dev.flymetothemcoo.api.ShipProgram value) { program = value; }
 
+        @Override public void coastSpaceship() { coast = spaceship; }
         @Override public void boostSpaceship() { boost = spaceship; }
         @Override public void retainShipFlight() { brake = spaceship; }
         private float longitudinal;
@@ -587,6 +592,7 @@ public final class VehicleInputSender {
             rotor = false;
             absolute = false;
             spaceship = false;
+            coast = false;
             program = null;
             boost = false;
             lateral = 0f;

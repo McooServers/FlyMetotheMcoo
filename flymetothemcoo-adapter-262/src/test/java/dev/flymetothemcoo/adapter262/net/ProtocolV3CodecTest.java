@@ -147,6 +147,8 @@ class ProtocolV3CodecTest {
         var id = java.util.UUID.randomUUID();
         var axes = new VehicleNetworking.ControlAxesPayload(123,id,.5f,0,0,0,true);
         var frame = new VehicleNetworking.ControlSpaceshipAxesPayload(axes,.7f,.3f,true);
+        var coast = new VehicleNetworking.ShipCoastPayload(frame);
+        assertEquals(coast,roundTrip(VehicleNetworking.ShipCoastPayload.CODEC,coast));
         for (var stage : ShipProgram.Phase.values()) {
             var program = new ShipProgram(stage,.37f);
             var input = new VehicleNetworking.ProgramControl(frame,true,program);

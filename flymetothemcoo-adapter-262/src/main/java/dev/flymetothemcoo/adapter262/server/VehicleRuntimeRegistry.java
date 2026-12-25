@@ -125,6 +125,10 @@ public final class VehicleRuntimeRegistry {
                 (p, context) -> context.server().execute(() ->
                         handleInput(context.player(), p.frame().axes().instanceId(),
                                 p.frame().toInput(), false, 0, p.boost(), p.program())));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ShipCoastPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleInput(context.player(), payload.frame().axes().instanceId(),
+                                payload.frame().toInput().coastSpaceship())));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ShipBoostPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.frame().axes().instanceId(),

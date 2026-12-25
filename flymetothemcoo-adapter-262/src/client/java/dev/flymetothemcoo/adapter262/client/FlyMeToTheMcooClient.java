@@ -193,6 +193,10 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
      * The registry clears its tracked states on disconnect, so queries naturally become empty.
      */
     private static final class ClientQueryBridge implements ClientQueryBackend {
+        @Override public boolean shipCoastAvailable() {
+            return Minecraft.getInstance().getConnection() != null
+                    && ClientPlayNetworking.canSend(VehicleNetworking.ShipCoastPayload.TYPE);
+        }
         @Override public boolean collectiveAvailable() {
             return Minecraft.getInstance().getConnection() != null && ClientPlayNetworking.canSend(VehicleNetworking.CollectiveControl.TYPE);
         }

@@ -532,7 +532,7 @@ public final class McooFlightSimCompat {
         private boolean rotor;
         boolean absolute;
         private boolean spaceship;
-        boolean boost;
+        boolean boost, coast;
         dev.flymetothemcoo.api.ShipProgram program;
         boolean brake;
 
@@ -553,6 +553,7 @@ public final class McooFlightSimCompat {
             rotor = rotorAxes;
             absolute = false;
             spaceship = spaceshipAxes;
+            coast = false;
             boost = false;
             program = null;
             lateral = clamp(sideways);
@@ -569,6 +570,7 @@ public final class McooFlightSimCompat {
                 ((AdvancedVehicleInputSink) target).setSpaceshipAxes(throttle, horizontal, pitch, roll,
                         longitudinal, lateral);
                 if (boost) ((AdvancedVehicleInputSink) target).boostSpaceship();
+                if (coast) ((AdvancedVehicleInputSink) target).coastSpaceship();
                 if (brake) ((AdvancedVehicleInputSink) target).retainShipFlight();
                 if (program != null) ((AdvancedVehicleInputSink) target).setShipProgram(program);
             } else if (absolute) {
@@ -595,6 +597,7 @@ public final class McooFlightSimCompat {
             setRotorAxes(collective,yaw,pitch,roll,0);
             absolute = true;
         }
+        @Override public void coastSpaceship() { coast = true; }
         @Override public void boostSpaceship() { boost = true; }
         @Override public void retainShipFlight() { brake = true; }
         @Override public void setShipProgram(dev.flymetothemcoo.api.ShipProgram value) { program = value; }

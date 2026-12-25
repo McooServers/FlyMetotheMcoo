@@ -8,7 +8,23 @@ package dev.flymetothemcoo.core;
 public record VehicleInput(int seq, float throttle, float steer, float pitch, boolean brake,
                            float yaw, float roll, boolean advanced, boolean bodyAxes,
                            boolean rotorAxes, float lateral, boolean spaceshipAxes, float longitudinal,
-                           boolean handbrake) {
+                           boolean handbrake, boolean shipCoast) {
+    /** Preserve the original constructor and default all existing controls to powered tracking. */
+    public VehicleInput(int seq, float throttle, float steer, float pitch, boolean brake,
+                        float yaw, float roll, boolean advanced, boolean bodyAxes,
+                        boolean rotorAxes, float lateral, boolean spaceshipAxes, float longitudinal,
+                        boolean handbrake) {
+        this(seq, throttle, steer, pitch, brake, yaw, roll, advanced, bodyAxes, rotorAxes, lateral,
+                spaceshipAxes, longitudinal, handbrake, false);
+    }
+
+    /** Mark only pure rotational body-axis ship frames for coast. */
+    public VehicleInput coastSpaceship() {
+        if (!spaceshipAxes || !bodyAxes || throttle != 0 || lateral != 0 || longitudinal != 0) return this;
+        return new VehicleInput(seq, throttle, steer, pitch, brake, yaw, roll, advanced, bodyAxes,
+                rotorAxes, lateral, spaceshipAxes, longitudinal, handbrake, true);
+    }
+
     public static final float MAX_AXIS = 1f;
 
     /** Source-compatible constructor for the pre-handbrake 13-component payload. */
@@ -65,7 +81,7 @@ public record VehicleInput(int seq, float throttle, float steer, float pitch, bo
     public VehicleInput retainShipFlight() {
         if (!spaceshipAxes || !bodyAxes) return this;
         return new VehicleInput(seq, throttle, steer, pitch, true, yaw, roll, advanced, bodyAxes,
-                rotorAxes, lateral, spaceshipAxes, longitudinal, handbrake);
+                rotorAxes, lateral, spaceshipAxes, longitudinal, handbrake, shipCoast);
     }
 
     /** Apply the per-session interpretation after server validation of the existing axes payload. */
@@ -79,7 +95,7 @@ public record VehicleInput(int seq, float throttle, float steer, float pitch, bo
     /** Returns a copy with the handbrake bit replaced; all other channels are preserved. */
     public VehicleInput withHandbrake(boolean handbrake) {
         return new VehicleInput(seq, throttle, steer, pitch, brake, yaw, roll, advanced, bodyAxes,
-                rotorAxes, lateral, spaceshipAxes, longitudinal, handbrake);
+                rotorAxes, lateral, spaceshipAxes, longitudinal, handbrake, shipCoast);
     }
 
     /**
@@ -108,14 +124,14 @@ public record VehicleInput(int seq, float throttle, float steer, float pitch, bo
         return advanced
                 ? new VehicleInput(seq, clamp(throttle), 0f, clamp(pitch), brake,
                         clamp(yaw), clamp(roll), true, bodyAxes, rotorAxes, clamp(lateral),
-                        spaceshipAxes, clamp(longitudinal), handbrake)
+                        spaceshipAxes, clamp(longitudinal), handbrake, shipCoast)
                 : new VehicleInput(seq, clamp(throttle), clamp(steer), clamp(pitch), brake,
                         handbrake);
     }
 
     public boolean isIdle() {
         return throttle == 0f && steer == 0f && pitch == 0f && yaw == 0f && roll == 0f
-                && lateral == 0f && longitudinal == 0f && !brake && !handbrake;
+                && lateral == 0f && longitudinal == 0f && !brake && !handbrake && !shipCoast;
     }
 
     private static float clamp(float value) {

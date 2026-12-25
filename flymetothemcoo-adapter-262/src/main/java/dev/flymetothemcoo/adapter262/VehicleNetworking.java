@@ -47,6 +47,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ControlSpaceshipAxesPayload.TYPE,
                 ControlSpaceshipAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ShipBoostPayload.TYPE, ShipBoostPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ShipCoastPayload.TYPE, ShipCoastPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ProgramControl.TYPE, ProgramControl.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProgramState.TYPE, ProgramState.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
@@ -468,6 +469,13 @@ public final class VehicleNetworking {
         public static final StreamCodec<RegistryFriendlyByteBuf, ShipThrottleCut> CODEC =
                 ProxyTelemetryCodec.SHIP_THROTTLE_CUT;
         @Override public Type<ShipThrottleCut> type() { return TYPE; }
+    }
+    public record ShipCoastPayload(ControlSpaceshipAxesPayload frame) implements CustomPacketPayload {
+        public static final Type<ShipCoastPayload> TYPE =
+                new Type<>(VehicleProtocol.v4("control_spaceship_coast"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ShipCoastPayload> CODEC =
+                VehicleControlCodec.CONTROL_SPACESHIP_AXES.map(ShipCoastPayload::new, ShipCoastPayload::frame);
+        @Override public Type<ShipCoastPayload> type() { return TYPE; }
     }
     public record ShipBoostPayload(ControlSpaceshipAxesPayload frame) implements CustomPacketPayload {
         public static final Type<ShipBoostPayload> TYPE =

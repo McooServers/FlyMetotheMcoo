@@ -15,6 +15,27 @@ class SpaceshipPhysicsTest {
     private static final double GROUND = 64;
 
     @Test
+    void coastPreservesWorldMotionWhileTurningAndReleasesToPackBraking() {
+        var ship = solver(false,100);
+        step(ship,40,nativeInput(1,0,0),false);
+        var drive = VehicleInput.spaceship(0,0,0,0,0,1);
+        step(ship,30,drive,false);
+        double vz = ship.vz();
+        assertTrue(vz > 1);
+        var coast = VehicleInput.spaceship(1,0,1,0,0,0).retainShipFlight().coastSpaceship().clamped();
+        assertTrue(coast.shipCoast() && coast.brake());
+        assertFalse(drive.coastSpaceship().shipCoast());
+        assertFalse(coast.holdAxes().shipCoast());
+        step(ship,90,coast,false);
+        assertEquals(vz,ship.vz(),1e-5);
+        assertEquals(0,ship.vx(),1e-5);
+        step(ship,1,drive,false);
+        assertTrue(ship.vz() > 0 && ship.vz() < vz);
+        step(ship,50,drive,false);
+        assertTrue(ship.vz() < 0);
+    }
+
+    @Test
     void liftFollowsRoofAndDescentFollowsBelly() {
         for (int sign : new int[]{1,-1}) {
             var ship = solver(false,100,Map.of("rollFactor",30f));
@@ -36,6 +57,19 @@ class SpaceshipPhysicsTest {
             assertEquals(-8*sign,nose.vz()*20,.02);
             assertEquals(0,nose.vy(),1e-5);
         }
+    }
+
+    @Test
+    void coastDoesNotRestoreVelocityAfterCollision() {
+        var ship = solver(false,100);
+        step(ship,40,nativeInput(1,0,0),false);
+        step(ship,30,VehicleInput.spaceship(0,0,0,0,0,1),false);
+        var coast = VehicleInput.spaceship(1,0,0,0,0,0).retainShipFlight().coastSpaceship();
+        step(ship,1,coast,false);
+        assertTrue(ship.vz() > 1);
+        ship.resolveCollision(ship.x(),ship.y(),ship.z(),1,1,0,false);
+        step(ship,10,coast,false);
+        assertEquals(0,ship.vz(),.001);
     }
 
     @Test
