@@ -172,8 +172,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
         longitudinal.update(state, resolved, sample, axle.lateralAcceleration(),
                 hasControl, powered, throttle, linear, brakePedal, handbrakePedal,
-                driftHandling, spinning, inWater, input.brakePressure(), forwardSpeed,
-                lateralSpeed, surfaceGripMultiplier, tractionScale, rearSurface);
+                driftHandling, spinning, input.drift(), axle.spinRateDeg(), inWater,
+                input.brakePressure(), forwardSpeed, lateralSpeed, surfaceGripMultiplier,
+                tractionScale, rearSurface);
 
         axle.update(state, resolved, sample, longitudinal.driveForces(), rawSteer, hasControl,
                 brakePedal, handbrakePedal, input.wheelSteering(), inWater, input.inLava(),

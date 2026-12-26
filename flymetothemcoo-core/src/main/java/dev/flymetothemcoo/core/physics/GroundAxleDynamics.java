@@ -61,6 +61,10 @@ final class GroundAxleDynamics {
         return drift.spinning;
     }
 
+    double spinRateDeg() {
+        return drift.rate;
+    }
+
     float lateralAcceleration() {
         return (float) drift.lateralAcceleration;
     }
@@ -104,13 +108,18 @@ final class GroundAxleDynamics {
 
         // Unified physical drift intent: either the driver physically pulls the handbrake or a
         // provider requests the drift model. The transport drift flag is an intent input only and
-        // never selects a different grip formula on its own.
+        // never selects a different grip formula on its own. A sideways slide with the handbrake
+        // still held is judged by total speed so the DRIFT/SPIN model does not drop the car back
+        // to GRIP just because the forward velocity projection passes through zero.
         boolean groundedContext = state.onGround && !inWater && !inLava;
+        double slideSpeed = Math.hypot(forwardSpeed, lateralSpeed);
+        boolean stillMovingForHandbrake = forwardSpeed > -REVERSE_STOP_EPSILON_MPS
+                && slideSpeed > DRIFT_HANDBRAKE_MIN_FORWARD_MPS;
         boolean requestIntent = driftRequest && hasControl && groundedContext && !launchRequest
-                && forwardSpeed > 0
-                && (!handbrakePedal || forwardSpeed > DRIFT_HANDBRAKE_MIN_FORWARD_MPS);
+                && (forwardSpeed > 0 || (handbrakePedal && stillMovingForHandbrake))
+                && (!handbrakePedal || stillMovingForHandbrake);
         boolean handbrakeIntent = hasControl && groundedContext && handbrakePedal
-                && !launchRequest && forwardSpeed > DRIFT_HANDBRAKE_MIN_FORWARD_MPS;
+                && !launchRequest && stillMovingForHandbrake;
         boolean activeDrift = !spinning && (requestIntent || handbrakeIntent);
         boolean dynamicThisTick;
         boolean recovering = false;
@@ -124,7 +133,7 @@ final class GroundAxleDynamics {
                 state.driftCarryover = true;
             }
             boolean releasedSlide = state.driftCarryover
-                    && forwardSpeed > DRIFT_CARRY_MIN_FORWARD_MPS
+                    && Math.hypot(forwardSpeed, lateralSpeed) > DRIFT_CARRY_MIN_FORWARD_MPS
                     && groundedContext && !launchRequest && !state.reversing
                     && !drift.hasRecovered(lateralSpeed, forwardSpeed, state.smoothedSteer);
             dynamicThisTick = activeDrift || releasedSlide;

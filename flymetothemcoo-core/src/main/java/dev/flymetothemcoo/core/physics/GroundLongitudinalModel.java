@@ -124,9 +124,9 @@ final class GroundLongitudinalModel {
                 GroundTerrainSample sample, float driftLateralAcceleration,
                 boolean hasControl, boolean powered, float throttle, boolean linear,
                 boolean brakePedal, boolean handbrakePedal, boolean driftHandling,
-                boolean spinning, boolean inWater, float brakePressure, double forwardSpeed,
-                double lateralSpeed, double surfaceGripMultiplier, double tractionScale,
-                double rearSurface) {
+                boolean spinning, boolean driftRequest, double spinRateDeg, boolean inWater,
+                float brakePressure, double forwardSpeed, double lateralSpeed,
+                double surfaceGripMultiplier, double tractionScale, double rearSurface) {
         GroundPhysicsConfig config = resolved.raw();
         GroundEffectiveTuning tuning = resolved.effective();
         float effectivePower = powered ? state.enginePower.getSmooth() : 0f;
@@ -143,11 +143,13 @@ final class GroundLongitudinalModel {
 
         // W + Space or W + Shift launch control: hold either brake at a standstill, build charge
         // and spin the rear wheels, then release the brake while still on the throttle to launch.
-        // Every value comes from the pack config; nothing branches on a vehicle id.
+        // Every value comes from the pack config; nothing branches on a vehicle id. Entry uses the
+        // total planar speed so a sideways slide whose forward projection crosses zero cannot
+        // hijack the launch-control hold mid-drift.
         boolean launchBrake = handbrakePedal || brakePedal;
         boolean launchRequest = !spinning && config.launchControlEnabled() && state.onGround
                 && hasControl && powered && pressure == 0 && launchBrake && throttle > 0.5f
-                && Math.abs(forwardSpeed) < LAUNCH_MAX_ENTRY_SPEED_MPS;
+                && Math.hypot(forwardSpeed, lateralSpeed) < LAUNCH_MAX_ENTRY_SPEED_MPS;
         boolean launchRelease = state.launching && state.onGround && hasControl && powered
                 && pressure == 0 && !handbrakePedal && !brakePedal && throttle > 0.1f
                 && state.launchCharge >= LAUNCH_MIN_RELEASE_CHARGE;
@@ -276,20 +278,64 @@ final class GroundLongitudinalModel {
         // resolves one DriveForces request; the calibrated envelope covers the requested
         // acceleration and the drive scale maps delivered force back to acceleration.
         if (spinning) {
-            float demand = powered && spinBrake == 0 && !handbrakePedal
-                    ? config.acceleration() * Math.max(0, throttle) : 0f;
-            // The spin/scrub model keeps the raw driftGrip envelope: friction-envelope
-            // calibration belongs to the straight-line drive path, not sliding tyre capacity.
-            driveForces.resolve(resolved.effectiveDrivetrain(), config, sample, (float) state.y,
-                    (float) incomingForward, driftLateralAcceleration, demand, (float) spinBrake,
-                    handbrakePedal, tuning.downforceFront(), tuning.downforceRear(),
-                    tuning.lsdPreload(), true, 1f, false);
+            float demand;
+            if (driftRequest) {
+                demand = powered && spinBrake == 0 && !handbrakePedal
+                        ? config.acceleration() * Math.max(0, throttle) : 0f;
+                driveForces.resolve(resolved.effectiveDrivetrain(), config, sample, (float) state.y,
+                        (float) incomingForward, driftLateralAcceleration, demand, (float) spinBrake,
+                        handbrakePedal, tuning.downforceFront(), tuning.downforceRear(),
+                        tuning.lsdPreload(), true, 1f, false);
+            } else {
+                // Native keyboard release: the drift request is gone while the throttle stays
+                // held. Converge the SPIN drive demand inside the current recovery contact budget
+                // so the lateral friction circle is restored, excessSpeed drains, and the car
+                // settles through SPIN -> DRIFT -> GRIP without a hard reset.
+                boolean tractive = powered && spinBrake == 0 && !handbrakePedal && throttle > 0.05f;
+                float envelope = resolved.frictionEnvelope();
+                double fraction = spinRecoveryFraction(lateralSpeed, spinRateDeg);
+                if (tractive) {
+                    // Probe the recovery contact budget first, then request only a safe fraction
+                    // of it so lateral grip remains available while the slide settles.
+                    driveForces.resolve(resolved.effectiveDrivetrain(), config, sample,
+                            (float) state.y, (float) incomingForward, driftLateralAcceleration,
+                            0f, (float) spinBrake, handbrakePedal, tuning.downforceFront(),
+                            tuning.downforceRear(), tuning.lsdPreload(), false, envelope, false);
+                    double budget = spinRecoveryBudget(resolved.effectiveDrivetrain());
+                    demand = (float) (budget * fraction * clamp(throttle, 0f, 1f));
+                } else {
+                    demand = 0f;
+                }
+                driveForces.resolve(resolved.effectiveDrivetrain(), config, sample, (float) state.y,
+                        (float) incomingForward, driftLateralAcceleration, demand, (float) spinBrake,
+                        handbrakePedal, tuning.downforceFront(), tuning.downforceRear(),
+                        tuning.lsdPreload(), false, envelope, false);
+                if (demand > 0f) {
+                    // Positive drive shifts load off the driven front axle of AWD/FWD cars, so
+                    // verify the request against the final resolved capacities and converge once.
+                    for (int attempt = 0; attempt < 2; attempt++) {
+                        double ratio = spinRecoveryRequestRatio(resolved.effectiveDrivetrain());
+                        if (ratio <= fraction + 1.0E-4 || ratio <= 0.0) {
+                            break;
+                        }
+                        demand *= (float) (fraction / ratio);
+                        driveForces.resolve(resolved.effectiveDrivetrain(), config, sample,
+                                (float) state.y, (float) incomingForward,
+                                driftLateralAcceleration, demand, (float) spinBrake, handbrakePedal,
+                                tuning.downforceFront(), tuning.downforceRear(),
+                                tuning.lsdPreload(), false, envelope, false);
+                    }
+                }
+            }
             state.drivetrainYawRateDeg = 0.0;
         } else {
             double scale = resolved.driveForceScale();
             // Linear cruise/target requests are speed deltas; invert the output gain so the
-            // delivered acceleration reproduces the configured cruise profile exactly.
-            float forceDemand = (float) (linear ? driveDemand / scale : driveDemand);
+            // delivered acceleration reproduces the configured cruise profile exactly. A powered
+            // handbrake request carries the same calibrated 0.35 drive budget and must not receive
+            // an extra LSD drive-force multiplication.
+            float forceDemand = (float) (linear || poweredHandbrake
+                    ? driveDemand / scale : driveDemand);
             double steerRatio = speedRatio(config, forwardSpeed);
             double highSpeed = 1.0 - config.turnRateHighSpeedFactor() * steerRatio;
             double yawRateRadians = Math.toRadians(
@@ -380,6 +426,62 @@ final class GroundLongitudinalModel {
         this.directionalBrake = directionalBrake;
         this.forwardDrive = forwardDrive;
         this.poweredHandbrake = poweredHandbrake;
+    }
+
+    /**
+     * Maximum total drive demand (m/s²) that keeps every driven wheel's requested force within its
+     * current recovery contact capacity under the already-resolved {@link DriveForces} state.
+     */
+    private double spinRecoveryBudget(DriveLayout layout) {
+        double frontShare = layout.frontTorqueRatio();
+        double budget = Double.POSITIVE_INFINITY;
+        if (frontShare > 0) {
+            double weak = Math.min(driveForces.capacity(0), driveForces.capacity(1));
+            budget = Math.min(budget, 2.0 * weak / frontShare);
+        }
+        double rearShare = 1.0 - frontShare;
+        if (rearShare > 0) {
+            double weak = Math.min(driveForces.capacity(2), driveForces.capacity(3));
+            budget = Math.min(budget, 2.0 * weak / rearShare);
+        }
+        return Double.isFinite(budget) && budget > 0 ? budget : 0.0;
+    }
+
+    /** Maximum per-wheel request-to-capacity ratio across the driven axles. */
+    private double spinRecoveryRequestRatio(DriveLayout layout) {
+        double ratio = 0.0;
+        if (layout.frontTorqueRatio() > 0) {
+            ratio = Math.max(ratio, spinRecoveryRequestRatio(0));
+            ratio = Math.max(ratio, spinRecoveryRequestRatio(1));
+        }
+        if (layout.frontTorqueRatio() < 1f) {
+            ratio = Math.max(ratio, spinRecoveryRequestRatio(2));
+            ratio = Math.max(ratio, spinRecoveryRequestRatio(3));
+        }
+        return ratio;
+    }
+
+    private double spinRecoveryRequestRatio(int wheel) {
+        double capacity = driveForces.capacity(wheel);
+        if (!(capacity > 0.0) || !Double.isFinite(capacity)) {
+            return 0.0;
+        }
+        return Math.abs(driveForces.request(wheel)) / capacity;
+    }
+
+    /**
+     * Traction-control fraction for SPIN recovery without a drift request. While the car is still
+     * sliding sideways or rotating fast only the base tractive assist is allowed so almost the
+     * whole tyre friction circle stays available for lateral recovery; once the slide and yaw rate
+     * settle the assist ramps up smoothly so a backwards slide can be pulled through zero and the
+     * car driven forward again.
+     */
+    private static double spinRecoveryFraction(double lateral, double rateDeg) {
+        double lateralSlip = clamp((Math.abs(lateral) - 0.35) / 8.0, 0.0, 1.0);
+        double yawSlip = clamp((Math.abs(rateDeg) - 5.0) / 120.0, 0.0, 1.0);
+        double settled = 1.0 - Math.max(lateralSlip, yawSlip);
+        double gate = settled * settled * (3.0 - 2.0 * settled);
+        return 0.30 + 0.65 * gate;
     }
 
     private double cruise(GroundPhysicsConfig config, GroundEffectiveTuning tuning, double speed,

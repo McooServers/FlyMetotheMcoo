@@ -18,15 +18,27 @@ package dev.flymetothemcoo.core.physics;
 final class DriftDynamics {
     private static final double SPIN_ANGLE = Math.toRadians(78);
     private static final double MIN_SPIN_SPEED = 8.0;
+    /**
+     * Sustained oversteer beyond {@code SPIN_ANGLE} required before locking into SPIN. Short
+     * handbrake drifts and immediate countersteer stay in DRIFT instead of latching a spin.
+     */
+    private static final double SPIN_ONSET_SECONDS = 0.85;
+    /** Slip-angle ceiling when SPIN is not allowed on this tick. */
+    private static final double NON_SPIN_BETA_LIMIT = 1.12;
+    /** Released slides above this slip angle unwind at a bounded rate instead of snapping. */
+    private static final double RELEASED_BETA_SMOOTH_LIMIT = 0.15;
+    /** Maximum slip-angle unwind rate (rad/s) while a released slide settles. */
+    private static final double RELEASED_BETA_UNWIND_RATE = 0.8;
     double blend;
     double forward, side, rate, spinYawRate, lateralAcceleration;
     boolean spinning;
-    private double release, reversal, previousSteer;
+    private double release, reversal, previousSteer, spinOnset;
     private final AxleGrip axles = new AxleGrip();
 
     void reset() {
         spinning = false;
         rate = spinYawRate = lateralAcceleration = release = blend = reversal = previousSteer = 0;
+        spinOnset = 0;
         forward = side = 0;
     }
 
@@ -140,6 +152,7 @@ final class DriftDynamics {
             spinning = false;
             lateralAcceleration = 0;
             release = reversal = previousSteer = 0;
+            spinOnset = 0;
         }
         blend = 1;
     }
@@ -317,15 +330,37 @@ final class DriftDynamics {
                     : beta - powerSlide * (beta - Math.clamp(beta, -.85, .85));
             double oldBeta = beta;
             beta += ((omega + (frontForce + rearForce) * .18) * blend - resistance * damping) * dt;
-            double bound = !allowSpin ? 1.12 : powerSlide > 0 ? Math.PI / 2
-                    : Math.min(Math.PI, Math.max(1.12, Math.abs(oldBeta)));
-            beta = Math.clamp(beta, -bound, bound);
-            if (powerSlide > 0 && Math.abs(beta) >= SPIN_ANGLE && omega * beta > 0) spinning = true;
+            double bound = !allowSpin ? NON_SPIN_BETA_LIMIT : powerSlide > 0 ? Math.PI / 2
+                    : Math.min(Math.PI, Math.max(NON_SPIN_BETA_LIMIT, Math.abs(oldBeta)));
+            double previousMagnitude = Math.abs(oldBeta);
+            if (released && drive > 0.05 && previousMagnitude > RELEASED_BETA_SMOOTH_LIMIT) {
+                // Unwinding a powered released slide must not snap its heading/velocity in one
+                // tick: bound both growth and the magnitude decay rate through DRIFT recovery.
+                double sign = Math.signum(beta == 0.0 ? oldBeta : beta);
+                double minimumMagnitude = Math.max(0.0,
+                        previousMagnitude - RELEASED_BETA_UNWIND_RATE * dt);
+                double unwound = Math.min(previousMagnitude,
+                        Math.max(Math.abs(beta), minimumMagnitude));
+                beta = sign * unwound;
+            } else {
+                beta = Math.clamp(beta, -bound, bound);
+            }
             double speedLoss = handbrake ? (drive > .05 ? .03 * rearSurface : .25 * rearSurface) : 0;
             double slipDrag = drive > .05 ? .26 : .32;
             magnitude *= Math.exp(-dt * Math.abs(beta) * (slipDrag + speedLoss));
             speed = magnitude * Math.cos(beta);
             lateral = magnitude * Math.sin(beta);
+        }
+        boolean highOversteer = powerSlide > 0 && Math.abs(beta) >= SPIN_ANGLE
+                && omega * beta > 0;
+        if (highOversteer) {
+            spinOnset += dt * 4;
+            if (spinOnset >= SPIN_ONSET_SECONDS) {
+                spinning = true;
+                spinOnset = 0;
+            }
+        } else {
+            spinOnset = 0;
         }
         forward = speed;
         side = lateral;
