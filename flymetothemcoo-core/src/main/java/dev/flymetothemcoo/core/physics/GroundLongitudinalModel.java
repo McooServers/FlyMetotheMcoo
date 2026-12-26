@@ -5,13 +5,14 @@ import dev.flymetothemcoo.core.ia.VehicleStat;
 
 /**
  * Longitudinal ground model: engine/fuel smoothing, launch control, throttle/reverse/brake/
- * handbrake/coast forces, the opt-in drivetrain traction overlay, water drag, speed clamp and
- * standstill convergence.
+ * handbrake/coast forces, the unified four-wheel drive / LSD traction path, water drag, speed
+ * clamp and standstill convergence.
  *
- * <p>All results are written to pre-allocated scratch fields so the 20 Hz tick stays
- * allocation-free. Launch control and the drivetrain overlay intentionally keep the exact
- * Stage 1-2 historical formulas (including the {@code 0.50} drivetrain acceleration blend and the
- * null-drivetrain legacy path).</p>
+ * <p>Stage 3 converges every vehicle onto a single drivetrain force path: throttle acceleration
+ * is always resolved through {@link DriveForces} with the resolved
+ * {@link GroundResolvedConfig#effectiveDrivetrain()} layout and calibrated friction envelope.
+ * The pre-Stage-3 scalar acceleration + {@code 0.50} overlay is gone. All results are written to
+ * pre-allocated scratch fields so the 20 Hz tick stays allocation-free.</p>
  */
 final class GroundLongitudinalModel {
     private static final float TICKS_PER_SECOND = 20.0f;
@@ -29,11 +30,10 @@ final class GroundLongitudinalModel {
     private static final float LAUNCH_ENGINE_GAIN = 0.55f;
     private static final float LAUNCH_WHEEL_SPIN_DEG_PER_SECOND = 90.0f;
     private static final float MAX_BODY_PITCH_DEG = 6.0f;
-    private static final float DRIVETRAIN_ACCEL_GAIN = 0.50f;
     private static final float DRIVETRAIN_YAW_GAIN = 14.0f;
     private static final float DRIVETRAIN_MAX_YAW_RATE_DEG = 40.0f;
 
-    /** Reused every tick; no allocation on the opt-in drivetrain hot path. */
+    /** Reused every tick; no allocation on the hot path. */
     private final DriveForces driveForces = new DriveForces();
 
     private double forwardSpeed;
@@ -129,6 +129,7 @@ final class GroundLongitudinalModel {
         GroundPhysicsConfig config = resolved.raw();
         GroundEffectiveTuning tuning = resolved.effective();
         float effectivePower = powered ? state.enginePower.getSmooth() : 0f;
+        float drivePower = Math.max(resolved.drivePowerFloor(), effectivePower);
         incomingForward = forwardSpeed;
         pressure = linear && Float.isFinite(brakePressure)
                 ? clamp(brakePressure, 0, 1) : 0;
@@ -211,7 +212,9 @@ final class GroundLongitudinalModel {
         }
 
         boolean forwardDrive = false;
+        boolean driveActive = false;
         double directionalBrake = 0;
+        double driveDemand = 0;
         if (hasControl && powered && (!handbrakePedal || poweredHandbrake) && !brakePedal
                 && !inhibitDrive) {
             double pedalBrake = config.braking() * SECONDS_PER_TICK * tractionScale
@@ -223,18 +226,22 @@ final class GroundLongitudinalModel {
                     forwardSpeed = moveTowardZero(forwardSpeed, pedalBrake);
                 } else {
                     forwardDrive = true;
+                    driveActive = true;
                     if (poweredHandbrake) {
                         // Partial drive while the rear tyres are deliberately sliding: enough to
                         // hold a long, linked drift, never enough to overpower the handbrake drag.
-                        forwardSpeed += config.acceleration() * throttle * 0.35
-                                * Math.max(0.15, effectivePower) * SECONDS_PER_TICK * tractionScale
+                        // The drift scrub path keeps the legacy low-power floor so linked slides
+                        // feel identical before and after the single-track convergence.
+                        driveDemand = config.acceleration() * throttle * 0.35
+                                * Math.max(0.15f, effectivePower) * tractionScale
                                 * tuning.torqueCurveFactor(speedRatio(config, forwardSpeed));
                     } else if (linear) {
-                        forwardSpeed = cruise(config, tuning, forwardSpeed, throttle,
+                        double desired = cruise(config, tuning, forwardSpeed, throttle,
                                 config.maxForwardSpeed(), tractionScale);
+                        driveDemand = (desired - forwardSpeed) / SECONDS_PER_TICK;
                     } else {
-                        forwardSpeed += config.acceleration() * throttle * Math.max(0.15, effectivePower)
-                                * SECONDS_PER_TICK * tractionScale
+                        driveDemand = config.acceleration() * throttle
+                                * drivePower * tractionScale
                                 * tuning.torqueCurveFactor(speedRatio(config, forwardSpeed));
                     }
                 }
@@ -245,15 +252,55 @@ final class GroundLongitudinalModel {
                     forwardSpeed = moveTowardZero(forwardSpeed, pedalBrake);
                 } else {
                     state.reversing = true;
+                    driveActive = true;
                     if (linear) {
-                        forwardSpeed = -cruise(config, tuning, -forwardSpeed, -throttle,
+                        double desired = -cruise(config, tuning, -forwardSpeed, -throttle,
                                 config.maxReverseSpeed(), .65 * tractionScale);
+                        driveDemand = (desired - forwardSpeed) / SECONDS_PER_TICK;
                     } else {
-                        forwardSpeed -= config.acceleration() * (-throttle) * 0.65
-                                * Math.max(0.15, effectivePower) * SECONDS_PER_TICK * tractionScale
+                        driveDemand = -config.acceleration() * (-throttle) * 0.65
+                                * drivePower * tractionScale
                                 * tuning.torqueCurveFactor(speedRatio(config, forwardSpeed));
                     }
                 }
+            }
+        }
+
+        // Opposing throttle has already decelerated the car. Do not also request
+        // reverse torque from the differential while the car is still moving forward.
+        double serviceBrake = footDecel + (sport ? directionalBrake : 0);
+        double spinBrake = Math.max(footDecel, -throttle * config.braking() * tractionScale);
+
+        // Stage 3 unified single-track drivetrain path. Every vehicle (authored layout or legacy
+        // default AWD) resolves one DriveForces request; the calibrated envelope covers the
+        // requested acceleration and the drive scale maps delivered force back to acceleration.
+        if (spinning) {
+            float demand = powered && spinBrake == 0 && !handbrakePedal
+                    ? config.acceleration() * Math.max(0, throttle) : 0f;
+            // The spin/scrub model keeps the raw driftGrip envelope: friction-envelope
+            // calibration belongs to the straight-line drive path, not sliding tyre capacity.
+            driveForces.resolve(resolved.effectiveDrivetrain(), config, sample, (float) state.y,
+                    (float) incomingForward, driftLateralAcceleration, demand, (float) spinBrake,
+                    handbrakePedal, tuning.downforceFront(), tuning.downforceRear(),
+                    tuning.lsdPreload(), true, 1f, false);
+            state.drivetrainYawRateDeg = 0.0;
+        } else {
+            double scale = resolved.driveForceScale();
+            // Linear cruise/target requests are speed deltas; invert the output gain so the
+            // delivered acceleration reproduces the configured cruise profile exactly.
+            float forceDemand = (float) (linear ? driveDemand / scale : driveDemand);
+            double steerRatio = speedRatio(config, forwardSpeed);
+            double highSpeed = 1.0 - config.turnRateHighSpeedFactor() * steerRatio;
+            double yawRateRadians = Math.toRadians(
+                    -state.smoothedSteer * config.turnRateMax() * 0.35 * highSpeed);
+            boolean grounded = state.onGround;
+            driveForces.resolve(resolved.effectiveDrivetrain(), config, sample, (float) state.y,
+                    (float) forwardSpeed, (float) (forwardSpeed * yawRateRadians),
+                    driveActive ? forceDemand : 0f, (float) Math.max(0.0, serviceBrake),
+                    handbrakePedal, tuning.downforceFront(), tuning.downforceRear(),
+                    tuning.lsdPreload(), false, resolved.frictionEnvelope(), !grounded);
+            if (driveActive && driveForces.valid()) {
+                forwardSpeed += driveForces.acceleration() * scale * SECONDS_PER_TICK;
             }
         }
 
@@ -274,24 +321,39 @@ final class GroundLongitudinalModel {
             forwardSpeed = moveTowardZero(forwardSpeed, deceleration);
         }
 
-        // Opposing throttle has already decelerated the car. Do not also request
-        // reverse torque from the differential while the car is still moving forward.
-        double serviceBrake = footDecel + (sport ? directionalBrake : 0);
-        // Phase 7B opt-in: only packs that declare a drivetrain run the four-wheel traction /
-        // limited-slip resolver. Old packs keep the exact historical path above with zero cost.
-        double spinBrake = Math.max(footDecel, -throttle * config.braking() * tractionScale);
-        if (spinning && resolved.drivetrain() != null) {
-            // Positive throttle while sliding backwards is forward torque, not a
-            // direction-change brake. Resolve the four patches before integrating yaw.
-            float demand = powered && spinBrake == 0 && !handbrakePedal
-                    ? config.acceleration() * Math.max(0, throttle) : 0;
-            driveForces.resolve(resolved.drivetrain(), config, sample, (float) state.y,
-                    (float) incomingForward,
-                    driftLateralAcceleration, demand, (float) spinBrake, handbrakePedal,
-                    tuning.downforceFront(), tuning.downforceRear(), tuning.lsdPreload(), true);
-        } else if (resolved.drivetrain() != null) {
-            forwardSpeed = applyDrivetrainForces(state, resolved, sample, hasControl, powered,
-                    throttle, forwardSpeed, serviceBrake, handbrakePedal);
+        if (!spinning && state.onGround && driveForces.valid()) {
+            // The differential only locks while coasting, braking or holding the handbrake;
+            // a clean throttle drive keeps it in its power-on (lsdAccel) state. While the
+            // handbrake drags a powered slide, the clutch pack is in its coast-lock state, so
+            // the handbrake pull cannot be overridden by the power-on transfer bias.
+            boolean lockEngaged = !driveActive || handbrakePedal || serviceBrake > 0.01;
+            double lock = driveForces.lock();
+            if (handbrakePedal && driveActive) {
+                lock = Math.max(resolved.effectiveDrivetrain().lsdCoast(), tuning.lsdPreload());
+            }
+            if (lockEngaged && Math.abs(forwardSpeed) > 0.2) {
+                // A locked coast differential ties both wheels, so its extra drag is measurable
+                // while remaining far below the normal rolling-resistance budget.
+                forwardSpeed = moveTowardZero(forwardSpeed,
+                        lock * config.engineBraking() * SECONDS_PER_TICK);
+            }
+            double speedFactor = Math.min(1.0, Math.abs(forwardSpeed) / DRIFT_MIN_SPEED_MPS);
+            double drivetrainYaw = clamp(driveForces.yawMoment() * DRIVETRAIN_YAW_GAIN,
+                    -DRIVETRAIN_MAX_YAW_RATE_DEG, DRIVETRAIN_MAX_YAW_RATE_DEG) * speedFactor;
+            double lockYaw = 0.0;
+            if (lockEngaged && Math.abs(forwardSpeed) > 0.2 && lock > 0.01
+                    && Math.abs(state.smoothedSteer) > 0.02) {
+                // A clutch-type lock also resists yaw: both output shafts must turn at the same
+                // speed, so the car settles into a calmer steady-state corner instead of
+                // rotating as freely as an open differential. Zero at stock and bounded.
+                lockYaw = state.smoothedSteer * 12.0 * lock * speedFactor;
+                drivetrainYaw = clamp(drivetrainYaw + lockYaw,
+                        -DRIVETRAIN_MAX_YAW_RATE_DEG, DRIVETRAIN_MAX_YAW_RATE_DEG);
+            }
+            state.drivetrainYawRateDeg = drivetrainYaw;
+            // The drift model owns the lateral axle yaw; only the genuine LSD lock torque is
+            // forwarded once so it never double-counts the steering load-transfer yaw moment.
+            state.driftYawRateDeg = lockYaw;
         }
 
         if (inWater) {
@@ -334,63 +396,6 @@ final class GroundLongitudinalModel {
     /** Absolute forward speed normalized to the configured top speed. */
     private static double speedRatio(GroundPhysicsConfig config, double speed) {
         return clamp(Math.abs(speed) / Math.max(1.0E-3, config.maxForwardSpeed()), 0.0, 1.0);
-    }
-
-    private double applyDrivetrainForces(GroundPhysicsState state, GroundResolvedConfig resolved,
-                                         GroundTerrainSample sample, boolean hasControl,
-                                         boolean powered, float throttle, double forwardSpeed,
-                                         double footDecel, boolean handbrakePedal) {
-        GroundPhysicsConfig config = resolved.raw();
-        GroundEffectiveTuning effective = resolved.effective();
-        if (!state.onGround) {
-            return forwardSpeed;
-        }
-        float demand;
-        if (hasControl && powered && !handbrakePedal && footDecel <= 0.01) {
-            if (throttle > 0.05f) {
-                demand = config.acceleration() * throttle;
-            } else if (throttle < -0.05f) {
-                demand = config.acceleration() * throttle * 0.65f;
-            } else {
-                demand = 0f;
-            }
-        } else {
-            demand = 0f;
-        }
-        double steerRatio = speedRatio(config, forwardSpeed);
-        double highSpeed = 1.0 - config.turnRateHighSpeedFactor() * steerRatio;
-        float yawRateRadians = (float) Math.toRadians(
-                -state.smoothedSteer * config.turnRateMax() * 0.35 * highSpeed);
-        driveForces.resolve(config.drivetrain(), config, sample, (float) state.y,
-                (float) forwardSpeed, yawRateRadians, demand,
-                (float) Math.max(0.0, footDecel), handbrakePedal,
-                effective.downforceFront(), effective.downforceRear(), effective.lsdPreload());
-        if (!driveForces.valid()) {
-            return forwardSpeed;
-        }
-        double gain = clamp(driveForces.acceleration() * DRIVETRAIN_ACCEL_GAIN,
-                -config.braking(), config.acceleration() * 1.5);
-        double updated = forwardSpeed + gain * SECONDS_PER_TICK;
-        double speedFactor = Math.min(1.0, Math.abs(updated) / DRIFT_MIN_SPEED_MPS);
-        state.drivetrainYawRateDeg = clamp(
-                driveForces.yawMoment() * DRIVETRAIN_YAW_GAIN,
-                -DRIVETRAIN_MAX_YAW_RATE_DEG, DRIVETRAIN_MAX_YAW_RATE_DEG) * speedFactor;
-        if (demand == 0f && Math.abs(updated) > 0.2) {
-            // A locked coast differential ties both wheels, so its extra drag is measurable while
-            // remaining far below the normal rolling-resistance budget.
-            updated = moveTowardZero(updated,
-                    driveForces.lock() * config.engineBraking() * SECONDS_PER_TICK);
-            // A clutch-type coast lock also resists yaw: both output shafts must turn at the same
-            // speed, so the car settles into a calmer steady-state corner instead of rotating as
-            // freely as an open differential. The effect is zero at stock and bounded.
-            if (driveForces.lock() > 0.01 && Math.abs(state.smoothedSteer) > 0.02) {
-                double resistance = state.smoothedSteer * 12.0 * driveForces.lock() * speedFactor;
-                state.drivetrainYawRateDeg = clamp(
-                        state.drivetrainYawRateDeg + resistance,
-                        -DRIVETRAIN_MAX_YAW_RATE_DEG, DRIVETRAIN_MAX_YAW_RATE_DEG);
-            }
-        }
-        return updated;
     }
 
     private static double moveTowardZero(double value, double amount) {

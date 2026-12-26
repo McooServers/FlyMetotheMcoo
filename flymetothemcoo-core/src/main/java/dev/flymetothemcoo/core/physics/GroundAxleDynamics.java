@@ -22,6 +22,9 @@ final class GroundAxleDynamics {
 
     private final WheelMotion wheels = new WheelMotion();
     private final DriftDynamics drift = new DriftDynamics();
+    /** Internal four-patch contact state used by spin and steering scale for every vehicle. */
+    private final WheelFeedback internalFeedback = new WheelFeedback();
+    /** Public API 1.11 feedback projection, gated on an authored drivetrain. */
     private final WheelFeedback feedback = new WheelFeedback();
 
     private double forwardSpeed;
@@ -62,11 +65,13 @@ final class GroundAxleDynamics {
     /** Drops both the axle model and its carryover window after a hard reset or collision stop. */
     void resetDrift(GroundPhysicsState state) {
         drift.reset();
+        internalFeedback.reset();
         feedback.reset();
         state.driftCarryover = false;
     }
 
     void resetFeedback() {
+        internalFeedback.reset();
         feedback.reset();
     }
 
@@ -91,15 +96,25 @@ final class GroundAxleDynamics {
         boolean driftCondition = handbrakePedal && state.onGround
                 && Math.abs(forwardSpeed) > DRIFT_MIN_SPEED_MPS
                 && Math.abs(rawSteer) > config.steeringDeadzone();
-        if (sport && resolved.drivetrain() != null && sample.hasFourWheelHeights()
-                && driveForces.valid()) {
-            feedback.solveContacts(driveForces, resolved.drivetrain(),
+        if (sport && sample.hasFourWheelHeights() && driveForces.valid()) {
+            solveFeedback(internalFeedback, driveForces, resolved.effectiveDrivetrain(),
                     spinning ? incomingForward : forwardSpeed,
                     spinning ? spinBrake : serviceBrake,
                     handbrakePedal, launchRequest, spinning, config, lateralSpeed,
                     spinning ? Math.toRadians(drift.rate) : 0,
                     spinning ? Math.toRadians(state.smoothedSteer * WheelMotion.FULL_LOCK) : 0);
+            if (resolved.hasAuthoredDrivetrain()) {
+                solveFeedback(feedback, driveForces, resolved.effectiveDrivetrain(),
+                        spinning ? incomingForward : forwardSpeed,
+                        spinning ? spinBrake : serviceBrake,
+                        handbrakePedal, launchRequest, spinning, config, lateralSpeed,
+                        spinning ? Math.toRadians(drift.rate) : 0,
+                        spinning ? Math.toRadians(state.smoothedSteer * WheelMotion.FULL_LOCK) : 0);
+            } else {
+                feedback.reset();
+            }
         } else {
+            internalFeedback.reset();
             feedback.reset();
         }
         double brakePedalAmount = brakePedal ? 1.0
@@ -178,18 +193,23 @@ final class GroundAxleDynamics {
                 // that could otherwise fire a surprise launchRelease after the slide ends.
                 state.launching = false;
                 state.launchCharge = 0f;
-                drift.stepSpin(config, driveForces, feedback, incomingForward, lateralSpeed,
-                        state.wheelSteerDeg, surfaceGripMultiplier * (handbrakePedal ? .5 : 1),
-                        brake);
-                driveOverspeed = feedback.maxOverspeed();
+                drift.stepSpin(config, driveForces, internalFeedback, incomingForward,
+                        lateralSpeed, state.wheelSteerDeg,
+                        surfaceGripMultiplier * (handbrakePedal ? .5 : 1),
+                        brake, sample.hasFourWheelHeights());
+                driveOverspeed = internalFeedback.maxOverspeed();
                 yawRateDeg = drift.spinYawRate;
             } else {
-                double steeringScale = sport && !handbrakePedal ? feedback.steeringScale() : 1;
+                double steeringScale = sport && !handbrakePedal
+                        ? internalFeedback.steeringScale() : 1;
                 drift.step(config, forwardSpeed, lateralSpeed, state.wheelSteerDeg, driftDrive,
                         handbrakePedal, frontSurface, rearSurface, highSpeedFactor, brake,
                         handDecel, state.driftCarryover && !sport, state.driftSpinEnabled && sport,
                         steeringScale);
-                yawRateDeg = drift.rate + state.drivetrainYawRateDeg + handlingYawRateDeg;
+                // DriftDynamics owns the lateral yaw rate and already models the tyre slip;
+                // only the genuine LSD lock torque is added once, never the steering-derived
+                // drivetrain yaw moment that would double-count the same cornering demand.
+                yawRateDeg = drift.rate + state.driftYawRateDeg + handlingYawRateDeg;
                 if (drift.spinning) drift.rate = yawRateDeg;
             }
             wheels.advance(state.yaw, drift.forward / TICKS_PER_SECOND, resolved.rearX(),
@@ -216,16 +236,17 @@ final class GroundAxleDynamics {
                         config.wheelbase(), resolved.rearX(), resolved.rearZ(), maxRate);
             }
             state.yaw = wheels.yaw;
-            // The wheel solver owns the Ackermann pose; append the small differential yaw only
-            // after its own integration so the LSD can bias the nose without breaking geometry.
+            // The wheel solver owns the Ackermann pose exactly; the separate differential yaw
+            // moment is reserved for non-geometric modes so wheel-steering radius stays pure.
             state.yaw = wrapDegrees((float) (state.yaw
-                    + (state.drivetrainYawRateDeg + handlingYawRateDeg) * SECONDS_PER_TICK));
+                    + handlingYawRateDeg * SECONDS_PER_TICK));
             lateralSpeed = 0;
         } else {
             state.yaw = wrapDegrees((float) (state.yaw + yawRateDeg * SECONDS_PER_TICK));
         }
 
         feedback.finishMotion(drift.spinning, spinning ? drift.rate : yawRateDeg);
+        internalFeedback.finishMotion(drift.spinning, spinning ? drift.rate : yawRateDeg);
         state.velocityX = rolling ? wheels.vx
                 : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
         state.velocityZ = rolling ? wheels.vz
@@ -236,6 +257,14 @@ final class GroundAxleDynamics {
         this.driveOverspeed = driveOverspeed;
         this.rolling = rolling;
         this.dynamic = dynamic;
+    }
+
+    private static void solveFeedback(WheelFeedback target, DriveForces forces, DriveLayout layout,
+                                      double speed, double brake, boolean hand, boolean launch,
+                                      boolean spin, GroundPhysicsConfig config, double lateral,
+                                      double omega, double rack) {
+        target.solveContacts(forces, layout, speed, brake, hand, launch, spin, config,
+                lateral, omega, rack);
     }
 
     /** Applies the horizontal displacement for the tick after terrain contact has run. */

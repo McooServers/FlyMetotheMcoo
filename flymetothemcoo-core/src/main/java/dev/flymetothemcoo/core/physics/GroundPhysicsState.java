@@ -61,6 +61,7 @@ final class GroundPhysicsState {
     int turnSignalTicks;
     double stepClimbTargetY = Double.NaN;
     double drivetrainYawRateDeg;
+    double driftYawRateDeg;
     final double[] wheelHeights = new double[4];
     final double[] wheelHeightsSorted = new double[4];
     final GroundContactFrame contactFrame =
@@ -71,6 +72,7 @@ final class GroundPhysicsState {
         lastTickFuelConsumed = 0f;
         lastTickDistanceMoved = 0.0;
         drivetrainYawRateDeg = 0.0;
+        driftYawRateDeg = 0.0;
     }
 
     /** Builds the immutable save/diagnostic snapshot; only called by {@code state()}. */

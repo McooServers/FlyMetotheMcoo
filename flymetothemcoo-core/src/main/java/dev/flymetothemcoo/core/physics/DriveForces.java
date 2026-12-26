@@ -74,6 +74,30 @@ public final class DriveForces {
     void resolve(DriveLayout setup, GroundPhysicsConfig config, GroundTerrainSample terrain,
                  float feetY, float speed, float lateralAccel, float demand, float brake,
                  boolean handbrake, float downforceFront, float downforceRear, float preload, boolean spinning) {
+        resolve(setup, config, terrain, feetY, speed, lateralAccel, demand, brake, handbrake,
+                downforceFront, downforceRear, preload, spinning, 1f);
+    }
+
+    /**
+     * Solver-internal variant with the Stage 3 calibrated friction envelope multiplier. Public
+     * overloads keep the exact historical envelope ({@code 1.0}) so direct callers are unchanged.
+     */
+    void resolve(DriveLayout setup, GroundPhysicsConfig config, GroundTerrainSample terrain,
+                 float feetY, float speed, float lateralAccel, float demand, float brake,
+                 boolean handbrake, float downforceFront, float downforceRear, float preload,
+                 boolean spinning, float frictionEnvelope) {
+        resolve(setup, config, terrain, feetY, speed, lateralAccel, demand, brake, handbrake,
+                downforceFront, downforceRear, preload, spinning, frictionEnvelope, false);
+    }
+
+    /**
+     * Full solver-internal variant: adds an airborne contact override so legacy airborne
+     * throttle response keeps working while still resolving through the one force model.
+     */
+    void resolve(DriveLayout setup, GroundPhysicsConfig config, GroundTerrainSample terrain,
+                 float feetY, float speed, float lateralAccel, float demand, float brake,
+                 boolean handbrake, float downforceFront, float downforceRear, float preload,
+                 boolean spinning, float frictionEnvelope, boolean forceAllContact) {
         if (setup == null || config == null || terrain == null) {
             throw new IllegalArgumentException("GROUND_INVALID: drivetrain inputs must not be null");
         }
@@ -87,6 +111,8 @@ public final class DriveForces {
         float safeDownforceFront = Math.max(0f, finiteOrZero(downforceFront));
         float safeDownforceRear = Math.max(0f, finiteOrZero(downforceRear));
         float safePreload = (float) clamp(finiteOrZero(preload), 0f, 1f);
+        float safeEnvelope = Float.isFinite(frictionEnvelope) && frictionEnvelope > 0f
+                ? frictionEnvelope : 1f;
         float speedFactor = (float) Math.min(2.5, safeSpeed * safeSpeed / 900.0);
 
         float baseLock = Math.abs(safeDemand) > 0.01f ? setup.lsdAccel() : setup.lsdCoast();
@@ -97,13 +123,13 @@ public final class DriveForces {
                 + 0.10 * (safeDownforceFront - safeDownforceRear) * speedFactor, 0.3, 0.7);
         double loadOutside = clamp(
                 0.5 + 0.25 * lateralAcceleration / GRAVITY, 0.08, 0.92);
-        double mu = (spinning ? config.driftGrip() : config.grip() * 1.18)
-                + (safeDownforceFront + safeDownforceRear) * speedFactor;
+        double mu = ((spinning ? config.driftGrip() : config.grip() * 1.18)
+                + (safeDownforceFront + safeDownforceRear) * speedFactor) * safeEnvelope;
 
         double weightSum = 0.0;
         for (int wheel = 0; wheel < WHEEL_COUNT; wheel++) {
             double height = wheelHeight(terrain, wheel);
-            boolean contact = !terrain.hasFourWheelHeights()
+            boolean contact = forceAllContact || !terrain.hasFourWheelHeights()
                     || height >= safeFeetY - config.suspensionTravel() - 0.1
                     && height <= safeFeetY + config.stepHeight() + 0.05;
             double axleLoad = wheel < 2 ? loadFront : 1.0 - loadFront;

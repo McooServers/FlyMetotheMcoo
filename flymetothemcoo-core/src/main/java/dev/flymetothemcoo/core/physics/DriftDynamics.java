@@ -19,11 +19,23 @@ final class DriftDynamics {
     /** Integrate one 20 Hz spin step. Local X points left; yaw rate is degrees/s. */
     void stepSpin(GroundPhysicsConfig c, DriveForces forces, WheelFeedback tyres,
                   double longitudinal, double lateral, double angle, double grip, double brake) {
+        stepSpin(c, forces, tyres, longitudinal, lateral, angle, grip, brake, tyres.valid());
+    }
+
+    /**
+     * Stage 3 explicit-LOD spin integration: the full four-patch model runs whenever four-wheel
+     * terrain samples are available (regardless of whether a drivetrain was authored), while a
+     * single-point sample takes the lightweight inertial-slide fallback.
+     */
+    void stepSpin(GroundPhysicsConfig c, DriveForces forces, WheelFeedback tyres,
+                  double longitudinal, double lateral, double angle, double grip, double brake,
+                  boolean fourWheelContactModel) {
         double omega = Math.toRadians(rate);
         forward = longitudinal;
         side = lateral;
-        if (!tyres.valid()) {
-            // Legacy packs have no contact solver. Keep their inertial slide to rest.
+        boolean fullContactModel = fourWheelContactModel && tyres.valid();
+        if (!fullContactModel) {
+            // Single-point LOD fallback: keep the inertial slide to rest.
             double speed = Math.hypot(forward, side);
             double loss = (9.81 * Math.max(.15, grip) + brake) * .05;
             double remaining = Math.max(0, speed - loss);
@@ -104,7 +116,7 @@ final class DriftDynamics {
             side *= scale;
         }
         rate = Math.toDegrees(omega);
-        if (!tyres.valid()) {
+        if (!fullContactModel) {
             spinYawRate = rate;
             lateralAcceleration = 0;
         }
