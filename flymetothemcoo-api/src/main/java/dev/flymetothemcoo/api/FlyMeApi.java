@@ -93,8 +93,60 @@ public final class FlyMeApi {
         try { return nonNull(backend.rotorStatus(instanceId)); }
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
+
+    /**
+     * Negotiated-channel availability flag for the fixed-wing aero telemetry channel. A
+     * {@code true} value only means the current server negotiated the optional
+     * {@code v4/aero_status} channel; it does not assert that the tracked vehicle is an airplane.
+     * Combine it with {@link #currentControlCapabilities()} or the attitude profile before
+     * rendering fixed-wing instruments.
+     *
+     * @return {@code true} when the connected server supports fixed-wing aero telemetry
+     * @since 1.12
+     */
+    public static boolean aeroAvailable() {
+        var backend = clientQueryBackend;
+        if (backend == null) return false;
+        try { return backend.aeroAvailable(); }
+        catch (RuntimeException ignored) { return false; }
+    }
+
+    /**
+     * Read on the client thread. Returns the most recent fixed-wing aero telemetry sample of the
+     * local pilot's tracked instance. The snapshot follows the same 10 Hz replay clock as attitude
+     * and is telemetry only; it never grants control authority. Parked or taxiing samples may carry
+     * {@code aeroActive == false} with true airspeed and zeroed rates/load for a smooth display
+     * transition.
+     *
+     * @return local pilot's aero telemetry, or empty without a local pilot, on non-airplane
+     *         profiles or when the optional channel is unavailable or stale
+     * @since 1.12
+     */
+    public static Optional<AeroStatus> currentAeroStatus() {
+        var backend = clientQueryBackend;
+        if (backend == null) return Optional.empty();
+        try { return nonNull(backend.currentAeroStatus()); }
+        catch (RuntimeException ignored) { return Optional.empty(); }
+    }
+
+    /**
+     * Returns the tracked fixed-wing aero telemetry of any nearby tracked instance that received
+     * the optional {@code aero_status} channel. The query does not require the local player to be
+     * the pilot, and blank or unknown instance identifiers return empty.
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the tracked aero snapshot, or empty for unknown, untracked or non-airplane instances
+     * @since 1.12
+     */
+    public static Optional<AeroStatus> aeroStatus(String instanceId) {
+        var backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) return Optional.empty();
+        try { return nonNull(backend.aeroStatus(instanceId)); }
+        catch (RuntimeException ignored) { return Optional.empty(); }
+    }
+
     /** Current API contract version. */
-    public static final String API_VERSION = "1.11";
+    public static final String API_VERSION = "1.12";
 
     /**
      * Query on the client thread while driving a vehicle with a declared drivetrain.

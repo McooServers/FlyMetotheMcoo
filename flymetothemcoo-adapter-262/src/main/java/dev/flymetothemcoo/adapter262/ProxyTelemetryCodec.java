@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262;
 
+import dev.flymetothemcoo.adapter262.VehicleNetworking.AeroTelemetry;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProgramState;
@@ -7,6 +8,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPaylo
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RotorTelemetry;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ShipThrottleCut;
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.api.ShipProgram;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -40,6 +42,10 @@ final class ProxyTelemetryCodec {
     static final StreamCodec<RegistryFriendlyByteBuf, RotorTelemetry> ROTOR_TELEMETRY =
             StreamCodec.of(ProxyTelemetryCodec::writeRotorTelemetry,
                     ProxyTelemetryCodec::readRotorTelemetry);
+
+    static final StreamCodec<RegistryFriendlyByteBuf, AeroTelemetry> AERO_TELEMETRY =
+            StreamCodec.of(ProxyTelemetryCodec::writeAeroTelemetry,
+                    ProxyTelemetryCodec::readAeroTelemetry);
 
     static final StreamCodec<RegistryFriendlyByteBuf, ProgramState> PROGRAM_STATE =
             StreamCodec.of(ProxyTelemetryCodec::writeProgramState,
@@ -190,6 +196,29 @@ final class ProxyTelemetryCodec {
     private static RotorTelemetry readRotorTelemetry(RegistryFriendlyByteBuf buf) {
         return new RotorTelemetry(buf.readVarInt(), buf.readUUID(), buf.readBoolean()
                 ? new RotorStatus(
+                buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
+                buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
+                buf.readBoolean(), buf.readBoolean()) : null);
+    }
+
+    private static void writeAeroTelemetry(RegistryFriendlyByteBuf buf, AeroTelemetry p) {
+        buf.writeVarInt(p.entityId());
+        buf.writeUUID(p.instanceId());
+        AeroStatus s = p.status();
+        buf.writeBoolean(s != null);
+        if (s == null) {
+            return;
+        }
+        buf.writeFloat(s.airspeed()).writeFloat(s.aoaDeg()).writeFloat(s.sideslipDeg())
+                .writeFloat(s.yawRateDeg());
+        buf.writeFloat(s.pitchRateDeg()).writeFloat(s.rollRateDeg())
+                .writeFloat(s.loadFactorG()).writeFloat(s.stallFactor());
+        buf.writeBoolean(s.stalling()).writeBoolean(s.aeroActive());
+    }
+
+    private static AeroTelemetry readAeroTelemetry(RegistryFriendlyByteBuf buf) {
+        return new AeroTelemetry(buf.readVarInt(), buf.readUUID(), buf.readBoolean()
+                ? new AeroStatus(
                 buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
                 buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
                 buf.readBoolean(), buf.readBoolean()) : null);

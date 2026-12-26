@@ -38,6 +38,20 @@ class ClientHandshakeTest {
     }
 
     @Test
+    void aeroTelemetryIsANegotiatedServerCapability() {
+        ClientHandshake.begin();
+        assertTrue((ClientHandshake.capabilities() & VehicleProtocol.CAPABILITY_AERO_TELEMETRY) != 0,
+                "the v4 client must advertise that it can decode aero telemetry");
+        assertFalse(ClientHandshake.aeroTelemetryNegotiated());
+        ClientHandshake.accept(new ServerHelloAckPayload(VERSION, true, HelloReason.OK, "", 0));
+        assertFalse(ClientHandshake.aeroTelemetryNegotiated(),
+                "a server without the feature bit must keep aero instruments unavailable");
+        ClientHandshake.accept(new ServerHelloAckPayload(VERSION, true, HelloReason.OK, "",
+                VehicleProtocol.FEATURE_AERO_TELEMETRY));
+        assertTrue(ClientHandshake.aeroTelemetryNegotiated());
+    }
+
+    @Test
     void incompatibleOrRejectedAckNeverUnlocksAxes() {
         ClientHandshake.begin();
         ClientHandshake.accept(new ServerHelloAckPayload("3", true, HelloReason.OK, "",

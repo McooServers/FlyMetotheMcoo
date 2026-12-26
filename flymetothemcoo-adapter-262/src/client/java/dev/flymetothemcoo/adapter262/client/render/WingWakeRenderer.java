@@ -173,6 +173,11 @@ final class WingWakeRenderer {
             // samples as the air, with a restrained change in density as each patch disperses.
             width = 0.105f + 0.14f * life + dispersion * (0.26f + 0.18f * billow)
                     + (1f - cameraDetail) * 0.035f;
+            // API 1.12 high-G / stall boost: only samples emitted under aero load thicken; level
+            // flight keeps the exact legacy ribbon because sample.strength is zero.
+            float aeroStrength = Float.isFinite(sample.strength)
+                    ? Math.clamp(sample.strength, 0f, 1f) : 0f;
+            width *= 1f + 0.55f * aeroStrength;
             if (centerline) {
                 width *= 0.58f;
             }
@@ -188,9 +193,10 @@ final class WingWakeRenderer {
             float curlDetail = ribbon.handedness != 0f && ribbon.emitter.interval() <= 3 ? cameraDetail : 0f;
             float visibleRoll = rollUp * curlDetail;
             float bodyAlpha = centerline ? 155f : 226f;
-            alpha = Math.round(fade * (bodyAlpha - 28f * visibleRoll + (billow - 0.5f) * dispersion * 58f));
+            alpha = Math.min(255, Math.round(fade * (bodyAlpha - 28f * visibleRoll
+                    + (billow - 0.5f) * dispersion * 58f + 26f * aeroStrength)));
             curlAlpha = 0;
-            curlWidthScale = 0.72f + 0.25f * visibleRoll;
+            curlWidthScale = 0.72f + 0.25f * visibleRoll + 0.20f * aeroStrength;
             curlV = Math.min(1f, textureV + 0.13f * visibleRoll);
             if (visibleRoll > 0f) {
                 // Wing vortices rotate in opposite directions. The centerline has a single helix.
@@ -208,7 +214,9 @@ final class WingWakeRenderer {
                 x = Math.fma(curlX - x, merge, x);
                 y = Math.fma(curlY - y, merge, y);
                 z = Math.fma(curlZ - z, merge, z);
-                curlAlpha = Math.round(fade * visibleRoll * (127f + 43f * billow));
+                curlAlpha = Math.round(fade * visibleRoll * (127f + 43f * billow)
+                        * (1f + 0.45f * aeroStrength));
+                curlAlpha = Math.min(255, curlAlpha);
             } else {
                 curlX = x;
                 curlY = y;
@@ -271,6 +279,7 @@ final class WingWakeRenderer {
             head.uy = sample.uy;
             head.uz = sample.uz;
             head.speed = sample.speed;
+            head.strength = sample.strength;
         }
     }
 

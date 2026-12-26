@@ -60,6 +60,8 @@ public final class VehicleProtocol {
     public static final int CAPABILITY_BODY_AXES = 1 << 5;
     public static final int CAPABILITY_ROTOR_AXES = 1 << 6;
     public static final int CAPABILITY_SPACESHIP_AXES = 1 << 7;
+    /** Client capability bit: the client can receive {@code v4/aero_status} frames. */
+    public static final int CAPABILITY_AERO_TELEMETRY = 1 << 8;
 
     public static final int FEATURE_ASSET_SYNC = 1;
     public static final int FEATURE_GUI_OPS = 1 << 1;
@@ -71,6 +73,8 @@ public final class VehicleProtocol {
     public static final int FEATURE_BODY_AXES = ProtocolConstants.FEATURE_BODY_AXES;
     public static final int FEATURE_ROTOR_AXES = ProtocolConstants.FEATURE_ROTOR_AXES;
     public static final int FEATURE_SPACESHIP_AXES = ProtocolConstants.FEATURE_SPACESHIP_AXES;
+    /** Server feature bit: fixed-wing aero telemetry is available on this connection. */
+    public static final int FEATURE_AERO_TELEMETRY = ProtocolConstants.FEATURE_AERO_TELEMETRY;
 
     public static final int MAX_HELLO_HASHES = 2048;
     public static final int MAX_MANIFEST_DEFINITIONS = 256;

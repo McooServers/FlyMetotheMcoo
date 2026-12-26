@@ -118,6 +118,18 @@ final class VehicleRuntimeTransport {
                 logTransportFailure(player, runtime, "rotor_telemetry", failure);
             }
         }
+        if (ServerPlayNetworking.canSend(player, VehicleNetworking.AeroTelemetry.TYPE)) {
+            try {
+                var aero = runtime.buildTrackingAeroTelemetryPayload();
+                if (aero != null) {
+                    ServerPlayNetworking.send(player, aero);
+                }
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "aero_telemetry", failure);
+            }
+        }
         if (ServerPlayNetworking.canSend(player, VehicleNetworking.ProgramState.TYPE)) {
             try {
                 var programState = runtime.buildTrackingProgramStatePayload();

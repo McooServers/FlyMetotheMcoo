@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.api.internal;
 
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.CameraFollowOptions;
 import dev.flymetothemcoo.api.CameraOverrideHandle;
 import dev.flymetothemcoo.api.EngineStatus;
@@ -23,6 +24,25 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
+    /**
+     * {@return whether the current server negotiated the fixed-wing aero telemetry channel}
+     * @since 1.12
+     */
+    default boolean aeroAvailable() { return false; }
+
+    /**
+     * {@return the local pilot's latest fixed-wing aero telemetry, if available}
+     * @since 1.12
+     */
+    default Optional<AeroStatus> currentAeroStatus() { return Optional.empty(); }
+
+    /**
+     * {@return the tracked fixed-wing aero telemetry, if available}
+     * @param instanceId server-issued vehicle instance UUID string
+     * @since 1.12
+     */
+    default Optional<AeroStatus> aeroStatus(String instanceId) { return Optional.empty(); }
+
     /**
      * {@return the latest pilot-only four-wheel sample for the given proxy entity, if available}
      *

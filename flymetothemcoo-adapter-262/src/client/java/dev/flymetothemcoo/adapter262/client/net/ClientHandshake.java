@@ -68,7 +68,8 @@ public final class ClientHandshake {
     private static int computeCapabilities() {
         int caps = VehicleProtocol.CAPABILITY_HAS_HUD | VehicleProtocol.CAPABILITY_CONTROL_AXES
                 | VehicleProtocol.CAPABILITY_BODY_AXES | VehicleProtocol.CAPABILITY_ROTOR_AXES
-                | VehicleProtocol.CAPABILITY_SPACESHIP_AXES;
+                | VehicleProtocol.CAPABILITY_SPACESHIP_AXES
+                | VehicleProtocol.CAPABILITY_AERO_TELEMETRY;
         if (HiOreSupport.isAvailable()) {
             caps |= VehicleProtocol.CAPABILITY_HAS_HIORE | VehicleProtocol.CAPABILITY_HAS_GUI;
         }
@@ -169,6 +170,21 @@ public final class ClientHandshake {
     public static boolean spaceshipAxesNegotiated() {
         return controlAxesNegotiated() && (capabilities & VehicleProtocol.CAPABILITY_SPACESHIP_AXES) != 0
                 && (features & VehicleProtocol.FEATURE_SPACESHIP_AXES) != 0;
+    }
+
+    /**
+     * The server acknowledged the optional fixed-wing aero telemetry channel.
+     *
+     * <p>Aero telemetry is server-to-client only; there is no meaningful
+     * {@code ClientPlayNetworking.canSend} probe for an S2C payload. The Hello/Ack feature bit is
+     * the authoritative negotiation result, so a stale or vanilla server can never make the client
+     * believe instruments are live.</p>
+     *
+     * @return true when the connection is operational and the server advertised the channel
+     * @since 1.12
+     */
+    public static boolean aeroTelemetryNegotiated() {
+        return isOperational() && (features & VehicleProtocol.FEATURE_AERO_TELEMETRY) != 0;
     }
 
     public static State state() {

@@ -14,6 +14,12 @@ public final class WingWake {
     static final double MAX_LENGTH = 72.0;
     private static final double SNAP_DISTANCE = 8.0;
     private static final float RADIANS = (float) (Math.PI / 180.0);
+    /** Load factor where the high-G wake boost starts / saturates (signed absolute value). */
+    static final float AERO_G_START = 2.2f;
+    static final float AERO_G_FULL = 5.5f;
+    /** Progressive stall factor where the wake boost starts / saturates. */
+    static final float AERO_STALL_START = 0.25f;
+    static final float AERO_STALL_FULL = 1.0f;
 
     final Ribbon[] ribbons;
     private final Quaternionf attitude = new Quaternionf();
@@ -56,6 +62,9 @@ public final class WingWake {
 
         direction.set(state.vx, state.vy, state.vz);
         float speed = direction.length() * 20f;
+        // API 1.12: a fresh airplane aero sample can strengthen the tips beyond the authored
+        // baseline. Missing/old-server data leaves this at zero, so legacy wakes are untouched.
+        float aeroBoost = aeroIntensity(state.liveAeroFlightStatus());
         boolean airborne = state.hasLiveTelemetry() && !state.onGround && Float.isFinite(speed) && speed >= 0.5f;
         if (airborne) {
             rotate(attitude, state.yaw, state.pitch, state.roll);
@@ -71,22 +80,60 @@ public final class WingWake {
             }
         }
         for (Ribbon ribbon : ribbons) {
+            int interval = ribbon.sampleInterval(aeroBoost);
             if (airborne && ribbon.inRange && speed >= ribbon.emitter.minSpeed()) {
                 boolean starting = !ribbon.emitting;
                 int sinceSample = starting ? 0 : tick - ribbon.newest().tick;
-                if (starting || sinceSample >= ribbon.emitter.interval()) {
+                if (starting || sinceSample >= interval) {
                     if (starting || sinceSample > ribbon.emitter.lifetime()) {
                         ribbon.run++;
                     }
                     TrailEmitterConfig emitter = ribbon.emitter;
                     attitude.transform(offset.set(emitter.x(), emitter.y(), emitter.z()));
-                    ribbon.add(tick, x + offset.x, y + offset.y, z + offset.z, span, up, speed);
+                    ribbon.add(tick, x + offset.x, y + offset.y, z + offset.z, span, up, speed,
+                            aeroBoost);
                 }
                 ribbon.emitting = true;
             } else {
                 ribbon.emitting = false;
             }
         }
+    }
+
+    /**
+     * Converts a fresh fixed-wing aero sample into a restrained wake strength in {@code [0, 1]}.
+     *
+     * <p>Only the airborne aero phase qualifies. High absolute load factor and progressive stall
+     * are treated as independent triggers; the stronger one wins so a stall at low speed still
+     * thickens the tips. Level flight and old servers return {@code 0}, preserving the original
+     * trail exactly.</p>
+     *
+     * @param status fresh airplane snapshot, or {@code null}
+     * @return wake strength multiplier in {@code [0, 1]}
+     */
+    static float aeroIntensity(dev.flymetothemcoo.api.AeroStatus status) {
+        if (status == null || !status.aeroActive()) {
+            return 0f;
+        }
+        float g = Math.abs(status.loadFactorG());
+        float stall = Math.max(status.stallFactor(), status.stalling() ? 1f : 0f);
+        if (!Float.isFinite(g)) g = 0f;
+        if (!Float.isFinite(stall)) stall = 0f;
+        // Crossing the documented trigger thresholds gives an immediate, restrained boost; the
+        // smooth term only grows the effect towards saturation.
+        float gBoost = g >= AERO_G_START
+                ? 0.15f + 0.85f * smooth(AERO_G_START, AERO_G_FULL, g) : 0f;
+        float stallBoost = stall >= AERO_STALL_START
+                ? 0.20f + 0.80f * smooth(AERO_STALL_START, AERO_STALL_FULL, stall) : 0f;
+        return Math.max(gBoost, stallBoost);
+    }
+
+    private static float smooth(double start, double end, double value) {
+        if (!Double.isFinite(value)) {
+            return 0f;
+        }
+        float t = (float) Math.clamp((value - start) / (end - start), 0.0, 1.0);
+        return t * t * (3f - 2f * t);
     }
 
     public boolean hasTrail() {
@@ -163,11 +210,19 @@ public final class WingWake {
             handedness = centerlineVortex ? 1f : Math.signum(emitter.x());
             radius = centerlineVortex ? 0.45f : Math.clamp(Math.abs(emitter.x()) * 0.112f, 0.16f, 0.80f);
             inRange = distanceSquared(emitter.x(), emitter.y(), emitter.z(), 0, 0, 0) < MAX_LENGTH * MAX_LENGTH;
-            // Two spare points bracket expiry and leave room for a new run between regular samples.
-            buffer = new Sample[emitter.lifetime() / emitter.interval() + 2];
+            // Reserve for the fastest boosted cadence (interval / 2) so a high-G or stall burst
+            // cannot overwrite live history; the normal cadence simply leaves spare slots.
+            int fastestInterval = Math.max(1, emitter.interval() / 2);
+            buffer = new Sample[emitter.lifetime() / fastestInterval + 2];
             for (int i = 0; i < buffer.length; i++) {
                 buffer[i] = new Sample();
             }
+        }
+
+        /** Sample cadence after applying the current aero boost; 1.0 halves the authored interval. */
+        int sampleInterval(float aeroBoost) {
+            float boost = Float.isFinite(aeroBoost) ? Math.clamp(aeroBoost, 0f, 1f) : 0f;
+            return Math.max(1, Math.round(emitter.interval() / (1f + boost)));
         }
 
         Sample newest() {
@@ -179,6 +234,11 @@ public final class WingWake {
         }
 
         void add(int tick, double x, double y, double z, Vector3f span, Vector3f up, float speed) {
+            add(tick, x, y, z, span, up, speed, 0f);
+        }
+
+        void add(int tick, double x, double y, double z, Vector3f span, Vector3f up, float speed,
+                 float strength) {
             Sample sample = buffer[next];
             sample.tick = tick;
             sample.run = run;
@@ -192,6 +252,7 @@ public final class WingWake {
             sample.uy = up.y;
             sample.uz = up.z;
             sample.speed = speed;
+            sample.strength = Float.isFinite(strength) ? Math.clamp(strength, 0f, 1f) : 0f;
             next = (next + 1) % buffer.length;
             count = Math.min(count + 1, buffer.length);
         }
@@ -207,6 +268,8 @@ public final class WingWake {
         float sx, sy, sz;
         float ux, uy, uz;
         float speed;
+        /** Aero wake boost captured when this sample was emitted (API 1.12; 0 for legacy wakes). */
+        float strength;
         int tick;
         int run;
     }

@@ -114,6 +114,9 @@ public final class PackSyncManager {
         if ((capabilities & VehicleProtocol.CAPABILITY_SPACESHIP_AXES) != 0) {
             axes |= VehicleProtocol.FEATURE_SPACESHIP_AXES;
         }
+        if ((capabilities & VehicleProtocol.CAPABILITY_AERO_TELEMETRY) != 0) {
+            axes |= VehicleProtocol.FEATURE_AERO_TELEMETRY;
+        }
         return axes;
     }
 

@@ -31,7 +31,7 @@ class FlyMeApiTest {
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.11", FlyMeApi.API_VERSION);
+        assertEquals("1.12", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 
@@ -430,6 +430,90 @@ class FlyMeApiTest {
     }
 
     @Test
+    void aeroStatusKeepsNormalValuesAndClampsEveryDocumentedRange() {
+        AeroStatus normal = new AeroStatus(72.5f, 4.2f, -1.5f, 12f, -8f, 22f, 1.4f, 0.2f,
+                false, true);
+        assertEquals(72.5f, normal.airspeed());
+        assertEquals(4.2f, normal.aoaDeg());
+        assertEquals(-1.5f, normal.sideslipDeg());
+        assertEquals(12f, normal.yawRateDeg());
+        assertEquals(-8f, normal.pitchRateDeg());
+        assertEquals(22f, normal.rollRateDeg());
+        assertEquals(1.4f, normal.loadFactorG());
+        assertEquals(0.2f, normal.stallFactor());
+        assertFalse(normal.stalling());
+        assertTrue(normal.aeroActive());
+
+        AeroStatus clamped = new AeroStatus(250f, -200f, 200f, -1000f, 1000f, -800f, -25f, 2f,
+                true, false);
+        assertEquals(200f, clamped.airspeed());
+        assertEquals(-180f, clamped.aoaDeg());
+        assertEquals(180f, clamped.sideslipDeg());
+        assertEquals(-720f, clamped.yawRateDeg());
+        assertEquals(720f, clamped.pitchRateDeg());
+        assertEquals(-720f, clamped.rollRateDeg());
+        assertEquals(-20f, clamped.loadFactorG());
+        assertEquals(1f, clamped.stallFactor());
+
+        AeroStatus sanitized = new AeroStatus(Float.NaN, Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
+                Float.NaN, Float.POSITIVE_INFINITY, false, true);
+        assertEquals(0f, sanitized.airspeed());
+        assertEquals(0f, sanitized.aoaDeg());
+        assertEquals(0f, sanitized.sideslipDeg());
+        assertEquals(0f, sanitized.yawRateDeg());
+        assertEquals(0f, sanitized.pitchRateDeg());
+        assertEquals(0f, sanitized.rollRateDeg());
+        assertEquals(0f, sanitized.loadFactorG());
+        assertEquals(0f, sanitized.stallFactor());
+    }
+
+    @Test
+    void aeroStatusQueriesRequireANegotiatedBackendAndValidateInstanceIds() {
+        assertFalse(FlyMeApi.aeroAvailable());
+        assertTrue(FlyMeApi.currentAeroStatus().isEmpty());
+        assertTrue(FlyMeApi.aeroStatus(null).isEmpty());
+        assertTrue(FlyMeApi.aeroStatus("  ").isEmpty());
+
+        AeroStatus status = new AeroStatus(80f, 6f, -2f, 5f, -4f, 18f, 1.8f, 0.3f,
+                false, true);
+        FlyMeApi.bindClientQueryBackend(new AeroBackend(status, true));
+        assertTrue(FlyMeApi.aeroAvailable());
+        assertEquals(Optional.of(status), FlyMeApi.aeroStatus("instance-a"));
+        assertEquals(Optional.of(status), FlyMeApi.currentAeroStatus());
+        assertTrue(FlyMeApi.aeroStatus("other").isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new AeroBackend(status, false));
+        assertFalse(FlyMeApi.aeroAvailable(),
+                "channel availability is independent of the tracked snapshot");
+        assertEquals(Optional.of(status), FlyMeApi.aeroStatus("instance-a"));
+
+        FlyMeApi.bindClientQueryBackend(new AeroBackend(null, true));
+        assertTrue(FlyMeApi.aeroStatus("instance-a").isEmpty());
+        assertTrue(FlyMeApi.currentAeroStatus().isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new ThrowingBackend() {
+            @Override
+            public Optional<AeroStatus> aeroStatus(String instanceId) {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public Optional<AeroStatus> currentAeroStatus() {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public boolean aeroAvailable() {
+                throw new IllegalStateException("boom");
+            }
+        });
+        assertTrue(FlyMeApi.aeroStatus("instance-a").isEmpty());
+        assertTrue(FlyMeApi.currentAeroStatus().isEmpty());
+        assertFalse(FlyMeApi.aeroAvailable());
+    }
+
+    @Test
     void collectiveAxesAndRotorLookDefaultsStaySafeNoOps() {
         float[] staged = new float[4];
         AdvancedVehicleInputSink sink = new AdvancedVehicleInputSink() {
@@ -528,6 +612,51 @@ class FlyMeApiTest {
         assertSame(second, FlyMeApi.groundTuningAddonSnapshot().get(0));
         FlyMeApi.clearGroundTuningAddons();
         assertFalse(FlyMeApi.hasRegisteredGroundTuningAddon());
+    }
+
+    private static final class AeroBackend implements ClientQueryBackend {
+        private final AeroStatus status;
+        private final boolean available;
+
+        private AeroBackend(AeroStatus status, boolean available) {
+            this.status = status;
+            this.available = available;
+        }
+
+        @Override
+        public boolean aeroAvailable() {
+            return available;
+        }
+
+        @Override
+        public Optional<AeroStatus> currentAeroStatus() {
+            return Optional.ofNullable(status);
+        }
+
+        @Override
+        public Optional<AeroStatus> aeroStatus(String instanceId) {
+            return "instance-a".equals(instanceId) ? Optional.ofNullable(status) : Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleAttitude> currentVehicleAttitude() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> currentVehicleFlightParams() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+            return Optional.empty();
+        }
     }
 
     private static final class RotorBackend implements ClientQueryBackend {

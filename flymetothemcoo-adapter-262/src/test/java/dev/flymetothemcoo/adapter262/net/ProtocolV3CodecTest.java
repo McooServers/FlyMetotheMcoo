@@ -124,6 +124,69 @@ class ProtocolV3CodecTest {
         assertTrue(Float.isNaN(decoded.axes().throttle()));
     }
 
+    @Test void aeroTelemetryRoundTripCarriesSnapshotAndClearFrame() {
+        var id = java.util.UUID.randomUUID();
+        var status = new dev.flymetothemcoo.api.AeroStatus(80f, 4.2f, -1.5f, 10f, -5f, 20f,
+                1.8f, 0.3f, false, true);
+        var packet = new VehicleNetworking.AeroTelemetry(12, id, status);
+        assertEquals(packet, roundTrip(VehicleNetworking.AeroTelemetry.CODEC, packet));
+        var clear = new VehicleNetworking.AeroTelemetry(12, id, null);
+        assertEquals(clear, roundTrip(VehicleNetworking.AeroTelemetry.CODEC, clear));
+        assertEquals("flymetothemcoo:v4/aero_status",
+                VehicleNetworking.AeroTelemetry.TYPE.id().toString());
+    }
+
+    @Test void aeroTelemetryDecodeSanitizesDirtyFloats() {
+        var id = java.util.UUID.randomUUID();
+        var packet = new VehicleNetworking.AeroTelemetry(9, id,
+                new dev.flymetothemcoo.api.AeroStatus(Float.NaN, 999f, -999f, 9999f, -9999f,
+                        Float.POSITIVE_INFINITY, -99f, 9f, true, false));
+        var decoded = roundTrip(VehicleNetworking.AeroTelemetry.CODEC, packet);
+        assertEquals(packet, decoded);
+        assertEquals(0f, decoded.status().airspeed());
+        assertEquals(180f, decoded.status().aoaDeg());
+        assertEquals(-180f, decoded.status().sideslipDeg());
+        assertEquals(720f, decoded.status().yawRateDeg());
+        assertEquals(-720f, decoded.status().pitchRateDeg());
+        assertEquals(0f, decoded.status().rollRateDeg());
+        assertEquals(-20f, decoded.status().loadFactorG());
+        assertEquals(1f, decoded.status().stallFactor());
+        assertTrue(decoded.status().stalling());
+        assertFalse(decoded.status().aeroActive());
+    }
+
+    @Test void aeroTelemetryRawWireDecodeRejectsNonFiniteFloats() {
+        var id = java.util.UUID.randomUUID();
+        ByteBuf raw = Unpooled.buffer();
+        try {
+            RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(raw, RegistryAccess.EMPTY);
+            buffer.writeVarInt(5);
+            buffer.writeUUID(id);
+            buffer.writeBoolean(true);
+            buffer.writeFloat(Float.NaN);
+            buffer.writeFloat(Float.POSITIVE_INFINITY);
+            buffer.writeFloat(Float.NEGATIVE_INFINITY);
+            buffer.writeFloat(Float.NaN);
+            buffer.writeFloat(Float.NaN);
+            buffer.writeFloat(Float.POSITIVE_INFINITY);
+            buffer.writeFloat(Float.NEGATIVE_INFINITY);
+            buffer.writeFloat(Float.NaN);
+            buffer.writeBoolean(true);
+            buffer.writeBoolean(true);
+            var decoded = VehicleNetworking.AeroTelemetry.CODEC.decode(buffer);
+            assertEquals(0f, decoded.status().airspeed());
+            assertEquals(0f, decoded.status().aoaDeg());
+            assertEquals(0f, decoded.status().sideslipDeg());
+            assertEquals(0f, decoded.status().yawRateDeg());
+            assertEquals(0f, decoded.status().pitchRateDeg());
+            assertEquals(0f, decoded.status().rollRateDeg());
+            assertEquals(0f, decoded.status().loadFactorG());
+            assertEquals(0f, decoded.status().stallFactor());
+        } finally {
+            raw.release();
+        }
+    }
+
     @Test void rotorTelemetryKeepsClampedSnapshotAcrossBoundaries() {
         var id = java.util.UUID.randomUUID();
         var raw = new dev.flymetothemcoo.api.RotorStatus(Float.NaN, -1f, 2f,

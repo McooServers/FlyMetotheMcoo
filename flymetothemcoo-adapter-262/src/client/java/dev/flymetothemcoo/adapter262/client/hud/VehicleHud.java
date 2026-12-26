@@ -36,6 +36,8 @@ public final class VehicleHud implements HudElement {
     private static final int THROTTLE_COLOR = 0xFF4ADE80;
     private static final int ALTITUDE_COLOR = 0xFFB8BBC0;
     private static final int STATUS_COLOR = 0xFF7DD3FC;
+    private static final int AERO_COLOR = 0xFF86EFAC;
+    private static final int AERO_STALL_COLOR = 0xFFFFB86B;
     private static final int MARGIN = 6;
     private static final int PADDING = 3;
     private static final String VALUE_WIDTH_SAMPLE = "100.0";
@@ -81,7 +83,7 @@ public final class VehicleHud implements HudElement {
                 && !pilotState.config.airplane();
         List<Row> rows = ground
                 ? groundRows(payload, pilotState, fuelColor, healthColor, percent)
-                : airRows(payload, pilotState, fuelColor, healthColor, percent);
+                : airRows(payload, pilotState, fuelColor, healthColor, percent, pulse);
 
         renderAlertBanners(extractor, font, payload, pulse, rows.size());
         VehicleHudState.Corner corner = VehicleHudState.corner();
@@ -147,9 +149,9 @@ public final class VehicleHud implements HudElement {
         return hudEnabled && panelVisible && corner != VehicleHudState.Corner.OFF;
     }
 
-/** Aircraft rows: speed, fuel, durability, throttle/collective, optional rotor data, altitude. */
+    /** Aircraft rows: speed, fuel, durability, throttle/collective, optional rotor/aero data, altitude. */
     private static List<Row> airRows(VehicleNetworking.HudPayload payload, ClientProxyState state, int fuelColor,
-                                     int healthColor, String percent) {
+                                     int healthColor, String percent, float pulse) {
         var rotor = state == null ? null : state.liveRotor();
         List<Row> rows = new ArrayList<>(rotor == null ? 5 : 8);
         rows.add(new Row(tr("hud.flymetothemcoo.speed", "Speed"),
@@ -178,10 +180,44 @@ public final class VehicleHud implements HudElement {
                     String.format(Locale.ROOT,vertical==0?"%.1f":"%+.1f",vertical),
                     tr("hud.flymetothemcoo.unit.mps","m/s"),SPEED_COLOR));
         }
+        // Fixed-wing simcade instruments (API 1.12): compact AoA and load factor readouts that only
+        // appear while the airplane is actually in the airborne aero phase. Other profiles keep
+        // their original rows untouched.
+        var aero = state == null ? null : state.liveAeroFlightStatus();
+        if (aero != null) {
+            rows.add(new Row(tr("hud.flymetothemcoo.aoa", "AoA"),
+                    aoaText(aero.aoaDeg()), tr("hud.flymetothemcoo.unit.degrees", "°"), AERO_COLOR));
+            rows.add(new Row(tr("hud.flymetothemcoo.load_factor", "G"),
+                    loadFactorText(aero.loadFactorG()), tr("hud.flymetothemcoo.unit.g", "G"),
+                    AERO_COLOR));
+            if (stallWarning(aero.stalling(), aero.stallFactor())) {
+                rows.add(new Row("", tr("hud.flymetothemcoo.aero.stall", "STALL"), "",
+                        pulseTint(AERO_STALL_COLOR, pulse)));
+            }
+        }
         rows.add(new Row(tr("hud.flymetothemcoo.altitude", "Altitude"),
                 Long.toString(Math.round(payload.altitude())),
                 tr("hud.flymetothemcoo.unit.meters", "m"), ALTITUDE_COLOR));
         return rows;
+    }
+
+    /** Signed one-decimal AoA text; non-finite input falls back to a neutral value. */
+    static String aoaText(float aoaDeg) {
+        return Float.isFinite(aoaDeg)
+                ? String.format(Locale.ROOT, "%+.1f", Math.clamp(aoaDeg, -180f, 180f))
+                : "+0.0";
+    }
+
+    /** One-decimal load-factor text; non-finite input falls back to zero. */
+    static String loadFactorText(float loadFactorG) {
+        return Float.isFinite(loadFactorG)
+                ? String.format(Locale.ROOT, "%.1f", Math.clamp(loadFactorG, -20f, 20f))
+                : "0.0";
+    }
+
+    /** Stall banner threshold shared by the HUD and its contract tests. */
+    static boolean stallWarning(boolean stalling, float stallFactor) {
+        return stalling || (Float.isFinite(stallFactor) && stallFactor >= 0.45f);
     }
 
     /**

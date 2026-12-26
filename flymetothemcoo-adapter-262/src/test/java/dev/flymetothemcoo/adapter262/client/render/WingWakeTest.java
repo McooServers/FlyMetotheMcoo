@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer.ProxyRenderState;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import java.util.List;
 import java.util.UUID;
@@ -154,8 +156,41 @@ class WingWakeTest {
         assertTrue(wispOffset < point.width * (1.0 + point.curlWidthScale));
     }
 
+    @Test
+    void highLoadAndStallBoostOnlySamplesEmittedUnderAeroLoad() {
+        AeroStatus calmStatus = new AeroStatus(30f, 2f, 0f, 0f, 0f, 0f, 1.0f, 0.05f, false, true);
+        AeroStatus loadedStatus = new AeroStatus(30f, 8f, 0f, 0f, 0f, 0f, 4.5f, 0.6f, false, true);
+        assertEquals(0f, WingWake.aeroIntensity(calmStatus), 1e-4f);
+        assertTrue(WingWake.aeroIntensity(loadedStatus) > 0.5f);
+        assertEquals(0f, WingWake.aeroIntensity(null), 0f);
+        assertEquals(0f, WingWake.aeroIntensity(new AeroStatus(30f, 8f, 0f, 0f, 0f, 0f, 4.5f,
+                0.6f, false, false)), 0f, "grounded snapshots must not boost the wake");
+
+        WingWake calm = recordStraightFlight(30, calmStatus);
+        WingWake loaded = recordStraightFlight(30, loadedStatus);
+        var origin = new ProxyRenderState<>();
+        var calmPoint = new WingWakeRenderer.Point();
+        var loadedPoint = new WingWakeRenderer.Point();
+        calmPoint.prepare(calm.ribbons[0].newest(), calm.ribbons[0], 2, 2, 4, origin, 1, 1);
+        loadedPoint.prepare(loaded.ribbons[0].newest(), loaded.ribbons[0], 2, 2, 4, origin, 1, 1);
+        assertTrue(loadedPoint.width > calmPoint.width * 1.2f);
+        assertTrue(loadedPoint.alpha >= calmPoint.alpha);
+        assertTrue(loaded.ribbons[0].newest().strength > 0.5f);
+        assertEquals(0f, calm.ribbons[0].newest().strength, 1e-6f);
+    }
+
     private static WingWake recordStraightFlight(float speed) {
         ClientProxyState state = flying(speed);
+        WingWake wake = new WingWake(List.of(RIGHT, LEFT));
+        for (int i = 0; i < 100; i++) {
+            state.posZ += state.vz;
+            wake.tick(state);
+        }
+        return wake;
+    }
+
+    private static WingWake recordStraightFlight(float speed, AeroStatus aero) {
+        ClientProxyState state = flying(speed, aero);
         WingWake wake = new WingWake(List.of(RIGHT, LEFT));
         for (int i = 0; i < 100; i++) {
             state.posZ += state.vz;
@@ -170,6 +205,14 @@ class WingWakeTest {
         state.hasTelemetry = true;
         state.onGround = false;
         state.vz = speed / 20f;
+        return state;
+    }
+
+    private static ClientProxyState flying(float speed, AeroStatus aero) {
+        ClientProxyState state = flying(speed);
+        state.aero = aero;
+        state.flightParams = new ProxyFlightParamsPayload(1, "AIRPLANE",
+                1f, 1f, 1f, 1f, 1f, 1f, 1f);
         return state;
     }
 

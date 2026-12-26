@@ -10,6 +10,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
 import dev.flymetothemcoo.core.actuator.DoorAnimator;
@@ -113,6 +114,15 @@ final class ClientProxyPacketApplier {
                 payload.handbraking(), payload.drifting(), payload.onGround(),
                 payload.launchCharge(), payload.turnLeft(), payload.turnRight(),
                 payload.hazard()));
+    }
+
+    /**
+     * Applies a fixed-wing aero snapshot or its explicit clear frame ({@code status == null}).
+     * The arrival tick is stamped so the shared 10-tick freshness window matches the 10 Hz feed.
+     */
+    static void applyAeroTelemetry(ClientProxyState state, AeroStatus status) {
+        state.aero = status;
+        state.aeroTick = ClientProxyStateRegistry.clientTick();
     }
 
     /**

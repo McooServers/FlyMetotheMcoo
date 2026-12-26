@@ -15,6 +15,7 @@ import dev.flymetothemcoo.adapter262.client.input.VehicleDismountController;
 import dev.flymetothemcoo.adapter262.client.input.VehicleInputSender;
 import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
+import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.net.ClientLegacyPayloads;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer;
@@ -24,6 +25,7 @@ import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
 import dev.flymetothemcoo.api.CameraFollowOptions;
 import dev.flymetothemcoo.api.CameraOverrideHandle;
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.GroundVehicleParams;
@@ -193,6 +195,15 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
      * The registry clears its tracked states on disconnect, so queries naturally become empty.
      */
     private static final class ClientQueryBridge implements ClientQueryBackend {
+        @Override public boolean aeroAvailable() {
+            return ClientHandshake.aeroTelemetryNegotiated();
+        }
+        @Override public Optional<AeroStatus> currentAeroStatus() {
+            return ClientProxyStateRegistry.currentAeroStatus();
+        }
+        @Override public Optional<AeroStatus> aeroStatus(String instanceId) {
+            return ClientProxyStateRegistry.aeroStatus(instanceId);
+        }
         @Override public boolean shipCoastAvailable() {
             return Minecraft.getInstance().getConnection() != null
                     && ClientPlayNetworking.canSend(VehicleNetworking.ShipCoastPayload.TYPE);

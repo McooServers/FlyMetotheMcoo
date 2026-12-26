@@ -13,6 +13,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.api.VehicleDestroyedEvent;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -26,6 +27,7 @@ import dev.flymetothemcoo.core.control.NativeShipProcedureCore;
 import dev.flymetothemcoo.core.control.VehicleControlBuffer;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.EffectiveAirPhysics;
+import dev.flymetothemcoo.core.physics.FixedWingAeroState;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundTerrainSample;
@@ -92,6 +94,7 @@ public final class VehicleRuntime {
     private int telemetryTicker;
     private boolean programSent;
     private boolean rotorSent;
+    private boolean aeroSent;
     private int persistTicker;
     private VehicleInput debugInput;
     private int debugTicks;
@@ -99,6 +102,8 @@ public final class VehicleRuntime {
     private boolean dirty;
     /** One-shot guard: an optional wheel frame failure must not flood the log every HUD beat. */
     private boolean wheelFeedbackFailureLogged;
+    /** One-shot guard for optional aero telemetry send failures. */
+    private boolean aeroFailureLogged;
     /** Preallocated vehicle↔vehicle OBB scratch, reused every server tick. */
     private final VehicleObbCollider.WorldObb collisionObb = new VehicleObbCollider.WorldObb();
     /** True when the authoritative pose changed this tick (solver step or pair separation). */
@@ -831,6 +836,92 @@ public final class VehicleRuntime {
     }
 
     /**
+     * Builds the current fixed-wing aero snapshot for the optional {@code v4/aero_status}
+     * channel, or {@code null} for every non-{@code AIRPLANE} runtime.
+     *
+     * <p>Parked and taxiing samples keep true airspeed but zero rates, load and stall so the HUD
+     * can settle smoothly instead of snapping. The core {@link AeroStatus} canonical constructor
+     * applies the final finite/range sanitization.</p>
+     *
+     * @return a sendable aero telemetry payload, or {@code null} without a fixed wing
+     */
+    VehicleNetworking.AeroTelemetry buildAeroTelemetryPayload() {
+        AeroStatus status = currentAeroStatus();
+        return status == null ? null
+                : new VehicleNetworking.AeroTelemetry(proxy.getId(), instance.instanceId(), status);
+    }
+
+    /**
+     * Current fixed-wing snapshot with authoritative ground-speed substitution.
+     *
+     * <p>The core aero state is reset on touchdown; while grounded we use the authoritative solver
+     * velocity so taxi/landing instruments still show true airspeed with zeroed rates and load.</p>
+     *
+     * @return the sanitized snapshot, or {@code null} for non-airplane runtimes
+     */
+    private AeroStatus currentAeroStatus() {
+        if (!(solver instanceof AirPhysicsSolver air)) {
+            return null;
+        }
+        AeroStatus status = buildAeroStatus(definition.flightProfile(), solver.onGround(),
+                air.aeroState());
+        if (status == null || !solver.onGround()) {
+            return status;
+        }
+        double vx = solver.vx();
+        double vy = solver.vy();
+        double vz = solver.vz();
+        float groundAirspeed = (float) (Math.sqrt(vx * vx + vy * vy + vz * vz) * 20.0);
+        return Float.isFinite(groundAirspeed)
+                ? new AeroStatus(groundAirspeed, status.aoaDeg(), status.sideslipDeg(),
+                0f, 0f, 0f, 0f, 0f, false, false)
+                : status;
+    }
+
+    /**
+     * Builds the tracking-handshake aero snapshot and latches the clear-frame obligation, so a
+     * wing that lands or stops before the next 10 Hz tick still emits its explicit {@code null}
+     * status once.
+     *
+     * @return a sendable aero payload, or {@code null} without a fixed wing
+     */
+    VehicleNetworking.AeroTelemetry buildTrackingAeroTelemetryPayload() {
+        var packet = buildAeroTelemetryPayload();
+        if (packet != null) {
+            aeroSent = true;
+        }
+        return packet;
+    }
+
+    /**
+     * Pure aero-snapshot projection shared with the telemetry contract tests.
+     *
+     * <p>Only {@code AIRPLANE} runtimes own the unified simcade model. While grounded the sample
+     * keeps true airspeed and the latest aerodynamic angles but zeroes the body rates, load and
+     * stall state; {@code aeroActive} is true only while airborne.</p>
+     *
+     * @param flightProfile definition flight profile token
+     * @param onGround      authoritative solver ground flag
+     * @param aero          reusable fixed-wing aero state, or {@code null}
+     * @return the sanitized snapshot, or {@code null} for non-airplane profiles
+     */
+    static AeroStatus buildAeroStatus(String flightProfile, boolean onGround,
+                                      FixedWingAeroState aero) {
+        if (!VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(flightProfile) || aero == null) {
+            return null;
+        }
+        float airspeed = aero.airspeedMps();
+        float aoa = aero.aoaDeg();
+        float sideslip = aero.sideslipDeg();
+        if (onGround) {
+            return new AeroStatus(airspeed, aoa, sideslip, 0f, 0f, 0f, 0f, 0f, false, false);
+        }
+        return new AeroStatus(airspeed, aoa, sideslip, aero.yawRateDegPerSec(),
+                aero.pitchRateDegPerSec(), aero.rollRateDegPerSec(), aero.loadFactorG(),
+                aero.stallFactor(), aero.stalling(), true);
+    }
+
+    /**
      * Builds the current {@link ShipProgram} snapshot for the tracking handshake, or {@code null}
      * when no procedure is active.
      *
@@ -889,6 +980,35 @@ public final class VehicleRuntime {
                 ServerPlayNetworking.send(pilot, packet);
             }
             rotorSent = snapshots != null;
+        }
+        // Optional fixed-wing aero telemetry shares the same 10 Hz tick as rotor status. The
+        // snapshot is only built for AIRPLANE runtimes; every other profile never emits a frame.
+        AeroStatus aeroStatus = currentAeroStatus();
+        boolean hasAero = aeroStatus != null;
+        if (hasAero || shouldSendAeroClear(hasAero, aeroSent)) {
+            try {
+                var packet = new VehicleNetworking.AeroTelemetry(proxy.getId(),
+                        instance.instanceId(), aeroStatus);
+                for (ServerPlayer viewer : tracking) {
+                    if (viewer != pilot && ServerPlayNetworking.canSend(viewer, packet.type())) {
+                        ServerPlayNetworking.send(viewer, packet);
+                    }
+                }
+                if (pilot != null && ServerPlayNetworking.canSend(pilot, packet.type())) {
+                    ServerPlayNetworking.send(pilot, packet);
+                }
+                aeroSent = hasAero;
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                // Optional channel only: a bad frame must never interrupt rotor/HUD telemetry or
+                // the server tick. Keep the latch unchanged so the next 10 Hz beat can retry.
+                if (!aeroFailureLogged) {
+                    aeroFailureLogged = true;
+                    LOGGER.warn("event=aero_telemetry.failed instance={} entity={} error={}",
+                            instance.instanceId(), proxy.getId(), failure.toString());
+                }
+            }
         }
         var program = pilot == null ? dev.flymetothemcoo.api.ShipProgram.IDLE : shipProgram;
         boolean activeProgram = program.phase() != dev.flymetothemcoo.api.ShipProgram.Phase.IDLE;
@@ -981,6 +1101,11 @@ public final class VehicleRuntime {
     /** Rotor clear frame: once a rotor snapshot was sent, its disappearance must send null once. */
     static boolean shouldSendRotorClear(boolean hasRotor, boolean rotorSent) {
         return !hasRotor && rotorSent;
+    }
+
+    /** Aero clear frame: a landed/retuned wing emits exactly one null status after its last sample. */
+    static boolean shouldSendAeroClear(boolean hasAero, boolean aeroSent) {
+        return !hasAero && aeroSent;
     }
 
     /** Program clear frame: a finished takeoff/landing must reset the client animation to IDLE. */

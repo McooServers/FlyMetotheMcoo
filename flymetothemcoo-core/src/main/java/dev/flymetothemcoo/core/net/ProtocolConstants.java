@@ -19,6 +19,8 @@ public final class ProtocolConstants {
     public static final int FEATURE_ROTOR_AXES = 1 << 8;
     /** Negotiated feature bit: native spaceship axes are allowed. */
     public static final int FEATURE_SPACESHIP_AXES = 1 << 9;
+    /** Negotiated feature bit: the server sends fixed-wing aero telemetry frames. */
+    public static final int FEATURE_AERO_TELEMETRY = 1 << 10;
 
     private ProtocolConstants() {
     }

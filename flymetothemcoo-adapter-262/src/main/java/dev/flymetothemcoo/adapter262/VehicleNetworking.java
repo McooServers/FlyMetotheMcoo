@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262;
 
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.api.ShipProgram;
 import dev.flymetothemcoo.core.VehicleInput;
@@ -44,6 +45,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ControlRotorAxesPayload.TYPE, ControlRotorAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CollectiveControl.TYPE, CollectiveControl.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(RotorTelemetry.TYPE, RotorTelemetry.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(AeroTelemetry.TYPE, AeroTelemetry.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlSpaceshipAxesPayload.TYPE,
                 ControlSpaceshipAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ShipBoostPayload.TYPE, ShipBoostPayload.CODEC);
@@ -435,6 +437,26 @@ public final class VehicleNetworking {
         public static final StreamCodec<RegistryFriendlyByteBuf, RotorTelemetry> CODEC =
                 ProxyTelemetryCodec.ROTOR_TELEMETRY;
         @Override public Type<RotorTelemetry> type() { return TYPE; }
+    }
+
+    /**
+     * Server-to-client fixed-wing aero telemetry ({@code v4/aero_status}, API 1.12).
+     *
+     * <p>Sent only to the pilot and tracking viewers of {@code FLIGHT_PROFILE_AIRPLANE} runtimes
+     * that negotiated the optional channel. A {@code null} status is an explicit clear frame so
+     * the client never keeps a stale instrument after landing, profile changes or removal.</p>
+     */
+    public record AeroTelemetry(int entityId, UUID instanceId, AeroStatus status)
+            implements CustomPacketPayload {
+        public static final Type<AeroTelemetry> TYPE = new Type<>(VehicleProtocol.v4("aero_status"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AeroTelemetry> CODEC =
+                ProxyTelemetryCodec.AERO_TELEMETRY;
+
+        public AeroTelemetry {
+            instanceId = instanceId == null ? new UUID(0L, 0L) : instanceId;
+        }
+
+        @Override public Type<AeroTelemetry> type() { return TYPE; }
     }
     public record ControlRotorAxesPayload(ControlAxesPayload axes, float lateral)
             implements CustomPacketPayload {

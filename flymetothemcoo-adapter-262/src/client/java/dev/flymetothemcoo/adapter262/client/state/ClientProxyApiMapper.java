@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.ExhaustPort;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.adapter262.appearance.AppearanceViewMapper;
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
@@ -295,6 +296,33 @@ final class ClientProxyApiMapper {
             }
             var entity = level.getEntity(entry.getKey());
             if (entity != null && !entity.isRemoved()) return Optional.ofNullable(s.rotor);
+        }
+        return Optional.empty();
+    }
+
+    /** Pure construction seam for the fixed-wing aero query; empty outside pristine AIRPLANE states. */
+    static Optional<AeroStatus> aeroStatusOf(ClientProxyState state) {
+        var status = state == null ? null : state.liveAeroStatus();
+        return status == null ? Optional.empty() : Optional.of(status);
+    }
+
+    static Optional<AeroStatus> currentAeroStatus() {
+        return aeroStatusOf(currentPilot());
+    }
+
+    static Optional<AeroStatus> aeroStatus(String id) {
+        var level = Minecraft.getInstance().level;
+        if (level == null || id == null || id.isBlank()) return Optional.empty();
+        for (var entry : ClientProxyStateRegistry.activeStates().entrySet()) {
+            var s = entry.getValue();
+            if (s.config == null || !id.equals(s.config.instanceId()) || !s.hasLiveTelemetry()
+                    || !"AIRPLANE".equals(flightProfileOf(s))) {
+                continue;
+            }
+            var entity = level.getEntity(entry.getKey());
+            if (entity != null && !entity.isRemoved()) {
+                return aeroStatusOf(s);
+            }
         }
         return Optional.empty();
     }

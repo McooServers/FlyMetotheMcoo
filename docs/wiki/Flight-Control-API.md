@@ -1,6 +1,6 @@
-# 飞行附属开发指南 · API 1.11
+# 飞行附属开发指南 · API 1.12
 
-> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文），API 1.9 新增 5 轴航空调教与 `AirTuningAddon` 外部编辑器（见下文），API 1.10 新增外观查询与热切换、外观编辑器 Add-on、调教预设目录、自定义底盘灯/拉烟渲染接管与服务端载具销毁事件（见下文），API 1.11 新增地面四轮反馈与动态漂移失控状态查询（详见地面指南）。
+> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文），API 1.9 新增 5 轴航空调教与 `AirTuningAddon` 外部编辑器（见下文），API 1.10 新增外观查询与热切换、外观编辑器 Add-on、调教预设目录、自定义底盘灯/拉烟渲染接管与服务端载具销毁事件（见下文），API 1.11 新增地面四轮反馈与动态漂移失控状态查询（详见地面指南），API 1.12 新增固定翼统一 Simcade 气动遥测 `AeroStatus`（见下文）。
 
 **从 1.0 或 1.1 迁移时先检查普通飞控的启停逻辑。** API 1.2 取消机库的逐实例「模拟飞行」开关。只要驾驶允许飞控的载具，普通 `FlightSimControlProvider` 就能收到采样。自动驾驶断开时请返回 `false`。若以前依靠机库开关来避免接管，现在需要由附属自行判断。旧接口签名和控制帧保持兼容。
 
@@ -205,6 +205,26 @@ if (FlyMeApi.collectiveAvailable()) {
 所有数值都由构造器归一化到 `0–1`：有限越界值被 clamp，`NaN` 与 `±Infinity` 归零。附属可以直接绘制，无需再次防御非有限值。
 
 `CameraOverrideHandle.setRotorLook(yaw, pitch)` 为直升机/旋翼机提供相对机身的只读观察偏移，正值向右/向下，在完整机体姿态之后合成。它与 `setShipLook` 一样只在该 Provider 的抽样胜出时生效，非有限值被忽略。
+
+### 固定翼气动遥测（API 1.12）
+
+协商成功且服务端支持 `v4/aero_status` 时，`FlyMeApi.aeroAvailable()` 返回 `true`。该标志只代表通道已协商，不代表当前载具是固定翼；请结合 `currentControlCapabilities().flightProfile()` 或 `VehicleAttitude.flightProfile()` 判断。旧服或未协商时保持 `false`，所有气动查询返回 `Optional.empty()`。
+
+`FlyMeApi.currentAeroStatus()` 返回本机驾驶实例的最新固定翼样本；`FlyMeApi.aeroStatus(instanceId)` 可查询任意已追踪固定翼实例。两者均为 `Optional<AeroStatus>`，未驾驶、非 `AIRPLANE`、未连接或遥测过期时为空。样本与姿态共用 10 Hz 回放节奏，仅用于仪表/动画，不授予控制权。接地停放或滑跑时仍会同步真实空速，但角速度、过载与失速状态清零且 `aeroActive()` 为 `false`，便于 HUD 平滑过渡；服务端在 tracking 建立时立即补发首帧，并在切换为非固定翼或退出追踪时发送清除帧。
+
+| `AeroStatus` 字段 | 含义 |
+| --- | --- |
+| `airspeed()` | 真空速，m/s，`0–200` |
+| `aoaDeg()`、`sideslipDeg()` | 有符号迎角/侧滑角，度，`-180–180` |
+| `yawRateDeg()`、`pitchRateDeg()`、`rollRateDeg()` | 机体角速度，度/秒，`-720–720`。俯仰正值低头，滚转正值右压坡，符号约定与 `VehicleAttitude` 一致 |
+| `loadFactorG()` | 有符号法向过载，G，`-20–20`；正飞平飞约 `1.0`，倒飞为负 |
+| `stallFactor()` | 渐进失速进度，`0–1` |
+| `stalling()` | 是否超过临界迎角 |
+| `aeroActive()` | 当前是否处于空中 Simcade 气动阶段 |
+
+所有数值都由规范构造器消毒：有限越界值被 clamp，`NaN` 与 `±Infinity` 归零。附属可以直接绘制，无需再次防御非有限值。HUD 与翼尖涡流已消费同一份数据：当 `stalling()` 为真或 `stallFactor() >= 0.45` 时显示失速标签；当 `|loadFactorG()| >= 2.2` 或 `stallFactor() >= 0.25` 时增强原版翼尖凝结尾迹，不新增自定义粒子或渲染通道。
+
+**高级独立轴契约**：固定翼统一 Simcade 气动在高级独立轴模式（`FlightControlCapabilities.independentAxes()`）下默认关闭服务端自动回正/配平（assist），由附属或驾驶员直接给出三轴指令；`AeroStatus` 只读反馈用于观察模型输出，不会改变该开关。需要自动配平时请退出高级模式或在附属内自行闭环。该契约直接对接 Issue #14 / Jagger 的固定翼统一气动需求。
 
 ### 航空性能调教与外部编辑器（API 1.9）
 

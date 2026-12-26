@@ -44,6 +44,12 @@ class PackSyncManagerTest {
                 | VehicleProtocol.FEATURE_SPACESHIP_AXES;
         assertEquals(expected, PackSyncManager.negotiatedFeatures(true, all));
 
+        assertEquals(base | VehicleProtocol.FEATURE_CONTROL_AXES
+                        | VehicleProtocol.FEATURE_AERO_TELEMETRY,
+                PackSyncManager.negotiatedFeatures(true, VehicleProtocol.CAPABILITY_CONTROL_AXES
+                        | VehicleProtocol.CAPABILITY_AERO_TELEMETRY),
+                "the server should acknowledge the optional aero telemetry channel");
+
         // Body/rotor/space bits are gated behind CONTROL_AXES.
         assertEquals(base, PackSyncManager.negotiatedFeatures(true,
                 VehicleProtocol.CAPABILITY_BODY_AXES | VehicleProtocol.CAPABILITY_ROTOR_AXES));

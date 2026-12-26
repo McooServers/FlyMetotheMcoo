@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.state;
 
 import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.AeroTelemetry;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAppearancePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
@@ -18,6 +19,7 @@ import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
+import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
@@ -89,6 +91,8 @@ public final class ClientProxyStateRegistry {
                         s.rotorTick = clientTick;
                     }
                 }));
+        ClientPlayNetworking.registerGlobalReceiver(AeroTelemetry.TYPE,
+                (p, context) -> context.client().execute(() -> onAeroTelemetry(p)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyConfigPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onConfig(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyAppearancePayload.TYPE,
@@ -308,6 +312,14 @@ public final class ClientProxyStateRegistry {
         return ClientProxyApiMapper.rotorStatus(id);
     }
 
+    public static Optional<AeroStatus> currentAeroStatus() {
+        return ClientProxyApiMapper.currentAeroStatus();
+    }
+
+    public static Optional<AeroStatus> aeroStatus(String id) {
+        return ClientProxyApiMapper.aeroStatus(id);
+    }
+
     public static Optional<dev.flymetothemcoo.api.ShipProgram> shipProgram(String id) {
         return ClientProxyApiMapper.shipProgram(id);
     }
@@ -395,6 +407,15 @@ public final class ClientProxyStateRegistry {
         ClientProxyState state = STATES.get(payload.entityId());
         if (state != null) {
             ClientProxyPacketApplier.applyGroundTelemetry(state, payload);
+        }
+    }
+
+    /** Fixed-wing aero snapshot or the explicit clear frame; instance-matched like rotor status. */
+    static void onAeroTelemetry(AeroTelemetry payload) {
+        ClientProxyState state = STATES.get(payload.entityId());
+        if (state != null && state.config != null
+                && payload.instanceId().toString().equals(state.config.instanceId())) {
+            ClientProxyPacketApplier.applyAeroTelemetry(state, payload.status());
         }
     }
 
@@ -533,11 +554,28 @@ public final class ClientProxyStateRegistry {
         public float targetPressingZ;
         dev.flymetothemcoo.api.RotorStatus rotor;
         int rotorTick;
+        /** Latest fixed-wing aero snapshot; {@code null} after the explicit clear frame. */
+        public dev.flymetothemcoo.api.AeroStatus aero;
+        int aeroTick;
         private GroundWheelTelemetry wheelFrame;
         private int wheelTick;
         public dev.flymetothemcoo.api.RotorStatus liveRotor() {
             return rotor != null && hasLiveTelemetry() && clientTick - rotorTick <= 10
                     && "HELICOPTER".equals(ClientProxyApiMapper.flightProfileOf(this)) ? rotor : null;
+        }
+        /**
+         * Fresh fixed-wing snapshot for the public API and instruments, independent of whether the
+         * wing is currently airborne ({@code aeroActive} may be false while taxiing).
+         */
+        public dev.flymetothemcoo.api.AeroStatus liveAeroStatus() {
+            return aero != null && hasLiveTelemetry() && clientTick - aeroTick <= 10
+                    && dev.flymetothemcoo.core.VehicleDefinition.FLIGHT_PROFILE_AIRPLANE
+                    .equals(ClientProxyApiMapper.flightProfileOf(this)) ? aero : null;
+        }
+        /** Fresh snapshot that is also in the airborne simcade phase; used by HUD and wing wakes. */
+        public dev.flymetothemcoo.api.AeroStatus liveAeroFlightStatus() {
+            var snapshot = liveAeroStatus();
+            return snapshot != null && snapshot.aeroActive() ? snapshot : null;
         }
         public dev.flymetothemcoo.api.ShipProgram program = dev.flymetothemcoo.api.ShipProgram.IDLE;
         private final ShipProgramAnimation programAnimation = new ShipProgramAnimation();
