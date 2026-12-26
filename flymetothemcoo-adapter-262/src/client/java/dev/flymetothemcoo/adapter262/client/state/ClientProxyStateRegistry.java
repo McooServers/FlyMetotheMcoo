@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.client.state;
 import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.AeroTelemetry;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAeroParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAppearancePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
@@ -19,6 +20,7 @@ import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
+import dev.flymetothemcoo.api.AeroParams;
 import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.GroundVehicleParams;
@@ -122,6 +124,8 @@ public final class ClientProxyStateRegistry {
                 }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyFlightParamsPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onFlightParams(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxyAeroParamsPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> onAeroParams(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyModelRenderPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onModelRender(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxySoundRevPayload.TYPE,
@@ -320,6 +324,14 @@ public final class ClientProxyStateRegistry {
         return ClientProxyApiMapper.aeroStatus(id);
     }
 
+    public static Optional<AeroParams> currentAeroParams() {
+        return ClientProxyApiMapper.currentAeroParams();
+    }
+
+    public static Optional<AeroParams> aeroParams(String id) {
+        return ClientProxyApiMapper.aeroParams(id);
+    }
+
     public static Optional<dev.flymetothemcoo.api.ShipProgram> shipProgram(String id) {
         return ClientProxyApiMapper.shipProgram(id);
     }
@@ -423,6 +435,21 @@ public final class ClientProxyStateRegistry {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
                 id -> new ClientProxyState());
         state.flightParams = payload;
+    }
+
+    /** Static aero envelope or the explicit clear frame; a {@code null} params clears it. */
+    static void onAeroParams(ProxyAeroParamsPayload payload) {
+        ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
+                id -> new ClientProxyState());
+        applyAeroParams(state, payload);
+    }
+
+    /** Pure apply seam: the receiver and unit tests share the exact cache semantics. */
+    static void applyAeroParams(ClientProxyState state, ProxyAeroParamsPayload payload) {
+        if (state == null) {
+            return;
+        }
+        state.aeroParams = payload == null ? null : payload.params();
     }
 
     /** Optional GROUND-only envelope; AIR vehicles never receive this channel. */
@@ -635,6 +662,8 @@ public final class ClientProxyStateRegistry {
         public final GroundVisualSuspension visualSuspension = new GroundVisualSuspension();
         /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */
         public ProxyFlightParamsPayload flightParams;
+        /** Static fixed-wing envelope synchronized by {@code proxy_aero_params}; null clears. */
+        public AeroParams aeroParams;
         /** Read-only ground envelope synchronized by {@code proxy_ground_config} (GROUND only). */
         public ProxyGroundConfigPayload groundConfig;
         /** Orientation/animation overrides; defaults keep legacy packs untouched. */

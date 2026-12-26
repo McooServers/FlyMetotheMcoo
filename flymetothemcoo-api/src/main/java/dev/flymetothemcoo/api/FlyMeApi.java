@@ -58,7 +58,12 @@ public final class FlyMeApi {
         return backend != null && backend.collectiveAvailable();
     }
 
-    /** @return whether the connected server accepts optional inertial ship control frames */
+    /**
+     * Returns whether the connected server accepts optional inertial ship control frames.
+     *
+     * @return whether the connected server accepts optional inertial ship control frames
+     * @since 1.12
+     */
     public static boolean shipCoastAvailable() {
         var backend = clientQueryBackend;
         return backend != null && backend.shipCoastAvailable();
@@ -142,6 +147,39 @@ public final class FlyMeApi {
         var backend = clientQueryBackend;
         if (backend == null || instanceId == null || instanceId.isBlank()) return Optional.empty();
         try { return nonNull(backend.aeroStatus(instanceId)); }
+        catch (RuntimeException ignored) { return Optional.empty(); }
+    }
+
+    /**
+     * Read on the client thread. Returns the static fixed-wing envelope that the server currently
+     * uses for the local pilot's tracked instance, including the five-axis air-tuning projection.
+     * The snapshot is refreshed on tracking start, pack reload and tuning save; it is not a
+     * per-tick stream and never grants control authority.
+     *
+     * @return local pilot's aero envelope, or empty without a local pilot, on non-airplane
+     *         profiles or when the optional {@code v4/proxy_aero_params} channel is unavailable
+     * @since 1.12
+     */
+    public static Optional<AeroParams> currentAeroParams() {
+        var backend = clientQueryBackend;
+        if (backend == null) return Optional.empty();
+        try { return nonNull(backend.currentAeroParams()); }
+        catch (RuntimeException ignored) { return Optional.empty(); }
+    }
+
+    /**
+     * Returns the tracked fixed-wing envelope of any nearby tracked instance that received the
+     * optional {@code v4/proxy_aero_params} channel. The query does not require the local player
+     * to be the pilot, and blank or unknown instance identifiers return empty.
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the tracked aero envelope, or empty for unknown, untracked or non-airplane instances
+     * @since 1.12
+     */
+    public static Optional<AeroParams> aeroParams(String instanceId) {
+        var backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) return Optional.empty();
+        try { return nonNull(backend.aeroParams(instanceId)); }
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
 

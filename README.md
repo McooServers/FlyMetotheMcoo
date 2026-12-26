@@ -9,8 +9,8 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.76.152+26.2" src="https://img.shields.io/badge/Version-26.76.152%2B26.2-2F80ED?style=flat-square"/>
-  <img alt="API 1.11" src="https://img.shields.io/badge/Public%20API-1.11-6E56CF?style=flat-square"/>
+  <img alt="Version 26.78.152+26.2" src="https://img.shields.io/badge/Version-26.78.152%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="API 1.12" src="https://img.shields.io/badge/Public%20API-1.12-6E56CF?style=flat-square"/>
   <img alt="License GPL-3.0-only" src="https://img.shields.io/badge/License-GPL--3.0--only-B42318?style=flat-square"/>
 </p>
 
@@ -18,8 +18,8 @@
   <a href="https://github.com/McooServers/FlyMetotheMcoo/releases">下载 Releases</a> ·
   <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki">完整文档 Wiki</a> ·
   <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart">载具包制作教程</a> ·
-  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Flight-Control-API">飞行 API 1.11</a> ·
-  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Ground-Vehicle-API">地面 API 1.11</a>
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Flight-Control-API">飞行 API 1.12</a> ·
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Ground-Vehicle-API">地面 API 1.12</a>
 </p>
 
 ---
@@ -34,7 +34,7 @@
 - **1 包 1 载具热加载**：模型、贴图、动画、物理、灯光、音效与材料全部封装在单个 `.zip` 中，放入 `config/flymetothemcoo/packs/` 后执行 `/flymetothemcoo reload` 即刻生效，单包异常自动隔离。
 
 ### 航空与地面载具物理
-- **全谱系飞行剖面**：支持固定翼（可配起降滑跑与翼尖凝结雾）、飞艇、旋翼机、四旋翼、直升机与航天器（可配彩色喷口、起降程序与三轴悬停），内置油门响应引擎声与鼠标飞行。
+- **全谱系飞行剖面**：固定翼采用统一 Simcade 气动物理（横滚偏转升力、有符号迎角/侧滑角、软失速改出、诱导阻力能量感、三轴角惯性、5 大机种模板与老包自动推导、原生 HUD `AoA`/`G`/`STALL` 提示与高 G 翼尖涡流增强）；另支持飞艇、旋翼机、四旋翼、直升机与航天器（可配彩色喷口、起降程序、三轴悬停与转向惯性滑行），内置油门响应引擎声与鼠标飞行。
 - **地面三剖面与真实路感**：提供 `STREET` / `RACE` / `OFFROAD` 三种剖面与 4 类轮胎（`ROAD` / `RACE` / `OFFROAD` / `SNOW`），支持长行程悬挂、1 格越障限高与平滑吸震、砂砾/沙类松散路面阻力、原生轮式转向、手刹连续漂移、可选动态漂移失控、原地拉转弹射起步、自动轰油门声浪及入水即损。
 - **服务端载具间 OBB 碰撞**：自动从 `.bbmodel` 提取地面完整车身与航空核心机身边界（支持 `collision_box` 覆写），相撞时按质量比安全分离并校验不穿墙，停放载具可被撞移，双方按相对法向速度扣耐久并在跌破 1% 时触发停机与全服摧毁播报（载具永不永久销毁，可维修恢复）。
 
@@ -47,7 +47,7 @@
 
 ## 前置与生态附属
 
-本平台提供独立的纯 Java 公开契约模块 **`flymetothemcoo-api`（当前 API 1.11）**，支持第三方附属扩展飞控、地面高级驾驶、仪表、调校/外观编辑器与光影视觉效果。
+本平台提供独立的纯 Java 公开契约模块 **`flymetothemcoo-api`（当前 API 1.12）**，支持第三方附属扩展飞控、地面高级驾驶、仪表、调校/外观编辑器与光影视觉效果。
 
 | 项目 | 类型 | 一句话简介 |
 | :--- | :--- | :--- |
@@ -74,11 +74,11 @@
 
 ## 快速安装
 
-前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 JAR（文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.76.152+26.2.jar`）。
+前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 JAR（文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.78.152+26.2.jar`）。
 
 ### 多人服务器
 1. 安装 Fabric Loader `0.19.3+` 与 Fabric API `0.153.0+26.2+`。
-2. 将 `flymetothemcoo-26.76.152+26.2.jar` 放入服务端 `mods/`。
+2. 将 `flymetothemcoo-26.78.152+26.2.jar` 放入服务端 `mods/`。
 3. 将载具包 `.zip` 原样放入服务端 `config/flymetothemcoo/packs/`（不要解压，也不要多套一层文件夹）。
 4. 启动服务器或在游戏内执行 `/flymetothemcoo reload`。
 

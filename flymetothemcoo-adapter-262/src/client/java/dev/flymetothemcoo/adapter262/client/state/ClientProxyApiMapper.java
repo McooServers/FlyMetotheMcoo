@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.ExhaustPort;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.adapter262.appearance.AppearanceViewMapper;
+import dev.flymetothemcoo.api.AeroParams;
 import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.GroundVehicleParams;
@@ -322,6 +323,37 @@ final class ClientProxyApiMapper {
             var entity = level.getEntity(entry.getKey());
             if (entity != null && !entity.isRemoved()) {
                 return aeroStatusOf(s);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Pure construction seam for the static aero envelope; empty outside pristine AIRPLANE states. */
+    static Optional<AeroParams> aeroParamsOf(ClientProxyState state) {
+        if (state == null || state.config == null || state.aeroParams == null
+                || !state.hasLiveTelemetry()
+                || !"AIRPLANE".equals(flightProfileOf(state))) {
+            return Optional.empty();
+        }
+        return Optional.of(state.aeroParams);
+    }
+
+    static Optional<AeroParams> currentAeroParams() {
+        return aeroParamsOf(currentPilot());
+    }
+
+    static Optional<AeroParams> aeroParams(String id) {
+        var level = Minecraft.getInstance().level;
+        if (level == null || id == null || id.isBlank()) return Optional.empty();
+        for (var entry : ClientProxyStateRegistry.activeStates().entrySet()) {
+            var s = entry.getValue();
+            if (s.config == null || !id.equals(s.config.instanceId()) || !s.hasLiveTelemetry()
+                    || !"AIRPLANE".equals(flightProfileOf(s))) {
+                continue;
+            }
+            var entity = level.getEntity(entry.getKey());
+            if (entity != null && !entity.isRemoved()) {
+                return aeroParamsOf(s);
             }
         }
         return Optional.empty();

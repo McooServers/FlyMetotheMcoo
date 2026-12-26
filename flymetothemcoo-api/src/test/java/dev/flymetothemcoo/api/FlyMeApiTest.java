@@ -514,6 +514,40 @@ class FlyMeApiTest {
     }
 
     @Test
+    void aeroParamsQueriesFilterBlankIdsAndFailClosedOnNullAndExceptions() {
+        assertTrue(FlyMeApi.currentAeroParams().isEmpty());
+        assertTrue(FlyMeApi.aeroParams(null).isEmpty());
+        assertTrue(FlyMeApi.aeroParams("  ").isEmpty());
+
+        AeroParams params = new AeroParams("instance-a", "pack:plane", 40f, 18f, 36f, 0.3f,
+                0.09f, 0.6f, 6f, 16f, 0.35f, 0.8f, 0.05f, 0.8f, 0.4f, 0.7f, 1.2f, 1.1f,
+                0.9f, 0.5f);
+        FlyMeApi.bindClientQueryBackend(new AeroParamsBackend(params));
+        assertEquals(Optional.of(params), FlyMeApi.currentAeroParams());
+        assertEquals(Optional.of(params), FlyMeApi.aeroParams("instance-a"));
+        assertTrue(FlyMeApi.aeroParams("other").isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new AeroParamsBackend(null));
+        assertTrue(FlyMeApi.currentAeroParams().isEmpty(),
+                "a null backend result must be filtered to Optional.empty()");
+        assertTrue(FlyMeApi.aeroParams("instance-a").isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new ThrowingBackend() {
+            @Override
+            public Optional<AeroParams> currentAeroParams() {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public Optional<AeroParams> aeroParams(String instanceId) {
+                throw new IllegalStateException("boom");
+            }
+        });
+        assertTrue(FlyMeApi.currentAeroParams().isEmpty());
+        assertTrue(FlyMeApi.aeroParams("instance-a").isEmpty());
+    }
+
+    @Test
     void collectiveAxesAndRotorLookDefaultsStaySafeNoOps() {
         float[] staged = new float[4];
         AdvancedVehicleInputSink sink = new AdvancedVehicleInputSink() {
@@ -636,6 +670,44 @@ class FlyMeApiTest {
         @Override
         public Optional<AeroStatus> aeroStatus(String instanceId) {
             return "instance-a".equals(instanceId) ? Optional.ofNullable(status) : Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleAttitude> currentVehicleAttitude() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> currentVehicleFlightParams() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+            return Optional.empty();
+        }
+    }
+
+    private static final class AeroParamsBackend implements ClientQueryBackend {
+        private final AeroParams params;
+
+        private AeroParamsBackend(AeroParams params) {
+            this.params = params;
+        }
+
+        @Override
+        public Optional<AeroParams> currentAeroParams() {
+            return Optional.ofNullable(params);
+        }
+
+        @Override
+        public Optional<AeroParams> aeroParams(String instanceId) {
+            return "instance-a".equals(instanceId) ? Optional.ofNullable(params) : Optional.empty();
         }
 
         @Override

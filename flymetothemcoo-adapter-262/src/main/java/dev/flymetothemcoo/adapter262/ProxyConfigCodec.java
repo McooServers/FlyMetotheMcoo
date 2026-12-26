@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.DoorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.GearSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.LightsSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PropellerBlurSync;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAeroParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
@@ -15,6 +16,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.net.ProtocolStrings;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.api.AeroParams;
 import dev.flymetothemcoo.core.actuator.DoorHitbox;
 import dev.flymetothemcoo.core.ia.LoopSoundProfile;
 import dev.flymetothemcoo.core.ia.RpmBand;
@@ -52,6 +54,10 @@ final class ProxyConfigCodec {
     static final StreamCodec<RegistryFriendlyByteBuf, ProxyFlightParamsPayload> PROXY_FLIGHT_PARAMS =
             StreamCodec.of(ProxyConfigCodec::writeProxyFlightParams,
                     ProxyConfigCodec::readProxyFlightParams);
+
+    static final StreamCodec<RegistryFriendlyByteBuf, ProxyAeroParamsPayload> PROXY_AERO_PARAMS =
+            StreamCodec.of(ProxyConfigCodec::writeProxyAeroParams,
+                    ProxyConfigCodec::readProxyAeroParams);
 
     static final StreamCodec<RegistryFriendlyByteBuf, ProxyFlightLimitsPayload> PROXY_FLIGHT_LIMITS =
             StreamCodec.of(ProxyConfigCodec::writeProxyFlightLimits,
@@ -279,6 +285,53 @@ final class ProxyConfigCodec {
                 buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
                 buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
                 buffer.readFloat());
+    }
+    private static void writeProxyAeroParams(RegistryFriendlyByteBuf buffer,
+                                             ProxyAeroParamsPayload payload) {
+        buffer.writeVarInt(payload.entityId());
+        AeroParams params = payload.params();
+        buffer.writeBoolean(params != null);
+        if (params == null) {
+            return;
+        }
+        buffer.writeUtf(params.instanceId(), ProxyAeroParamsPayload.MAX_INSTANCE_ID_CHARS);
+        buffer.writeUtf(params.definitionId(), ProxyAeroParamsPayload.MAX_DEFINITION_ID_CHARS);
+        buffer.writeFloat(params.referenceSpeed());
+        buffer.writeFloat(params.stallSpeed());
+        buffer.writeFloat(params.cornerSpeed());
+        buffer.writeFloat(params.cl0());
+        buffer.writeFloat(params.liftSlope());
+        buffer.writeFloat(params.invertedLiftRatio());
+        buffer.writeFloat(params.maxLiftG());
+        buffer.writeFloat(params.stallAoaDeg());
+        buffer.writeFloat(params.postStallLiftFloor());
+        buffer.writeFloat(params.stallNoseDrop());
+        buffer.writeFloat(params.inducedDrag());
+        buffer.writeFloat(params.sideForceGain());
+        buffer.writeFloat(params.knifeEdgeLift());
+        buffer.writeFloat(params.highSpeedAuthority());
+        buffer.writeFloat(params.rollResponse());
+        buffer.writeFloat(params.pitchResponse());
+        buffer.writeFloat(params.yawResponse());
+        buffer.writeFloat(params.angularDamping());
+    }
+
+    private static ProxyAeroParamsPayload readProxyAeroParams(RegistryFriendlyByteBuf buffer) {
+        int entityId = buffer.readVarInt();
+        if (!buffer.readBoolean()) {
+            return new ProxyAeroParamsPayload(entityId, null);
+        }
+        return new ProxyAeroParamsPayload(entityId, new AeroParams(
+                ProtocolStrings.readBounded(buffer,
+                        ProxyAeroParamsPayload.MAX_INSTANCE_ID_CHARS),
+                ProtocolStrings.readBounded(buffer,
+                        ProxyAeroParamsPayload.MAX_DEFINITION_ID_CHARS),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat()));
     }
     private static void writeProxyFlightLimits(RegistryFriendlyByteBuf buffer,
                                                ProxyFlightLimitsPayload payload) {

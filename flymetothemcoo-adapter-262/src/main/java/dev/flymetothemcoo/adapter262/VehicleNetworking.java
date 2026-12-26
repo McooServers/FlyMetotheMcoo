@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262;
 
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.api.AeroParams;
 import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.api.ShipProgram;
@@ -80,6 +81,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyRemovePayload.TYPE, ProxyRemovePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyFlightParamsPayload.TYPE, ProxyFlightParamsPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyAeroParamsPayload.TYPE,
+                ProxyAeroParamsPayload.CODEC);
     }
     public record ActuatorActionPayload(int entityId, int action, int targetIndex, int requestId)
             implements CustomPacketPayload {
@@ -737,6 +740,26 @@ public final class VehicleNetworking {
                     ? trimmed : trimmed.substring(0, MAX_PROFILE_LENGTH);
         }
         private static float finiteOrZero(float value) { return Float.isFinite(value) ? value : 0f; }
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+    /**
+     * Static fixed-wing envelope for API 1.12 ({@link AeroParams}), including the five-axis
+     * air-tuning projection. Sent only for {@code FLIGHT_PROFILE_AIRPLANE} runtimes; a {@code null}
+     * {@code params} is the explicit clear frame used when a tracked vehicle stops being a fixed
+     * wing.
+     */
+    public record ProxyAeroParamsPayload(int entityId, AeroParams params)
+            implements CustomPacketPayload {
+        /** Longest accepted instance UUID string. */
+        public static final int MAX_INSTANCE_ID_CHARS = 64;
+        /** Longest accepted definition identifier, matching the protocol-wide definition cap. */
+        public static final int MAX_DEFINITION_ID_CHARS = VehicleProtocol.MAX_DEFINITION_ID_CHARS;
+
+        public static final Type<ProxyAeroParamsPayload> TYPE =
+                new Type<>(VehicleProtocol.v4("proxy_aero_params"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyAeroParamsPayload> CODEC =
+                ProxyConfigCodec.PROXY_AERO_PARAMS;
+
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
     public record ProxyRemovePayload(int entityId, int reason) implements CustomPacketPayload {

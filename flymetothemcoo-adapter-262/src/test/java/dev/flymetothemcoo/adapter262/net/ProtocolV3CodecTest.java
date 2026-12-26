@@ -187,6 +187,61 @@ class ProtocolV3CodecTest {
         }
     }
 
+    @Test void aeroParamsRoundTripCarriesSnapshotAndClearFrame() {
+        var params = new dev.flymetothemcoo.api.AeroParams("instance-a", "pack:plane",
+                40f, 18f, 36f, 0.3f, 0.09f, 0.6f, 6f, 16f, 0.35f, 0.8f, 0.05f, 0.8f,
+                0.4f, 0.7f, 1.2f, 1.1f, 0.9f, 0.5f);
+        var packet = new VehicleNetworking.ProxyAeroParamsPayload(12, params);
+        assertEquals(packet, roundTrip(VehicleNetworking.ProxyAeroParamsPayload.CODEC, packet));
+        var clear = new VehicleNetworking.ProxyAeroParamsPayload(12, null);
+        assertEquals(clear, roundTrip(VehicleNetworking.ProxyAeroParamsPayload.CODEC, clear));
+        assertEquals("flymetothemcoo:v4/proxy_aero_params",
+                VehicleNetworking.ProxyAeroParamsPayload.TYPE.id().toString());
+    }
+
+    @Test void aeroParamsDecodeSanitizesDirtyFloats() {
+        ByteBuf raw = Unpooled.buffer();
+        try {
+            RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(raw, RegistryAccess.EMPTY);
+            buffer.writeVarInt(5);
+            buffer.writeBoolean(true);
+            buffer.writeUtf("instance-a", 64);
+            buffer.writeUtf("pack:plane", 128);
+            float[] dirty = {
+                    Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NaN,
+                    999f, -999f, 999f, -999f, 999f, -999f, 999f, -999f, 999f, -999f,
+                    999f, -999f, Float.NaN, Float.POSITIVE_INFINITY};
+            for (float value : dirty) {
+                buffer.writeFloat(value);
+            }
+            var decoded = VehicleNetworking.ProxyAeroParamsPayload.CODEC.decode(buffer);
+            var params = decoded.params();
+            assertEquals(5, decoded.entityId());
+            assertEquals("instance-a", params.instanceId());
+            assertEquals("pack:plane", params.definitionId());
+            assertEquals(0f, params.referenceSpeed());
+            assertEquals(0f, params.stallSpeed());
+            assertEquals(0f, params.cornerSpeed());
+            assertEquals(0f, params.cl0());
+            assertEquals(0.5f, params.liftSlope());
+            assertEquals(0f, params.invertedLiftRatio());
+            assertEquals(15f, params.maxLiftG());
+            assertEquals(0f, params.stallAoaDeg());
+            assertEquals(1f, params.postStallLiftFloor());
+            assertEquals(0f, params.stallNoseDrop());
+            assertEquals(0.5f, params.inducedDrag());
+            assertEquals(0f, params.sideForceGain());
+            assertEquals(2f, params.knifeEdgeLift());
+            assertEquals(0f, params.highSpeedAuthority());
+            assertEquals(2f, params.rollResponse());
+            assertEquals(0f, params.pitchResponse());
+            assertEquals(0f, params.yawResponse());
+            assertEquals(0f, params.angularDamping());
+        } finally {
+            raw.release();
+        }
+    }
+
     @Test void rotorTelemetryKeepsClampedSnapshotAcrossBoundaries() {
         var id = java.util.UUID.randomUUID();
         var raw = new dev.flymetothemcoo.api.RotorStatus(Float.NaN, -1f, 2f,

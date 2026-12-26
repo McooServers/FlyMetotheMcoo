@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.PilotWheelFeedback;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAeroParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
@@ -356,6 +357,14 @@ public final class VehicleRuntime {
      */
     ProxyFlightParamsPayload buildFlightParamsPayload() {
         return VehicleRuntimePayloads.buildFlightParamsPayload(this);
+    }
+
+    /**
+     * Static fixed-wing envelope for API 1.12, or {@code null} for non-fixed-wing runtimes.
+     * Sent with every config sync so a tuned aero config reaches the client immediately.
+     */
+    ProxyAeroParamsPayload buildAeroParamsPayload() {
+        return VehicleRuntimePayloads.buildAeroParamsPayload(this);
     }
 
     ProxyFlightLimitsPayload buildFlightLimitsPayload() {

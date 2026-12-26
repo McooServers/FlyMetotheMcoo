@@ -25,6 +25,7 @@ import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
 import dev.flymetothemcoo.api.CameraFollowOptions;
 import dev.flymetothemcoo.api.CameraOverrideHandle;
+import dev.flymetothemcoo.api.AeroParams;
 import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.FlyMeApi;
@@ -203,6 +204,12 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         }
         @Override public Optional<AeroStatus> aeroStatus(String instanceId) {
             return ClientProxyStateRegistry.aeroStatus(instanceId);
+        }
+        @Override public Optional<AeroParams> currentAeroParams() {
+            return ClientProxyStateRegistry.currentAeroParams();
+        }
+        @Override public Optional<AeroParams> aeroParams(String instanceId) {
+            return ClientProxyStateRegistry.aeroParams(instanceId);
         }
         @Override public boolean shipCoastAvailable() {
             return Minecraft.getInstance().getConnection() != null

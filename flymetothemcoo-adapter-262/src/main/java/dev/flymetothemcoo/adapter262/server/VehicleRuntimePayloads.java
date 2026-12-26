@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorSync;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAeroParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
@@ -12,6 +13,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
+import dev.flymetothemcoo.api.AeroParams;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
@@ -23,6 +25,8 @@ import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.EffectiveAirPhysics;
+import dev.flymetothemcoo.core.physics.FixedWingAeroConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
 import java.util.HashMap;
@@ -215,6 +219,58 @@ final class VehicleRuntimePayloads {
                 stats.get(VehicleStat.GLIDE_FACTOR),
                 stats.get(VehicleStat.ROLL_FACTOR),
                 stats.get(VehicleStat.MASS));
+    }
+
+    /**
+     * Static fixed-wing envelope for the API 1.12 {@code v4/proxy_aero_params} channel.
+     *
+     * <p>The tuned {@link EffectiveAirPhysics} wins over the pack baseline so a five-axis tuning
+     * saved in the garage is reflected on the next broadcast; legacy packs without an explicit
+     * {@code physics.aero} block fall back to the definition's inferred config.</p>
+     */
+    static ProxyAeroParamsPayload buildAeroParamsPayload(VehicleRuntime runtime) {
+        return buildAeroParamsPayload(runtime.proxy().getId(),
+                runtime.instance().instanceId().toString(), runtime.definition(),
+                runtime.effectiveAirPhysics());
+    }
+
+    /**
+     * Pure assembly seam shared with regression tests. Returns {@code null} for every non-fixed
+     * wing or missing aero configuration, so the transport can skip the frame entirely.
+     */
+    static ProxyAeroParamsPayload buildAeroParamsPayload(int entityId, String instanceId,
+                                                         VehicleDefinition definition,
+                                                         EffectiveAirPhysics effective) {
+        if (definition == null
+                || !VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(definition.flightProfile())) {
+            return null;
+        }
+        FixedWingAeroConfig aero = effective != null && effective.aero() != null
+                ? effective.aero() : definition.aero();
+        if (aero == null) {
+            return null;
+        }
+        return new ProxyAeroParamsPayload(entityId, new AeroParams(
+                instanceId,
+                definition.id(),
+                aero.referenceSpeed(),
+                aero.stallSpeed(),
+                aero.cornerSpeed(),
+                aero.cl0(),
+                aero.liftSlope(),
+                aero.invertedLiftRatio(),
+                aero.maxLiftG(),
+                aero.stallAoaDeg(),
+                aero.postStallLiftFloor(),
+                aero.stallNoseDrop(),
+                aero.inducedDrag(),
+                aero.sideForceGain(),
+                aero.knifeEdgeLift(),
+                aero.highSpeedAuthority(),
+                aero.rollResponse(),
+                aero.pitchResponse(),
+                aero.yawResponse(),
+                aero.angularDamping()));
     }
 
     static ProxyFlightLimitsPayload buildFlightLimitsPayload(VehicleRuntime runtime) {

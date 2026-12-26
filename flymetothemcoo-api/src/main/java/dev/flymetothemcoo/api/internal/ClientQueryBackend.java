@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.api.internal;
 
+import dev.flymetothemcoo.api.AeroParams;
 import dev.flymetothemcoo.api.AeroStatus;
 import dev.flymetothemcoo.api.CameraFollowOptions;
 import dev.flymetothemcoo.api.CameraOverrideHandle;
@@ -44,6 +45,19 @@ public interface ClientQueryBackend {
     default Optional<AeroStatus> aeroStatus(String instanceId) { return Optional.empty(); }
 
     /**
+     * {@return the local pilot's latest fixed-wing envelope snapshot, if available}
+     * @since 1.12
+     */
+    default Optional<AeroParams> currentAeroParams() { return Optional.empty(); }
+
+    /**
+     * {@return the tracked fixed-wing envelope snapshot, if available}
+     * @param instanceId server-issued vehicle instance UUID string
+     * @since 1.12
+     */
+    default Optional<AeroParams> aeroParams(String instanceId) { return Optional.empty(); }
+
+    /**
      * {@return the latest pilot-only four-wheel sample for the given proxy entity, if available}
      *
      * @param entityId proxy entity id that carries the vehicle
@@ -57,7 +71,12 @@ public interface ClientQueryBackend {
      */
     default boolean collectiveAvailable() { return false; }
 
-    /** @return whether the connected server accepts optional ship coast frames */
+    /**
+     * Returns whether the connected server accepts optional ship coast frames.
+     *
+     * @return whether the connected server accepts optional ship coast frames
+     * @since 1.12
+     */
     default boolean shipCoastAvailable() { return false; }
 
     /**

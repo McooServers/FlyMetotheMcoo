@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAeroParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyAppearancePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
@@ -64,6 +65,21 @@ final class VehicleRuntimeTransport {
                 throw error;
             } catch (Throwable failure) {
                 logTransportFailure(player, runtime, "flight_params", failure);
+            }
+        }
+        // API 1.12 static envelope: only fixed wings emit a frame. This path is shared by
+        // tracking start, reload and tuning-save rebroadcasts, so a saved 5-axis tuning reaches
+        // the client on the very next config sync without any steady-state traffic.
+        if (ServerPlayNetworking.canSend(player, ProxyAeroParamsPayload.TYPE)) {
+            try {
+                ProxyAeroParamsPayload aeroParams = runtime.buildAeroParamsPayload();
+                if (aeroParams != null) {
+                    ServerPlayNetworking.send(player, aeroParams);
+                }
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "aero_params", failure);
             }
         }
         if (runtime.definition().isGround()
