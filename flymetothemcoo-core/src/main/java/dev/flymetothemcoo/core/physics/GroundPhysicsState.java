@@ -52,7 +52,9 @@ final class GroundPhysicsState {
     boolean braking;
     boolean reversing;
     boolean handbraking;
+    GroundHandlingMode handlingMode = GroundHandlingMode.GRIP;
     boolean drifting;
+    /** DRIFT recovery substage: active drift intent is gone and the axle unwind is settling. */
     boolean driftCarryover;
     boolean driftSpinEnabled;
     boolean onGround = true;

@@ -519,7 +519,9 @@ public final class VehicleRuntime {
         boolean wasOnGround = solver.onGround();
         boolean engineWasOff = solver.enginePower() < 0.05f;
         if (solver instanceof GroundPhysicsSolver ground) {
-            ground.setDriftSpinEnabled(physicsInput.drift() && ServerConfig.get().driftSpin());
+            // Server policy stays stable across transport-channel changes: releasing Shift while
+            // already spinning must not reset the handling state or snap back to grip.
+            ground.setDriftSpinEnabled(ServerConfig.get().driftSpin());
         }
         solver.step(physicsInput);
         if (engineWasOff && solver.enginePower() >= 0.05f) {

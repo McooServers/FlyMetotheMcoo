@@ -1,15 +1,17 @@
 package dev.flymetothemcoo.core.physics;
 
 /**
- * Lateral axle dynamics and motion dispatch: drift condition, grip decay, release carryover,
- * dynamic/rolling/normal yaw integration, inertial spin-out, world-velocity composition and
- * position increments.
+ * Lateral axle dynamics and motion dispatch: explicit {@link GroundHandlingMode} state machine
+ * (GRIP / DRIFT / SPIN), grip decay, DRIFT recovery, dynamic/rolling/normal yaw integration,
+ * inertial spin-out, world-velocity composition and position increments.
  *
- * <p>Mechanically extracted from the pre-refactor solver: branch conditions, formula order and
- * the historical {@code / 20} versus {@code * 0.05f} arithmetic variants are preserved exactly.
- * The module owns the existing {@link DriftDynamics}, {@link WheelMotion} and
- * {@link WheelFeedback} helpers and accepts the shared {@link DriveForces} resolver from
- * {@link GroundLongitudinalModel}.</p>
+ * <p>Stage 4 makes the handling model physical-intent driven: a grounded, non-water, non-launch
+ * handbrake pull or a provider drift request enters the same {@link DriftDynamics} axle model,
+ * regardless of whether the transport frame is a {@code DriftPayload} or a plain
+ * {@code ControlGroundPayload}. Releasing the intent carries the slide through an internal
+ * recovery substage and reverse-flag changes never switch the grip formula mid-slide. GRIP keeps
+ * ordinary steering and optional Ackermann wheel rolling as one low-slip control path where the
+ * {@code wheelSteering} switch only selects the rolling path and front lock angle.</p>
  */
 final class GroundAxleDynamics {
     private static final float TICKS_PER_SECOND = 20.0f;
@@ -19,6 +21,7 @@ final class GroundAxleDynamics {
     private static final float DRIFT_MIN_SPEED_MPS = 3.0f;
     private static final double DRIFT_CARRY_MIN_FORWARD_MPS = 1.5;
     private static final double DRIFT_CARRY_ENTRY_LATERAL_MPS = 0.45;
+    private static final double DRIFT_HANDBRAKE_MIN_FORWARD_MPS = 1.5;
 
     private final WheelMotion wheels = new WheelMotion();
     private final DriftDynamics drift = new DriftDynamics();
@@ -62,12 +65,14 @@ final class GroundAxleDynamics {
         return (float) drift.lateralAcceleration;
     }
 
-    /** Drops both the axle model and its carryover window after a hard reset or collision stop. */
+    /** Drops the axle model, its DRIFT recovery substage and returns handling to GRIP. */
     void resetDrift(GroundPhysicsState state) {
         drift.reset();
         internalFeedback.reset();
         feedback.reset();
         state.driftCarryover = false;
+        state.handlingMode = GroundHandlingMode.GRIP;
+        state.drifting = false;
     }
 
     void resetFeedback() {
@@ -78,7 +83,7 @@ final class GroundAxleDynamics {
     void update(GroundPhysicsState state, GroundResolvedConfig resolved,
                 GroundTerrainSample sample, DriveForces driveForces, float rawSteer,
                 boolean hasControl, boolean brakePedal, boolean handbrakePedal,
-                boolean wheelSteering, boolean inWater, boolean inLava, boolean sport,
+                boolean wheelSteering, boolean inWater, boolean inLava, boolean driftRequest,
                 boolean spinning, boolean launchRequest, boolean forwardDrive,
                 boolean poweredHandbrake, double forwardSpeed, double lateralSpeed,
                 double incomingForward, double serviceBrake, double spinBrake,
@@ -96,7 +101,49 @@ final class GroundAxleDynamics {
         boolean driftCondition = handbrakePedal && state.onGround
                 && Math.abs(forwardSpeed) > DRIFT_MIN_SPEED_MPS
                 && Math.abs(rawSteer) > config.steeringDeadzone();
-        if (sport && sample.hasFourWheelHeights() && driveForces.valid()) {
+
+        // Unified physical drift intent: either the driver physically pulls the handbrake or a
+        // provider requests the drift model. The transport drift flag is an intent input only and
+        // never selects a different grip formula on its own.
+        boolean groundedContext = state.onGround && !inWater && !inLava;
+        boolean requestIntent = driftRequest && hasControl && groundedContext && !launchRequest
+                && forwardSpeed > 0
+                && (!handbrakePedal || forwardSpeed > DRIFT_HANDBRAKE_MIN_FORWARD_MPS);
+        boolean handbrakeIntent = hasControl && groundedContext && handbrakePedal
+                && !launchRequest && forwardSpeed > DRIFT_HANDBRAKE_MIN_FORWARD_MPS;
+        boolean activeDrift = !spinning && (requestIntent || handbrakeIntent);
+        boolean dynamicThisTick;
+        boolean recovering = false;
+        if (spinning) {
+            dynamicThisTick = true;
+            state.driftCarryover = true;
+        } else {
+            if (activeDrift && (handbrakePedal
+                    || Math.abs(lateralSpeed) > DRIFT_CARRY_ENTRY_LATERAL_MPS
+                    || drift.hasResidualSlide())) {
+                state.driftCarryover = true;
+            }
+            boolean releasedSlide = state.driftCarryover
+                    && forwardSpeed > DRIFT_CARRY_MIN_FORWARD_MPS
+                    && groundedContext && !launchRequest && !state.reversing
+                    && !drift.hasRecovered(lateralSpeed, forwardSpeed, state.smoothedSteer);
+            dynamicThisTick = activeDrift || releasedSlide;
+            recovering = dynamicThisTick && !activeDrift;
+            if (!dynamicThisTick) {
+                state.driftCarryover = false;
+            }
+        }
+        if (spinning) {
+            state.handlingMode = GroundHandlingMode.SPIN;
+        } else if (dynamicThisTick) {
+            state.handlingMode = GroundHandlingMode.DRIFT;
+        } else {
+            state.handlingMode = GroundHandlingMode.GRIP;
+        }
+
+        boolean solveContacts = dynamicThisTick && sample.hasFourWheelHeights()
+                && driveForces.valid();
+        if (solveContacts) {
             solveFeedback(internalFeedback, driveForces, resolved.effectiveDrivetrain(),
                     spinning ? incomingForward : forwardSpeed,
                     spinning ? spinBrake : serviceBrake,
@@ -118,7 +165,7 @@ final class GroundAxleDynamics {
             feedback.reset();
         }
         double brakePedalAmount = brakePedal ? 1.0
-                : sport && directionalBrake > 0 ? Math.abs(throttle) : pressure;
+                : dynamicThisTick && directionalBrake > 0 ? Math.abs(throttle) : pressure;
         double lateralGrip = (handbrakePedal ? config.driftGrip() : config.grip())
                 * surfaceGripMultiplier * aeroGripScale;
         if (brakePedalAmount > 0.70 && Math.abs(rawSteer) > 0.05) {
@@ -126,28 +173,7 @@ final class GroundAxleDynamics {
             // simultaneous steering input slides instead of carving.
             lateralGrip *= tuning.brakeSlipScale();
         }
-        // A handbrake pull at a crawl must never start the full dynamic slide model; a provider's
-        // drift request keeps its existing low-speed transition above this threshold.
-        boolean dynamic = sport && forwardSpeed > 0 && !launchRequest
-                && (!handbrakePedal || forwardSpeed > 1.5);
-        // Releasing Shift must not hand a sliding car back to the instant-grip path: the lateral
-        // velocity would be erased in one tick (wheel mode) or within three ticks (grip decay).
-        // Keep stepping the same axle model while real sideways momentum remains, then let the
-        // natural grip recovery unwind it. Braking is deliberately allowed here so Space slows a
-        // live slide through the axle model instead of snapping the car straight.
-        boolean releasedSlide = state.driftCarryover && forwardSpeed > DRIFT_CARRY_MIN_FORWARD_MPS
-                && state.onGround && !inWater && !inLava && !launchRequest && !state.reversing
-                && !drift.hasRecovered(lateralSpeed, forwardSpeed, state.smoothedSteer);
-        if (dynamic && (handbrakePedal || Math.abs(lateralSpeed) > DRIFT_CARRY_ENTRY_LATERAL_MPS
-                || drift.hasResidualSlide())) {
-            state.driftCarryover = true;
-        }
-        if (spinning || (!dynamic && releasedSlide)) {
-            dynamic = true;
-        } else if (!dynamic) {
-            state.driftCarryover = false;
-        }
-        if (!dynamic) {
+        if (!dynamicThisTick) {
             drift.reset();
             lateralSpeed *= Math.exp(-lateralGrip * 12.0 * SECONDS_PER_TICK);
         }
@@ -155,7 +181,8 @@ final class GroundAxleDynamics {
 
         double speedRatio = clamp(Math.abs(forwardSpeed) / Math.max(1.0E-3,
                 config.maxForwardSpeed()), 0.0, 1.0);
-        double lowSpeedFactor = Math.abs(forwardSpeed) < 0.15
+        double lowSpeedFactor = Math.abs(forwardSpeed) < 1.0E-6 ? 0.0
+                : Math.abs(forwardSpeed) < 0.15
                 ? 0.15 : Math.min(1.0, 0.25 + 0.75 * (Math.abs(forwardSpeed) / 4.0));
         if (handbrakePedal && Math.abs(forwardSpeed) < 0.8) {
             // A locked rear axle at a crawl cannot steer the body by itself; fade the yaw authority
@@ -177,18 +204,19 @@ final class GroundAxleDynamics {
         handlingYawRateDeg -= tuning.aeroYawGain() * speedRatio * speedRatio
                 * state.smoothedSteer * 0.5;
         yawRateDeg += state.drivetrainYawRateDeg + handlingYawRateDeg;
-        boolean wheelMode = sport
-                || wheelSteering && hasControl && state.onGround && !inWater && !inLava;
-        boolean rolling = wheelMode && !state.drifting && !dynamic;
-        state.wheelSteerDeg = state.smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
+
+        // GRIP low-slip path: ordinary steering or optional Ackermann rolling. wheelSteering only
+        // selects rolling and the front lock angle; DRIFT/SPIN own the full-lock drift axle model.
+        boolean wheelMode = wheelSteering && hasControl && state.onGround && !inWater && !inLava;
+        boolean rolling = !dynamicThisTick && wheelMode && !state.drifting;
+        boolean fullLock = dynamicThisTick || wheelMode;
+        state.wheelSteerDeg = state.smoothedSteer
+                * (fullLock ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
         double driveOverspeed = 0;
-        if (dynamic) {
-            float driftDrive = poweredHandbrake ? throttle
-                    : (forwardDrive ? throttle : 0f);
-            double brake = spinBrake;
+        if (dynamicThisTick) {
             if (spinning) {
                 state.reversing = false;
-                state.braking = brake > 0 || handbrakePedal;
+                state.braking = spinBrake > 0 || handbrakePedal;
                 // A spin can never carry a launch charge: clearing it here closes every edge path
                 // that could otherwise fire a surprise launchRelease after the slide ends.
                 state.launching = false;
@@ -196,16 +224,23 @@ final class GroundAxleDynamics {
                 drift.stepSpin(config, driveForces, internalFeedback, incomingForward,
                         lateralSpeed, state.wheelSteerDeg,
                         surfaceGripMultiplier * (handbrakePedal ? .5 : 1),
-                        brake, sample.hasFourWheelHeights());
+                        spinBrake, sample.hasFourWheelHeights());
                 driveOverspeed = internalFeedback.maxOverspeed();
                 yawRateDeg = drift.spinYawRate;
             } else {
-                double steeringScale = sport && !handbrakePedal
-                        ? internalFeedback.steeringScale() : 1;
+                float driftDrive = poweredHandbrake ? throttle
+                        : (forwardDrive ? throttle : 0f);
+                double steeringScale = handbrakePedal ? 1
+                        : internalFeedback.steeringScale();
                 drift.step(config, forwardSpeed, lateralSpeed, state.wheelSteerDeg, driftDrive,
-                        handbrakePedal, frontSurface, rearSurface, highSpeedFactor, brake,
-                        handDecel, state.driftCarryover && !sport, state.driftSpinEnabled && sport,
+                        handbrakePedal, frontSurface, rearSurface, highSpeedFactor, spinBrake,
+                        handDecel, recovering, state.driftSpinEnabled && requestIntent,
                         steeringScale);
+                if (recovering && driftDrive <= 0.05f && drift.forward > forwardSpeed) {
+                    // Grip recovery may rotate sideways momentum back along the nose, but with no
+                    // throttle it must never add forward speed beyond the coasting budget.
+                    drift.forward = forwardSpeed;
+                }
                 // DriftDynamics owns the lateral yaw rate and already models the tyre slip;
                 // only the genuine LSD lock torque is added once, never the steering-derived
                 // drivetrain yaw moment that would double-count the same cornering demand.
@@ -223,6 +258,15 @@ final class GroundAxleDynamics {
             forwardSpeed = drift.forward;
             lateralSpeed = drift.side;
             state.drifting = drift.spinning || Math.abs(lateralSpeed) > forwardSpeed * .14;
+            if (drift.spinning) {
+                state.handlingMode = GroundHandlingMode.SPIN;
+            } else if (spinning) {
+                // Natural spin exit: enter DRIFT recovery so the slide settles smoothly.
+                state.handlingMode = GroundHandlingMode.DRIFT;
+                state.driftCarryover = true;
+            } else {
+                state.handlingMode = GroundHandlingMode.DRIFT;
+            }
         } else if (rolling) {
             if (launchRequest) {
                 yawRateDeg = -state.smoothedSteer
@@ -256,7 +300,7 @@ final class GroundAxleDynamics {
         this.yawRateDeg = yawRateDeg;
         this.driveOverspeed = driveOverspeed;
         this.rolling = rolling;
-        this.dynamic = dynamic;
+        this.dynamic = dynamicThisTick;
     }
 
     private static void solveFeedback(WheelFeedback target, DriveForces forces, DriveLayout layout,

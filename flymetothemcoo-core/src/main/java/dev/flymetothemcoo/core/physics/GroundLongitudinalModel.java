@@ -123,9 +123,10 @@ final class GroundLongitudinalModel {
     void update(GroundPhysicsState state, GroundResolvedConfig resolved,
                 GroundTerrainSample sample, float driftLateralAcceleration,
                 boolean hasControl, boolean powered, float throttle, boolean linear,
-                boolean brakePedal, boolean handbrakePedal, boolean sport, boolean spinning,
-                boolean inWater, float brakePressure, double forwardSpeed, double lateralSpeed,
-                double surfaceGripMultiplier, double tractionScale, double rearSurface) {
+                boolean brakePedal, boolean handbrakePedal, boolean driftHandling,
+                boolean spinning, boolean inWater, float brakePressure, double forwardSpeed,
+                double lateralSpeed, double surfaceGripMultiplier, double tractionScale,
+                double rearSurface) {
         GroundPhysicsConfig config = resolved.raw();
         GroundEffectiveTuning tuning = resolved.effective();
         float effectivePower = powered ? state.enginePower.getSmooth() : 0f;
@@ -191,9 +192,9 @@ final class GroundLongitudinalModel {
         // handbrake pull keeps the full moderate deceleration used to lock the rear axle.
         boolean poweredHandbrake = handbrakePedal && hasControl && powered && !brakePedal
                 && !inhibitDrive && !launchRequest && throttle > 0.05f;
-        double handDecel = sport ? AxleGrip.handbrakeLimit(config.grip() * rearSurface, footDecel,
-                config.handbrakeDecel()) : config.handbrakeDecel();
-        if (sport && !poweredHandbrake) {
+        double handDecel = driftHandling ? AxleGrip.handbrakeLimit(config.grip() * rearSurface,
+                footDecel, config.handbrakeDecel()) : config.handbrakeDecel();
+        if (driftHandling && !poweredHandbrake) {
             // Lifting the throttle while pulling the handbrake should still slow the car with a
             // healthy, controllable drag instead of the near-free rolling of the powered drift.
             // The extra drag scales with the rear contact patch so a slippery surface still slows
@@ -268,7 +269,7 @@ final class GroundLongitudinalModel {
 
         // Opposing throttle has already decelerated the car. Do not also request
         // reverse torque from the differential while the car is still moving forward.
-        double serviceBrake = footDecel + (sport ? directionalBrake : 0);
+        double serviceBrake = footDecel + (driftHandling ? directionalBrake : 0);
         double spinBrake = Math.max(footDecel, -throttle * config.braking() * tractionScale);
 
         // Stage 3 unified single-track drivetrain path. Every vehicle (authored layout or legacy

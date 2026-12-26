@@ -80,7 +80,10 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
     /** Server policy, applied before stepping; no client input can enable it. */
     public void setDriftSpinEnabled(boolean enabled) {
-        if (!enabled && axle.driftSpinning()) resetDrift();
+        if (!enabled && (axle.driftSpinning()
+                || state.handlingMode == GroundHandlingMode.SPIN)) {
+            resetDrift();
+        }
         state.driftSpinEnabled = enabled;
     }
 
@@ -106,16 +109,6 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         GroundPhysicsConfig config = resolved.raw();
         GroundEffectiveTuning tuning = resolved.effective();
 
-        boolean powered = isPowered();
-        boolean linear = input.drift() && hasControl;
-        if (linear && Math.abs(throttle) <= .05f) throttle = 0;
-        longitudinal.updateEngine(state, resolved, properties, hasControl, powered, throttle,
-                linear, fuelEnabled, fuelConsumptionPerSecond);
-
-        steeringRack.update(state, resolved, input, rawSteer, hasControl, inWater);
-        boolean sport = steeringRack.sport();
-        telemetry.updateTurnSignal(state, hasControl, steeringRack.steerInput());
-
         double yawRadians = Math.toRadians(state.yaw);
         double forwardX = -Math.sin(yawRadians);
         double forwardZ = Math.cos(yawRadians);
@@ -125,6 +118,19 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 * TICKS_PER_SECOND;
         double lateralSpeed = (state.velocityX * rightX + state.velocityZ * rightZ)
                 * TICKS_PER_SECOND;
+
+        boolean groundedDriving = state.onGround && !inWater && !input.inLava();
+        boolean driftAssist = hasControl && groundedDriving
+                && (input.drift() || handbrakePedal);
+
+        boolean powered = isPowered();
+        boolean linear = input.drift() && hasControl;
+        if (linear && Math.abs(throttle) <= .05f) throttle = 0;
+        longitudinal.updateEngine(state, resolved, properties, hasControl, powered, throttle,
+                linear, fuelEnabled, fuelConsumptionPerSecond);
+
+        steeringRack.update(state, resolved, input, rawSteer, hasControl, inWater, driftAssist);
+        telemetry.updateTurnSignal(state, hasControl, steeringRack.steerInput());
 
         // Continuous work against loose material, including under power. No entry impulse.
         boolean looseSurface = state.onGround && !inWater && !input.inLava()
@@ -142,8 +148,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double rearSurface = GroundPhysicsState.clamp((1 - (1 - sample.rearGrip())
                 * config.surfaceFrictionSensitivity()) * tuning.rearGripScale(), .12, 1.3);
         double advancedGripAverage = (tuning.frontGripScale() + tuning.rearGripScale()) * 0.5;
+        // One grip formula for both transport channels: the drift flag never switches it.
         double surfaceGripMultiplier = GroundPhysicsState.clamp(
-                sport || customTires || looseSurface ? (frontSurface + rearSurface) * .5
+                customTires || looseSurface ? (frontSurface + rearSurface) * .5
                         : GroundAxleDynamics.surfaceGripMultiplier(config, surfaceFriction)
                                 * advancedGripAverage,
                 .15, 1.3);
@@ -151,22 +158,29 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double aeroGripScale = 1.0 + tuning.downforceTotal() * aeroSpeedFactor * 0.30;
         double tractionScale = Math.max(0.35, surfaceGripMultiplier) * (inWater ? 0.6 : 1.0)
                 * (1.0 + tuning.downforceTotal() * aeroSpeedFactor * 0.15);
-        if (axle.driftSpinning() && !sport) resetDrift();
-        boolean spinning = sport && axle.driftSpinning();
+        boolean spinning = state.handlingMode == GroundHandlingMode.SPIN
+                && axle.driftSpinning();
+        boolean driftIntent = hasControl && groundedDriving
+                && ((input.drift() && forwardSpeed > 0
+                        && (!handbrakePedal || forwardSpeed > 1.5))
+                    || (handbrakePedal && forwardSpeed > 1.5));
+        boolean driftHandling = driftIntent
+                || state.handlingMode != GroundHandlingMode.GRIP;
 
         longitudinal.update(state, resolved, sample, axle.lateralAcceleration(),
-                hasControl, powered, throttle, linear, brakePedal, handbrakePedal, sport,
-                spinning, inWater, input.brakePressure(), forwardSpeed, lateralSpeed,
-                surfaceGripMultiplier, tractionScale, rearSurface);
+                hasControl, powered, throttle, linear, brakePedal, handbrakePedal,
+                driftHandling, spinning, inWater, input.brakePressure(), forwardSpeed,
+                lateralSpeed, surfaceGripMultiplier, tractionScale, rearSurface);
 
         axle.update(state, resolved, sample, longitudinal.driveForces(), rawSteer, hasControl,
-                brakePedal, handbrakePedal, input.wheelSteering(), inWater, input.inLava(), sport,
-                spinning, longitudinal.launchRequest(), longitudinal.forwardDrive(),
-                longitudinal.poweredHandbrake(), longitudinal.forwardSpeed(),
-                longitudinal.lateralSpeed(), longitudinal.incomingForward(),
-                longitudinal.serviceBrake(), longitudinal.spinBrake(),
-                longitudinal.directionalBrake(), longitudinal.handDecel(), longitudinal.pressure(),
-                throttle, frontSurface, rearSurface, surfaceGripMultiplier, aeroGripScale);
+                brakePedal, handbrakePedal, input.wheelSteering(), inWater, input.inLava(),
+                input.drift(), spinning, longitudinal.launchRequest(),
+                longitudinal.forwardDrive(), longitudinal.poweredHandbrake(),
+                longitudinal.forwardSpeed(), longitudinal.lateralSpeed(),
+                longitudinal.incomingForward(), longitudinal.serviceBrake(),
+                longitudinal.spinBrake(), longitudinal.directionalBrake(),
+                longitudinal.handDecel(), longitudinal.pressure(), throttle, frontSurface,
+                rearSurface, surfaceGripMultiplier, aeroGripScale);
 
         contact.updateWheelAndBodyDynamics(state, resolved, axle.forwardSpeed(),
                 axle.yawRateDeg(), surfaceGripMultiplier, axle.driveOverspeed());
@@ -211,19 +225,24 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         this.maxAltitudeY = maxAltitudeY;
     }
 
-    /** Drops both the axle model and its carryover window after a hard reset or collision stop. */
+    /** Drops the axle model, recovery stage and returns handling to GRIP after a reset. */
     private void resetDrift() {
         axle.resetDrift(state);
     }
 
-    /** Test/telemetry hook: true while a released handbrake still drives the dynamic axle model. */
+    /** Test/telemetry hook: true while DRIFT (active or recovering) or SPIN owns the axle model. */
     boolean driftCarryoverActive() {
-        return state.driftCarryover;
+        return state.handlingMode != GroundHandlingMode.GRIP;
     }
 
     /** Test diagnostic hook: true while the inertial spin-out phase is active. */
     boolean driftSpinning() {
         return axle.driftSpinning();
+    }
+
+    /** Test/telemetry hook for the explicit Stage 4 handling state. */
+    GroundHandlingMode handlingMode() {
+        return state.handlingMode;
     }
 
     /** Test diagnostic hook for the resolved hot-path config and cached geometry anchors. */

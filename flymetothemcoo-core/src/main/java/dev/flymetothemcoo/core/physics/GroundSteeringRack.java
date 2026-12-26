@@ -20,31 +20,32 @@ final class GroundSteeringRack {
     private static final float UNWIND_STEP_MAX = 0.62f;
 
     private float steerInput;
-    private boolean sport;
+    private boolean driftAssist;
 
     /** Deadzone-shaped steering request for this tick (read by the lamp projector). */
     float steerInput() {
         return steerInput;
     }
 
-    /** True when the drift/sport rack rules apply this tick. */
-    boolean sport() {
-        return sport;
+    /** True when the drift rack rules apply this tick (physical handbrake or drift request). */
+    boolean driftAssist() {
+        return driftAssist;
     }
 
     void update(GroundPhysicsState state, GroundResolvedConfig resolved,
-                VehiclePhysicsInput input, float rawSteer, boolean hasControl, boolean inWater) {
+                VehiclePhysicsInput input, float rawSteer, boolean hasControl, boolean inWater,
+                boolean driftAssist) {
         GroundPhysicsConfig config = resolved.raw();
         GroundEffectiveTuning tuning = resolved.effective();
         steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
-        sport = input.drift() && hasControl && state.onGround && !inWater && !input.inLava();
+        this.driftAssist = driftAssist;
         float baseResponse = clamp(config.steeringSmoothing() * tuning.steeringResponseScale(),
                 0.01f, 1f);
         float response = baseResponse;
         boolean linearUnwind = false;
         boolean releasing = steerInput == 0f;
         if (hasControl && state.onGround && !inWater && !input.inLava() && !state.reversing) {
-            if (sport) {
+            if (driftAssist) {
                 response = turnInResponse(baseResponse, SPORT_TURN_IN_POWER);
             } else if (releasing) {
                 response = state.releaseTicks == 0
@@ -64,7 +65,7 @@ final class GroundSteeringRack {
         } else {
             state.smoothedSteer += (steerInput - state.smoothedSteer) * response;
         }
-        if (steerInput == 0 && Math.abs(state.smoothedSteer) < (sport ? .0125f : .001f)) {
+        if (steerInput == 0 && Math.abs(state.smoothedSteer) < (driftAssist ? .0125f : .001f)) {
             state.smoothedSteer = 0;
         }
         if (state.steeringClipped) {

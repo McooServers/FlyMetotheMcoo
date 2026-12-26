@@ -61,6 +61,7 @@ final class VehicleGroundRuntime {
     private final GroundStepResolver.SupportSurfaceProbe stepSurfaceProbe = this::probeStepSurface;
     private final float[] wheelSampleHeights = new float[4];
     private final float[] wheelGrip = new float[4];
+    private final boolean[] wheelRaining = new boolean[4];
     private GroundTerrainSample lastGroundSample;
     private double groundSampleX;
     private double groundSampleY;
@@ -217,13 +218,11 @@ final class VehicleGroundRuntime {
         // 1.05) climbable while 1.0 walls are invisible to a STREET wheel and every curb to a RACE.
         double maxRise = config.stepHeight() + 0.05;
         float looseDrag = 0;
-        float front = 0;
-        float rear = 0;
-        // Preserve the centre-friction path on ordinary hard roads. On loose surfaces
-        // DEFAULT uses the same per-wheel grip and resistance in both driving modes.
         double horizontalSpeed = Math.sqrt(solver.vx() * solver.vx() + solver.vz() * solver.vz());
-        boolean sampleTires = runtime.controls().drift() || (config.tireType() != TireType.DEFAULT
-                && (hasControl || horizontalSpeed > 0.05));
+        // Stage 4: near-range four-wheel sampling is a pure LOD decision (active vehicle), never
+        // a transport drift-flag branch. Default and custom tyres, dry and rain all sample the
+        // same per-wheel grip whenever the vehicle is manned or moving.
+        boolean sampleTires = shouldSampleTireGrips(hasControl, horizontalSpeed);
         for (int index = 0; index < 4; index++) {
             GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
             double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
@@ -242,21 +241,47 @@ final class VehicleGroundRuntime {
                 looseDrag += looseResistance(wheelSupports[index]) * .25f;
             }
         }
-        if (sampleTires || looseDrag > 0) {
-            float rain = runtime.controls().drift() && level.isRaining()
-                    ? level.getRainLevel(1f) : 0f;
+        boolean raining = sampleTires && level.isRaining();
+        float rain = raining ? level.getRainLevel(1f) : 0f;
+        if (rain > 0f) {
             for (int index = 0; index < 4; index++) {
-                BlockState block = wheelSupports[index];
+                GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
+                int x = Mth.floor(solver.x() + wheel.x() * cos - wheel.z() * sin);
+                int z = Mth.floor(solver.z() + wheel.x() * sin + wheel.z() * cos);
+                wheelRaining[index] = level.isRainingAt(terrainScanPos.set(
+                        x, Mth.floor(wheelSampleHeights[index] - .001) + 1, z));
+            }
+        } else {
+            java.util.Arrays.fill(wheelRaining, false);
+        }
+        return assembleFourWheelSample(friction, wheelSampleHeights, wheelSupports, looseDrag,
+                inWater, config.tireType(), sampleTires, raining, rain, wheelRaining, wheelGrip);
+    }
+
+    /** Active near-range vehicles sample per-wheel grip; drifting never widens the LOD. */
+    static boolean shouldSampleTireGrips(boolean hasControl, double horizontalSpeed) {
+        return hasControl || horizontalSpeed > 0.05;
+    }
+
+    /**
+     * Pure per-wheel grip aggregation used by the near-range sampler and its unit tests. Grip
+     * depends only on the sampled support blocks, tyre compound and weather, never on whether
+     * this tick arrived through a DriftPayload or a plain ControlGroundPayload frame.
+     */
+    static GroundTerrainSample assembleFourWheelSample(float friction, float[] heights,
+            BlockState[] supports, float looseDrag, boolean inWater, TireType tireType,
+            boolean sampleTires, boolean raining, float rain, boolean[] rainingAtWheel,
+            float[] wheelGrip) {
+        float front = 0;
+        float rear = 0;
+        if (sampleTires || looseDrag > 0) {
+            for (int index = 0; index < 4; index++) {
+                BlockState block = supports[index];
                 float grip = .1f;
                 if (block != null) {
-                    grip = roadGrip(block, config.tireType());
-                    if (rain > 0) {
-                        var wheel = wheels.get(index);
-                        int x = Mth.floor(solver.x() + wheel.x() * cos - wheel.z() * sin);
-                        int z = Mth.floor(solver.z() + wheel.x() * sin + wheel.z() * cos);
-                        if (level.isRainingAt(terrainScanPos.set(x, Mth.floor(wheelSampleHeights[index] - .001) + 1, z))) {
-                            grip = AxleGrip.wetGrip(grip, rain);
-                        }
+                    grip = roadGrip(block, tireType);
+                    if (raining && rain > 0f && rainingAtWheel[index]) {
+                        grip = AxleGrip.wetGrip(grip, rain);
                     }
                 }
                 wheelGrip[index] = grip;
@@ -270,9 +295,9 @@ final class VehicleGroundRuntime {
             front = rear = GroundTerrainSample.defaultGrip(friction);
             java.util.Arrays.fill(wheelGrip, front);
         }
-        return new GroundTerrainSample(friction, true, wheelSampleHeights[0],
-                wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3],
-                inWater, front, rear, looseDrag, wheelGrip[0], wheelGrip[1], wheelGrip[2], wheelGrip[3]);
+        return new GroundTerrainSample(friction, true, heights[0], heights[1], heights[2],
+                heights[3], inWater, front, rear, looseDrag, wheelGrip[0], wheelGrip[1],
+                wheelGrip[2], wheelGrip[3]);
     }
 
     static float looseResistance(BlockState state) {
