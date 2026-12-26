@@ -174,4 +174,15 @@ class ClientSettingsTest {
         assertFalse(ClientSettings.blankForTest().hideOtherCustomLights(),
                 "in-memory default keeps every player's customization visible");
     }
+
+    @Test
+    void mouseFlightAttitudeSyncDefaultsFalseAndRoundTrips() {
+        assertFalse(ClientSettings.fromJsonForTest("{}").mouseFlightAttitudeSync());
+        assertFalse(ClientSettings.blankForTest().mouseFlightAttitudeSync());
+        ClientSettings enabled = ClientSettings.fromJsonForTest(
+                "{\"mouseFlightAttitudeSync\":true}");
+        assertTrue(enabled.mouseFlightAttitudeSync());
+        assertTrue(ClientSettings.fromJsonForTest(enabled.toJsonForTest())
+                .mouseFlightAttitudeSync());
+    }
 }

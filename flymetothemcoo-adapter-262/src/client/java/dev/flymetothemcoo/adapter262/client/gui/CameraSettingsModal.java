@@ -33,20 +33,20 @@ import net.minecraft.client.KeyMapping;
  */
 final class CameraSettingsModal {
     static final float WIDTH = 320f;
-    static final float HEIGHT = 280f;
+    static final float HEIGHT = 301f;
     static final float CONTENT_HEIGHT = HEIGHT - 20f;
     private static final float SIDE_PADDING = 8f;
     private static final float ROW_START = 12f;
     private static final float ROW_STEP = 21f;
     private static final float ROW_HEIGHT = 15f;
     private static final float LABEL_WIDTH = WIDTH - SIDE_PADDING * 2f - 36f;
-    private static final float KEYBIND_LABEL_Y = 184f;
-    private static final float KEYBIND_WIDGET_Y = 195f;
+    private static final float KEYBIND_LABEL_Y = 205f;
+    private static final float KEYBIND_WIDGET_Y = 216f;
     private static final float KEYBIND_WIDTH = 100f;
     private static final float KEYBIND_HEIGHT = 18f;
-    private static final float SEPARATOR_Y = 177f;
-    private static final float HINT_ONE_Y = 218f;
-    private static final float HINT_TWO_Y = 230f;
+    private static final float SEPARATOR_Y = 198f;
+    private static final float HINT_ONE_Y = 239f;
+    private static final float HINT_TWO_Y = 251f;
 
     private final VehicleGarageScreen screen;
     private final OreModal modal;
@@ -101,6 +101,11 @@ final class CameraSettingsModal {
                         "第三人称 Camera Roll 同步（FA 兼容）"),
                 ClientSettings.get()::thirdPersonRollSync,
                 ClientSettings.get()::setThirdPersonRollSync);
+        toggle(context, 8,
+                GarageTexts.tr("flymetothemcoo.gui.camera.mouse_flight_sync",
+                        "鼠标模式时保持姿态同步"),
+                ClientSettings.get()::mouseFlightAttitudeSync,
+                ClientSettings.get()::setMouseFlightAttitudeSync);
 
         label(context, GarageTexts.tr("flymetothemcoo.gui.camera.toggle_key",
                 "切换三轴自由视角"), SIDE_PADDING, KEYBIND_LABEL_Y,

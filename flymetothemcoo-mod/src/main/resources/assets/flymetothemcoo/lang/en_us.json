@@ -144,6 +144,7 @@
   "flymetothemcoo.gui.camera.follow_roll": "Follow roll",
   "flymetothemcoo.gui.camera.first_roll_sync": "First-person Camera Roll sync (FA compatible)",
   "flymetothemcoo.gui.camera.third_roll_sync": "Third-person Camera Roll sync (FA compatible)",
+  "flymetothemcoo.gui.camera.mouse_flight_sync": "Keep attitude sync in Mouse Flight",
   "flymetothemcoo.gui.camera.toggle_key": "Toggle three-axis free camera",
   "flymetothemcoo.gui.camera.hint.on": "Three-axis free camera is on; each axis follows independently.",
   "flymetothemcoo.gui.camera.hint.off": "Three-axis free camera is off; sub-switch preferences are kept.",

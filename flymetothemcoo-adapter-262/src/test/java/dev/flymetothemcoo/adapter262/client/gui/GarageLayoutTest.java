@@ -256,7 +256,7 @@ class GarageLayoutTest {
 
     @Test
     void cameraModalControlsFitInsideItsContent() {
-        assertTrue(CameraSettingsModal.toggleBottom(7) < CameraSettingsModal.separatorTop(),
+        assertTrue(CameraSettingsModal.toggleBottom(8) < CameraSettingsModal.separatorTop(),
                 "the eighth toggle must stay above the separator");
         assertTrue(CameraSettingsModal.separatorTop() < CameraSettingsModal.keybindBottom(),
                 "the separator must stay above the shortcut row");

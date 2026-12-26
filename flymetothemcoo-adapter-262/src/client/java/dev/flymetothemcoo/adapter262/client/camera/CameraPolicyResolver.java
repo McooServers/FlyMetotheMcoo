@@ -52,7 +52,8 @@ public final class CameraPolicyResolver {
                 settings.followPitch(),
                 settings.followRoll(),
                 settings.cameraAttitudeSync(),
-                settings.thirdPersonRollSync());
+                settings.thirdPersonRollSync(),
+                settings.mouseFlightAttitudeSync());
     }
 
     static boolean mouseFlightEnabled(boolean requested, CameraFollowOptions override) {

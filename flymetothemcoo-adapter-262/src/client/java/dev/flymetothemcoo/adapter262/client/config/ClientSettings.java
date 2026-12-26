@@ -40,6 +40,7 @@ public final class ClientSettings {
     private boolean followPitch = true;
     private boolean followRoll = true;
     private boolean thirdPersonRollSync = false;
+    private boolean mouseFlightAttitudeSync = false;
     private boolean mouseFlightDefault = false;
     private boolean wheelSteering;
     private boolean previewAutoRotate = false;
@@ -109,6 +110,7 @@ public final class ClientSettings {
         json.addProperty("followPitch", followPitch);
         json.addProperty("followRoll", followRoll);
         json.addProperty("thirdPersonRollSync", thirdPersonRollSync);
+        json.addProperty("mouseFlightAttitudeSync", mouseFlightAttitudeSync);
         json.addProperty("mouseFlightDefault", mouseFlightDefault);
         json.addProperty("wheelSteering", wheelSteering);
         json.addProperty("previewAutoRotate", previewAutoRotate);
@@ -159,6 +161,8 @@ public final class ClientSettings {
         followPitch = optBoolean(json, "followPitch", followPitch);
         followRoll = optBoolean(json, "followRoll", followRoll);
         thirdPersonRollSync = optBoolean(json, "thirdPersonRollSync", thirdPersonRollSync);
+        mouseFlightAttitudeSync = optBoolean(json, "mouseFlightAttitudeSync",
+                mouseFlightAttitudeSync);
         mouseFlightDefault = optBoolean(json, "mouseFlightDefault", mouseFlightDefault);
         wheelSteering = optBoolean(json, "wheelSteering", wheelSteering);
         previewAutoRotate = optBoolean(json, "previewAutoRotate", previewAutoRotate);
@@ -326,6 +330,16 @@ public final class ClientSettings {
 
     public void setThirdPersonRollSync(boolean value) {
         thirdPersonRollSync = value;
+        save();
+    }
+
+    /** Keeps horizon roll attitude sync active while MouseFlight steering is enabled. */
+    public boolean mouseFlightAttitudeSync() {
+        return mouseFlightAttitudeSync;
+    }
+
+    public void setMouseFlightAttitudeSync(boolean value) {
+        mouseFlightAttitudeSync = value;
         save();
     }
 

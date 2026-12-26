@@ -525,6 +525,37 @@ class CameraAttitudeMathTest {
                 "yaw 0 faces +Z, so the camera sits at -Z with a level horizon");
     }
 
+    @Test
+    void mouseFlightAttitudeSyncEnablesRollOnlyWithoutDoublingPitch() {
+        CameraAxesPolicy disabled = CameraAxesPolicy.resolvePolicy(
+                false, true, true, true, true, false,
+                false, true, true, true, true, true, true, false, false);
+        assertAllFalse(disabled);
+
+        CameraAxesPolicy firstPerson = CameraAxesPolicy.resolvePolicy(
+                false, true, true, true, true, false,
+                false, true, true, true, true, true, true, false, true);
+        assertFalse(firstPerson.followYaw(), "MouseFlight owns world yaw");
+        assertFalse(firstPerson.followPitch(), "MouseFlight owns world pitch");
+        assertTrue(firstPerson.followRoll(), "first-person roll breaks horizon");
+        assertTrue(firstPerson.syncCameraRotation());
+        assertFalse(firstPerson.thirdPersonBodyOffset());
+
+        CameraAxesPolicy firstPersonSyncOff = CameraAxesPolicy.resolvePolicy(
+                false, true, true, true, true, false,
+                false, true, true, true, true, true, false, false, true);
+        assertAllFalse(firstPersonSyncOff);
+
+        CameraAxesPolicy thirdPerson = CameraAxesPolicy.resolvePolicy(
+                true, true, true, true, true, false,
+                false, true, true, true, true, true, true, true, true);
+        assertFalse(thirdPerson.followYaw());
+        assertFalse(thirdPerson.followPitch());
+        assertTrue(thirdPerson.followRoll());
+        assertTrue(thirdPerson.syncCameraRotation());
+        assertFalse(thirdPerson.thirdPersonBodyOffset());
+    }
+
     private static CameraAxesPolicy policy(boolean detached, boolean mouseFlight,
                                            boolean freeLook, boolean threeAxis,
                                            boolean firstFollow, boolean thirdFollow,

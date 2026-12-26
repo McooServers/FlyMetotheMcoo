@@ -144,6 +144,7 @@
   "flymetothemcoo.gui.camera.follow_roll": "横滚跟随（Roll）",
   "flymetothemcoo.gui.camera.first_roll_sync": "第一人称 Camera Roll 同步（FA 兼容）",
   "flymetothemcoo.gui.camera.third_roll_sync": "第三人称 Camera Roll 同步（FA 兼容）",
+  "flymetothemcoo.gui.camera.mouse_flight_sync": "鼠标模式时保持姿态同步",
   "flymetothemcoo.gui.camera.toggle_key": "切换三轴自由视角",
   "flymetothemcoo.gui.camera.hint.on": "三轴自由视角已开启，按各轴开关独立跟随。",
   "flymetothemcoo.gui.camera.hint.off": "三轴自由视角已关闭，子开关偏好已保留。",

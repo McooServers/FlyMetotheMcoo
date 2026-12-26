@@ -224,10 +224,52 @@ public final class CameraAttitudeMath {
                 boolean followRollSetting,
                 boolean firstPersonRollSync,
                 boolean thirdPersonRollSync) {
-            if (!localPlayer || !managed || !hasTelemetry || mouseFlight) {
-                // Non-local cameras, unmanaged vehicles, missing telemetry and MouseFlight keep a
-                // level aiming view: never write the vehicle attitude into the camera.
+            return resolvePolicy(detached, localPlayer, managed, hasTelemetry, mouseFlight,
+                    freeLookDown, threeAxisFreeCamera, firstPersonFollow, thirdPersonFollow,
+                    followYawSetting, followPitchSetting, followRollSetting, firstPersonRollSync,
+                    thirdPersonRollSync, false);
+        }
+
+        /**
+         * Resolves the effective axes for one camera frame, including the optional
+         * {@code mouseFlightAttitudeSync} preference that preserves roll-only horizon sync while
+         * MouseFlight owns world yaw and pitch.
+         */
+        public static CameraAxesPolicy resolvePolicy(
+                boolean detached,
+                boolean localPlayer,
+                boolean managed,
+                boolean hasTelemetry,
+                boolean mouseFlight,
+                boolean freeLookDown,
+                boolean threeAxisFreeCamera,
+                boolean firstPersonFollow,
+                boolean thirdPersonFollow,
+                boolean followYawSetting,
+                boolean followPitchSetting,
+                boolean followRollSetting,
+                boolean firstPersonRollSync,
+                boolean thirdPersonRollSync,
+                boolean mouseFlightAttitudeSync) {
+            if (!localPlayer || !managed || !hasTelemetry) {
+                // Non-local cameras, unmanaged vehicles and missing telemetry keep a level view.
                 return NONE;
+            }
+            if (mouseFlight) {
+                if (!mouseFlightAttitudeSync) {
+                    return NONE;
+                }
+                // MouseFlight already drives world yaw and pitch via player yRot/xRot; apply only
+                // roll around the view axis so the horizon breaks level without doubling pitch.
+                if (!detached) {
+                    boolean roll = (threeAxisFreeCamera && firstPersonFollow)
+                            ? (followRollSetting || firstPersonRollSync)
+                            : firstPersonRollSync;
+                    return new CameraAxesPolicy(false, false, roll, roll, false);
+                }
+                boolean freeActive = threeAxisFreeCamera && thirdPersonFollow && !freeLookDown;
+                boolean roll = (freeActive && followRollSetting) || thirdPersonRollSync;
+                return new CameraAxesPolicy(false, false, roll, roll, false);
             }
             boolean yaw = resolveYaw(detached, freeLookDown, threeAxisFreeCamera,
                     firstPersonFollow, thirdPersonFollow, followYawSetting);
