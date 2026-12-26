@@ -32,7 +32,7 @@ class GroundApiTest {
 
     @Test
     void apiVersionAndMissingWheelBackend() {
-        assertEquals("1.12", FlyMeApi.API_VERSION);
+        assertEquals("1.13", FlyMeApi.API_VERSION);
         assertTrue(FlyMeApi.getGroundWheelTelemetry(42, 1).isEmpty());
         assertTrue(FlyMeApi.getGroundWheelTelemetry(42, Float.NaN).isEmpty());
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());

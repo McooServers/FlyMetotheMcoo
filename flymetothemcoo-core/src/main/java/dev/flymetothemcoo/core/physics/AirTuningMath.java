@@ -92,16 +92,28 @@ public final class AirTuningMath {
         VehicleProperties base = definition.iaProperties();
         float fuel = definition.fuelConsumption();
         float reaction = definition.engineReactionSpeed();
+        String profile = AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile());
+        boolean airplane = VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile);
         VehicleTuning baseTuning = tuning == null ? null : tuning.withoutAdvanced();
-        if (baseTuning == null || baseTuning.isStock()) {
+        AirAdvancedAxes advanced = airplane
+                ? AirAdvancedAxes.fromGroundAxes(tuning == null ? null : tuning.advanced())
+                : AirAdvancedAxes.STOCK;
+        boolean baseStock = baseTuning == null || baseTuning.isStock();
+        if (baseStock && advanced.isStock()) {
             return new EffectiveAirPhysics(base, fuel, reaction, definition.aero());
         }
-        VehicleTuning clamped = baseTuning.clampTo(definition.airTuningBounds(), null);
-        if (clamped.isStock()) {
+        VehicleTuning clamped = baseStock ? VehicleTuning.STOCK
+                : baseTuning.clampTo(definition.airTuningBounds(), null);
+        if (clamped.isStock() && advanced.isStock()) {
             return new EffectiveAirPhysics(base, fuel, reaction, definition.aero());
+        }
+        if (airplane && clamped.isStock()) {
+            // Advanced-only fixed-wing tuning: keep the exact IA stat map/fuel references and only
+            // reshape the aero coefficients on top of the pack's stock config.
+            return new EffectiveAirPhysics(base, fuel, reaction,
+                    tuneWingAeroAdvanced(definition.aero(), advanced));
         }
         Map<VehicleStat, Float> values = new LinkedHashMap<>(base.rawValues());
-        String profile = AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile());
         return switch (profile) {
             case VehicleDefinition.FLIGHT_PROFILE_SPACESHIP ->
                     applySpaceship(base, values, clamped, fuel, reaction);
@@ -109,7 +121,8 @@ public final class AirTuningMath {
                  VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT,
                  VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER ->
                     applyRotor(base, values, clamped, fuel, reaction);
-            default -> applyWing(base, values, clamped, fuel, reaction, definition.aero());
+            default -> applyWing(base, values, clamped, fuel, reaction, definition.aero(),
+                    advanced);
         };
     }
 
@@ -118,7 +131,8 @@ public final class AirTuningMath {
     private static EffectiveAirPhysics applyWing(VehicleProperties base,
                                                  Map<VehicleStat, Float> values,
                                                  VehicleTuning t, float fuel, float reaction,
-                                                 FixedWingAeroConfig baseAero) {
+                                                 FixedWingAeroConfig baseAero,
+                                                 AirAdvancedAxes advanced) {
         float a0 = t.gearRatio();
         float a1 = t.driftBalance();
         float a2 = t.brakeBias();
@@ -151,7 +165,7 @@ public final class AirTuningMath {
         fuel = Math.max(0f, fuel * (1f + 0.30f * a4));
         reaction = reactionSpeed(base, reaction, a4);
         return new EffectiveAirPhysics(new VehicleProperties(values), fuel, reaction,
-                tuneWingAero(baseAero, a0, a1, a2, a3, a4));
+                tuneWingAeroAdvanced(tuneWingAero(baseAero, a0, a1, a2, a3, a4), advanced));
     }
 
     /**
@@ -191,6 +205,74 @@ public final class AirTuningMath {
                 base.sideForceGain() * (1f + 0.15f * a3), 0f, 2f));
         overrides.put("max_lift_g", clamp(base.maxLiftG() * (1f + 0.05f * a4), 0.5f, 15f));
         return base.override(overrides);
+    }
+
+    /**
+     * Applies the twelve fixed-wing advanced axes on top of a five-axis tuned aero config.
+     *
+     * <p>Every coefficient is clamped strictly inside {@link FixedWingAeroConfig}'s legal interval
+     * before it reaches the canonical constructor, so an arbitrary {@code [-1, 1]} combination can
+     * never throw from {@link FixedWingAeroConfig#override(Map)}. A stock advanced set returns the
+     * input reference untouched, which is what keeps the historical formulas bit-for-bit stable.</p>
+     */
+    static FixedWingAeroConfig tuneWingAeroAdvanced(FixedWingAeroConfig base,
+                                                    AirAdvancedAxes advanced) {
+        if (base == null || advanced == null || advanced.isStock()) {
+            return base;
+        }
+        Map<String, Float> overrides = new LinkedHashMap<>();
+        float camber = advanced.wingCamber();
+        overrides.put("cl0", clamp(base.cl0() * (1f + 0.35f * camber), 0.05f, 1.8f));
+        overrides.put("inverted_lift_ratio",
+                clamp(base.invertedLiftRatio() - 0.45f * camber, 0.10f, 1.30f));
+        float aspect = advanced.wingAspect();
+        overrides.put("lift_slope",
+                clamp(base.liftSlope() * (1f + 0.25f * aspect), 0.01f, 0.50f));
+        overrides.put("induced_drag",
+                clamp(base.inducedDrag() * (1f - 0.35f * aspect), 0f, 0.50f));
+        overrides.put("max_lift_g",
+                clamp(base.maxLiftG() * (1f - 0.18f * aspect), 0.5f, 15f));
+        float knife = advanced.knifeEdge();
+        overrides.put("knife_edge_lift", clamp(base.knifeEdgeLift() + 0.45f * knife, 0f, 2f));
+        overrides.put("side_force_gain",
+                clamp(base.sideForceGain() * (1f + 0.30f * knife), 0f, 2f));
+        float cornerBias = advanced.cornerSpeedBias();
+        float cornerLower = Math.min(base.referenceSpeed() * 0.95f,
+                Math.max(base.stallSpeed() * 1.05f, 3f));
+        float cornerUpper = Math.max(cornerLower, base.referenceSpeed() * 1.10f);
+        overrides.put("corner_speed",
+                clamp(base.cornerSpeed() * (1f + 0.22f * cornerBias), cornerLower, cornerUpper));
+        overrides.put("high_speed_authority",
+                clamp(base.highSpeedAuthority() + 0.30f * advanced.highSpeedAuthority(),
+                        0.15f, 1f));
+        overrides.put("roll_response",
+                clamp(base.rollResponse() * (1f + 0.45f * advanced.rollResponse()), 0.01f, 2f));
+        overrides.put("pitch_response",
+                clamp(base.pitchResponse() * (1f + 0.45f * advanced.pitchResponse()), 0.01f, 2f));
+        overrides.put("yaw_response",
+                clamp(base.yawResponse() * (1f + 0.45f * advanced.yawResponse()), 0.01f, 2f));
+        overrides.put("assist_auto_level",
+                blendUnit(base.assistAutoLevel(), advanced.assistAutoLevel()));
+        overrides.put("assist_coord_turn",
+                blendUnit(base.assistCoordTurn(), advanced.assistCoordTurn()));
+        overrides.put("assist_auto_trim",
+                blendUnit(base.assistAutoTrim(), advanced.assistAutoTrim()));
+        overrides.put("assist_aoa_cushion",
+                blendUnit(base.assistAoaCushion(), advanced.assistAoaCushion()));
+        overrides.put("stall_aoa_deg",
+                clamp(base.stallAoaDeg() * (1f - 0.15f * advanced.assistAoaCushion()), 5f, 45f));
+        return base.override(overrides);
+    }
+
+    /**
+     * Bipolar unit blend: {@code -1} reaches exactly {@code 0}, {@code 0} preserves the base value
+     * and {@code +1} reaches exactly {@code 1}.
+     */
+    private static float blendUnit(float base, float axis) {
+        if (axis < 0f) {
+            return clamp(base * (1f + axis), 0f, 1f);
+        }
+        return clamp(base + (1f - base) * axis, 0f, 1f);
     }
 
     // ---------------------------------------------------------------- rotor

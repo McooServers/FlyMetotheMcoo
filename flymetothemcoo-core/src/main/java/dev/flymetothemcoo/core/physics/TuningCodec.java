@@ -193,6 +193,53 @@ public final class TuningCodec {
         return out.toString();
     }
 
+    /**
+     * Exports the fixed-wing v2 {@code .txt} layout with dedicated {@code air_base},
+     * {@code air_aero}, {@code air_control} and {@code air_assist} sections.
+     *
+     * <p>Every key is also accepted by {@link #parseTxt(String)}, so the five base axes and all
+     * twelve advanced axes round-trip losslessly through this format. The twelve advanced values
+     * live in the same slots {@code 8..19} of the 29-axis codec layout that
+     * {@link AirAdvancedAxes#toGroundAxes()} uses.</p>
+     *
+     * @param document fixed-wing tuning document; {@code null} maps to an empty stock document
+     * @return the human-readable v2 text, never {@code null}
+     */
+    public static String exportAirTxt(TuningDocument document) {
+        TuningDocument doc = document == null
+                ? new TuningDocument(FORMAT_VERSION, "", "", VehicleTuning.STOCK) : document;
+        VehicleTuning tuning = doc.tuning();
+        AirAdvancedAxes advanced = AirAdvancedAxes.fromGroundAxes(tuning.advanced());
+        StringBuilder out = new StringBuilder(1024);
+        out.append("# FlyMetotheMcoo Fixed-Wing Tuning v2\n");
+        out.append("# Grouped fixed-wing preset. Import in-game; the server validates on apply.\n");
+        out.append("format_version=").append(FORMAT_VERSION).append('\n');
+        out.append("vehicle_id=").append(stripControl(doc.vehicleId())).append('\n');
+        out.append("name=").append(doc.name()).append('\n');
+        out.append("# air_base\n");
+        appendTxtAxis(out, "tuning.gear_ratio", tuning.gearRatio());
+        appendTxtAxis(out, "tuning.drift_balance", tuning.driftBalance());
+        appendTxtAxis(out, "tuning.brake_bias", tuning.brakeBias());
+        appendTxtAxis(out, "tuning.suspension", tuning.suspension());
+        appendTxtAxis(out, "tuning.steering_ratio", tuning.steeringRatio());
+        out.append("# air_aero\n");
+        appendTxtAxis(out, "air_aero.wing_camber", advanced.wingCamber());
+        appendTxtAxis(out, "air_aero.wing_aspect", advanced.wingAspect());
+        appendTxtAxis(out, "air_aero.knife_edge", advanced.knifeEdge());
+        appendTxtAxis(out, "air_aero.corner_speed_bias", advanced.cornerSpeedBias());
+        appendTxtAxis(out, "air_aero.high_speed_authority", advanced.highSpeedAuthority());
+        out.append("# air_control\n");
+        appendTxtAxis(out, "air_control.roll_response", advanced.rollResponse());
+        appendTxtAxis(out, "air_control.pitch_response", advanced.pitchResponse());
+        appendTxtAxis(out, "air_control.yaw_response", advanced.yawResponse());
+        out.append("# air_assist\n");
+        appendTxtAxis(out, "air_assist.auto_level", advanced.assistAutoLevel());
+        appendTxtAxis(out, "air_assist.coord_turn", advanced.assistCoordTurn());
+        appendTxtAxis(out, "air_assist.auto_trim", advanced.assistAutoTrim());
+        appendTxtAxis(out, "air_assist.aoa_cushion", advanced.assistAoaCushion());
+        return out.toString();
+    }
+
     /** Parses the human-readable {@code key=value} format, tolerating unknown keys. */
     public static TuningParseResult parseTxt(String content) {
         String text = stripBom(content);
@@ -540,6 +587,18 @@ public final class TuningCodec {
             case "brakes.front_bias", "brake_front_bias" -> 26;
             case "brakes.pressure", "brake_pressure" -> 27;
             case "drivetrain.preload", "lsd_preload" -> 28;
+            case "air_aero.wing_camber", "wing_camber" -> 8;
+            case "air_aero.wing_aspect", "wing_aspect" -> 9;
+            case "air_aero.knife_edge", "knife_edge" -> 10;
+            case "air_aero.corner_speed_bias", "corner_speed_bias" -> 11;
+            case "air_aero.high_speed_authority", "high_speed_authority" -> 12;
+            case "air_control.roll_response", "roll_response" -> 13;
+            case "air_control.pitch_response", "pitch_response" -> 14;
+            case "air_control.yaw_response", "yaw_response" -> 15;
+            case "air_assist.auto_level", "assist_auto_level" -> 16;
+            case "air_assist.coord_turn", "assist_coord_turn" -> 17;
+            case "air_assist.auto_trim", "assist_auto_trim" -> 18;
+            case "air_assist.aoa_cushion", "assist_aoa_cushion" -> 19;
             default -> -1;
         };
     }
@@ -680,7 +739,8 @@ public final class TuningCodec {
                     case "vehicle_id", "vehicleId" -> vehicleId = jsonString(key, value);
                     case "name", "preset_name", "presetName" -> name = jsonString(key, value);
                     case "tuning", "drivetrain", "tires", "gearing", "alignment", "arb",
-                         "springs", "damping", "aero", "brakes" ->
+                         "springs", "damping", "aero", "brakes", "air_aero", "air_control",
+                         "air_assist" ->
                             groupedObjects.put(key, jsonObjectOrEmpty(key, value));
                     default -> {
                         int axis = axisIndex(key);

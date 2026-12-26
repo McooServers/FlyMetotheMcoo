@@ -1,6 +1,6 @@
-# 飞行附属开发指南 · API 1.12
+# 飞行附属开发指南 · API 1.13
 
-> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文），API 1.9 新增 5 轴航空调教与 `AirTuningAddon` 外部编辑器（见下文），API 1.10 新增外观查询与热切换、外观编辑器 Add-on、调教预设目录、自定义底盘灯/拉烟渲染接管与服务端载具销毁事件（见下文），API 1.11 新增地面四轮反馈与动态漂移失控状态查询（详见地面指南），API 1.12 新增固定翼统一 Simcade 气动遥测 `AeroStatus` 与静态包线 `AeroParams`（见下文），以及航天器惯性滑行通道 `shipCoastAvailable` / `coastSpaceship`。
+> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文），API 1.9 新增 5 轴航空调教与 `AirTuningAddon` 外部编辑器（见下文），API 1.10 新增外观查询与热切换、外观编辑器 Add-on、调教预设目录、自定义底盘灯/拉烟渲染接管与服务端载具销毁事件（见下文），API 1.11 新增地面四轮反馈与动态漂移失控状态查询（详见地面指南），API 1.12 新增固定翼统一 Simcade 气动遥测 `AeroStatus` 与静态包线 `AeroParams`（见下文）以及航天器惯性滑行通道 `shipCoastAvailable` / `coastSpaceship`，API 1.13 新增固定翼 12 轴高级调校 `AirAdvancedTuning` 并扩展 `AirTuningPreset` 与 `AirTuningContext`（`currentAdvanced` 与三参 `submit`，完全向后兼容 1.9–1.12）。
 
 **从 1.0 或 1.1 迁移时先检查普通飞控的启停逻辑。** API 1.2 取消机库的逐实例「模拟飞行」开关。只要驾驶允许飞控的载具，普通 `FlightSimControlProvider` 就能收到采样。自动驾驶断开时请返回 `false`。若以前依靠机库开关来避免接管，现在需要由附属自行判断。旧接口签名和控制帧保持兼容。
 
@@ -12,7 +12,7 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.78.152+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.79.152+26.2.jar')
 }
 ```
 

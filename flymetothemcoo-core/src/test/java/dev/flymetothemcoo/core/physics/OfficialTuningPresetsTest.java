@@ -30,9 +30,14 @@ class OfficialTuningPresetsTest {
                 OfficialTuningPresets.forVehicle(VehicleType.AIR, "AIRPLANE");
         assertEquals(List.of("air_cruise", "air_aerobatic", "air_stol", "air_racer"),
                 presets.stream().map(OfficialTuningPresets.TuningPreset::id).toList());
+        Set<AirAdvancedAxes> advancedSets = new HashSet<>();
         for (OfficialTuningPresets.TuningPreset preset : presets) {
-            assertTrue(preset.tuning().advanced().isStock(),
-                    "air presets must not invent ground-only advanced axes");
+            AirAdvancedAxes advanced = AirAdvancedAxes.fromGroundAxes(preset.tuning().advanced());
+            assertFalse(advanced.isStock(),
+                    preset.id() + " must carry a tailored fixed-wing advanced setup");
+            assertTrue(advanced.hasValidAxes(), preset.id() + " advanced axes must be valid");
+            assertTrue(advancedSets.add(advanced),
+                    preset.id() + " must have a distinct advanced setup");
         }
     }
 
@@ -40,16 +45,27 @@ class OfficialTuningPresetsTest {
     void rotorProfilesShareTheThreeRotorPresets() {
         List<String> expected = List.of("rotor_hover", "rotor_agile", "rotor_climb");
         for (String profile : List.of("HELICOPTER", "ROTORCRAFT", "QUADCOPTER")) {
-            assertEquals(expected, OfficialTuningPresets.forVehicle(VehicleType.AIR, profile)
-                    .stream().map(OfficialTuningPresets.TuningPreset::id).toList());
+            List<OfficialTuningPresets.TuningPreset> presets =
+                    OfficialTuningPresets.forVehicle(VehicleType.AIR, profile);
+            assertEquals(expected, presets.stream()
+                    .map(OfficialTuningPresets.TuningPreset::id).toList());
+            for (OfficialTuningPresets.TuningPreset preset : presets) {
+                assertTrue(preset.tuning().advanced().isStock(),
+                        profile + " presets must keep every advanced slot at stock");
+            }
         }
     }
 
     @Test
     void spaceshipProfileHasTheThreeShipPresets() {
+        List<OfficialTuningPresets.TuningPreset> presets =
+                OfficialTuningPresets.forVehicle(VehicleType.AIR, "SPACESHIP");
         assertEquals(List.of("ship_cruise", "ship_agile", "ship_sprint"),
-                OfficialTuningPresets.forVehicle(VehicleType.AIR, "SPACESHIP").stream()
-                        .map(OfficialTuningPresets.TuningPreset::id).toList());
+                presets.stream().map(OfficialTuningPresets.TuningPreset::id).toList());
+        for (OfficialTuningPresets.TuningPreset preset : presets) {
+            assertTrue(preset.tuning().advanced().isStock(),
+                    "spaceship presets must keep every advanced slot at stock");
+        }
     }
 
     @Test

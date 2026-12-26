@@ -3,6 +3,8 @@ package dev.flymetothemcoo.core;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
+import dev.flymetothemcoo.core.physics.AirAdvancedAxes;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import java.util.UUID;
 
@@ -241,6 +243,8 @@ public final class VehicleInstance {
      * definitions lose every tuning axis, GROUND vehicles clamp to the current
      * {@code ground.tuning_bounds} and drivetrain capabilities, and AIR vehicles clamp the five
      * base axes to {@code physics.tuning_bounds} while zeroing all three differential axes.
+     * Fixed-wing airplanes additionally keep their twelve advanced axes in slots {@code 0..11} of
+     * the shared carrier; every other air profile zeroes all advanced slots.
      *
      * @return true when the stored tuning changed and the caller should persist the instance
      */
@@ -257,7 +261,16 @@ public final class VehicleInstance {
                         definition.groundPhysics().drivetrain());
             }
         } else {
-            sanitized = tuning.clampTo(definition.airTuningBounds(), null);
+            String profile = AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile());
+            if (VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile)) {
+                VehicleTuning clamped = tuning.clampTo(definition.airTuningBounds(), null);
+                sanitized = new VehicleTuning(clamped.gearRatio(), clamped.driftBalance(),
+                        clamped.brakeBias(), clamped.suspension(), clamped.steeringRatio(),
+                        0f, 0f, 0f, clamped.presetName(),
+                        AirAdvancedAxes.fromGroundAxes(tuning.advanced()).toGroundAxes());
+            } else {
+                sanitized = tuning.withoutAdvanced().clampTo(definition.airTuningBounds(), null);
+            }
         }
         return setTuning(sanitized);
     }

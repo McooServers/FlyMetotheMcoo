@@ -4,10 +4,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.appearance.AmbientLightMode;
 import dev.flymetothemcoo.core.appearance.OfficialAppearancePresets;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
+import dev.flymetothemcoo.core.physics.AirAdvancedAxes;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.AirTuningMath;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundProfile;
@@ -57,11 +60,22 @@ final class PackPresetParser {
     private PackPresetParser() {
     }
 
+    /**
+     * Compatibility overload for callers that predate the flight-profile argument. A blank profile
+     * normalizes to {@code AIRPLANE}, matching the historic parser fallback.
+     */
     static Result parse(JsonObject root, VehicleType type, GroundPhysicsConfig groundPhysics,
                         GroundTuningBounds airTuningBounds, String sourceLabel, Logger logger) {
+        return parse(root, type, groundPhysics, airTuningBounds, null, sourceLabel, logger);
+    }
+
+    static Result parse(JsonObject root, VehicleType type, GroundPhysicsConfig groundPhysics,
+                        GroundTuningBounds airTuningBounds, String flightProfile,
+                        String sourceLabel, Logger logger) {
         List<String> warnings = new ArrayList<>();
         List<OfficialTuningPresets.TuningPreset> tuningPresets = parseTuningPresets(
-                root, type, groundPhysics, airTuningBounds, sourceLabel, warnings, logger);
+                root, type, groundPhysics, airTuningBounds, flightProfile, sourceLabel, warnings,
+                logger);
         List<OfficialAppearancePresets.AppearancePreset> appearancePresets = parseAppearancePresets(
                 root, type, sourceLabel, warnings, logger);
         return new Result(tuningPresets, appearancePresets, warnings);
@@ -69,8 +83,8 @@ final class PackPresetParser {
 
     private static List<OfficialTuningPresets.TuningPreset> parseTuningPresets(
             JsonObject root, VehicleType type, GroundPhysicsConfig groundPhysics,
-            GroundTuningBounds airTuningBounds, String sourceLabel, List<String> warnings,
-            Logger logger) {
+            GroundTuningBounds airTuningBounds, String flightProfile, String sourceLabel,
+            List<String> warnings, Logger logger) {
         JsonElement tuningElement = root.get("tuning");
         if (tuningElement == null || tuningElement.isJsonNull()) {
             return List.of();
@@ -95,7 +109,8 @@ final class PackPresetParser {
         for (int index = 0; index < array.size(); index++) {
             try {
                 OfficialTuningPresets.TuningPreset preset = parseTuningEntry(
-                        array.get(index), index, type, groundPhysics, airTuningBounds);
+                        array.get(index), index, type, groundPhysics, airTuningBounds,
+                        flightProfile);
                 if (result.size() < OfficialTuningPresets.MAX_PRESETS) {
                     result.add(preset);
                 }
@@ -109,7 +124,7 @@ final class PackPresetParser {
 
     private static OfficialTuningPresets.TuningPreset parseTuningEntry(
             JsonElement element, int index, VehicleType type, GroundPhysicsConfig groundPhysics,
-            GroundTuningBounds airTuningBounds) {
+            GroundTuningBounds airTuningBounds, String flightProfile) {
         if (element == null || !element.isJsonObject()) {
             throw new IllegalArgumentException("条目不是对象");
         }
@@ -138,13 +153,27 @@ final class PackPresetParser {
         GroundTuningAxes advanced = readAdvanced(object);
         VehicleTuning tuning = VehicleTuning.sanitize(legacy[0], legacy[1], legacy[2],
                 legacy[3], legacy[4], legacy[5], legacy[6], legacy[7], name, advanced);
-        tuning = clampTuning(tuning, type, groundPhysics, airTuningBounds);
-        tuning = clampOneSidedAdvanced(tuning);
+        tuning = clampTuning(tuning, type, groundPhysics, airTuningBounds, flightProfile);
+        if (type == VehicleType.GROUND) {
+            tuning = clampOneSidedAdvanced(tuning);
+        }
         return new OfficialTuningPresets.TuningPreset(id, nameKey, name, descriptionKey,
                 description, tuning);
     }
 
+    /**
+     * Reads the shared advanced carrier from a preset entry. Ground module keys fill slots
+     * {@code 0..20}; fixed-wing keys from {@code advanced}, {@code air_aero}, {@code air_control},
+     * {@code air_assist} or top level fill slots {@code 0..11} and win over a same-slot ground key.
+     */
     private static GroundTuningAxes readAdvanced(JsonObject object) {
+        float[] values = new float[GroundTuningAxes.AXIS_COUNT];
+        readGroundAdvanced(object, values);
+        readAirAdvanced(object, values);
+        return GroundTuningAxes.fromArray(values, 0);
+    }
+
+    private static void readGroundAdvanced(JsonObject object, float[] values) {
         JsonObject source = object;
         JsonElement nested = object.get("advanced");
         if (nested != null && !nested.isJsonNull()) {
@@ -153,7 +182,6 @@ final class PackPresetParser {
             }
             source = nested.getAsJsonObject();
         }
-        float[] values = new float[GroundTuningAxes.AXIS_COUNT];
         for (int index = 0; index < ADVANCED_KEYS.length; index++) {
             JsonElement value = source.get(ADVANCED_KEYS[index]);
             if (value == null || value.isJsonNull()) {
@@ -161,12 +189,66 @@ final class PackPresetParser {
             }
             values[index] = readNumber(value, 0f);
         }
-        return GroundTuningAxes.fromArray(values, 0);
+    }
+
+    private static void readAirAdvanced(JsonObject object, float[] values) {
+        JsonObject advanced = jsonObjectOrNull(object.get("advanced"), "advanced");
+        JsonObject airAero = jsonObjectOrNull(object.get("air_aero"), "air_aero");
+        JsonObject airControl = jsonObjectOrNull(object.get("air_control"), "air_control");
+        JsonObject airAssist = jsonObjectOrNull(object.get("air_assist"), "air_assist");
+        setIfPresent(values, 0, object, advanced, airAero, "wing_camber");
+        setIfPresent(values, 1, object, advanced, airAero, "wing_aspect");
+        setIfPresent(values, 2, object, advanced, airAero, "knife_edge");
+        setIfPresent(values, 3, object, advanced, airAero, "corner_speed_bias");
+        setIfPresent(values, 4, object, advanced, airAero, "high_speed_authority");
+        setIfPresent(values, 5, object, advanced, airControl, "roll_response");
+        setIfPresent(values, 6, object, advanced, airControl, "pitch_response");
+        setIfPresent(values, 7, object, advanced, airControl, "yaw_response");
+        setIfPresent(values, 8, object, advanced, airAssist,
+                "auto_level", "assist_auto_level");
+        setIfPresent(values, 9, object, advanced, airAssist,
+                "coord_turn", "assist_coord_turn");
+        setIfPresent(values, 10, object, advanced, airAssist,
+                "auto_trim", "assist_auto_trim");
+        setIfPresent(values, 11, object, advanced, airAssist,
+                "aoa_cushion", "assist_aoa_cushion");
+    }
+
+    /**
+     * Writes the first present fixed-wing key into {@code values[index]}, keeping the value that
+     * the ground reader already populated when no fixed-wing key exists for this slot.
+     */
+    private static void setIfPresent(float[] values, int index, JsonObject object,
+                                     JsonObject advanced, JsonObject group, String... keys) {
+        for (String key : keys) {
+            JsonElement element = group == null ? null : group.get(key);
+            if (element == null || element.isJsonNull()) {
+                element = advanced == null ? null : advanced.get(key);
+            }
+            if (element == null || element.isJsonNull()) {
+                element = object.get(key);
+            }
+            if (element != null && !element.isJsonNull()) {
+                values[index] = readNumber(element, values[index]);
+                return;
+            }
+        }
+    }
+
+    private static JsonObject jsonObjectOrNull(JsonElement element, String field) {
+        if (element == null || element.isJsonNull()) {
+            return null;
+        }
+        if (!element.isJsonObject()) {
+            throw new IllegalArgumentException(field + " 必须为对象");
+        }
+        return element.getAsJsonObject();
     }
 
     private static VehicleTuning clampTuning(VehicleTuning tuning, VehicleType type,
                                               GroundPhysicsConfig groundPhysics,
-                                              GroundTuningBounds airTuningBounds) {
+                                              GroundTuningBounds airTuningBounds,
+                                              String flightProfile) {
         if (type == VehicleType.GROUND) {
             GroundPhysicsConfig physics = groundPhysics == null
                     ? GroundPhysicsConfig.defaultsFor(GroundProfile.STREET) : groundPhysics;
@@ -175,6 +257,14 @@ final class PackPresetParser {
         }
         GroundTuningBounds bounds = airTuningBounds == null
                 ? AirTuningMath.defaultBoundsFor("AIRPLANE") : airTuningBounds;
+        String profile = AirPhysicsSolver.normalizeFlightProfile(flightProfile);
+        if (VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile)) {
+            VehicleTuning clamped = tuning.clampTo(bounds, null);
+            return new VehicleTuning(clamped.gearRatio(), clamped.driftBalance(),
+                    clamped.brakeBias(), clamped.suspension(), clamped.steeringRatio(),
+                    0f, 0f, 0f, clamped.presetName(),
+                    AirAdvancedAxes.fromGroundAxes(tuning.advanced()).toGroundAxes());
+        }
         return tuning.withoutAdvanced().clampTo(bounds, null);
     }
 

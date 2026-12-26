@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.core.physics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,6 +12,9 @@ import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.net.VehicleViews.DefView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.flymetothemcoo.core.render.RenderConfig;
 import java.util.List;
 import java.util.Map;
@@ -113,6 +117,97 @@ class TuningTelemetrySimulatorTest {
     }
 
     @Test
+    void fixedWingSnapshotProvidesAeroMetricsAndSpecialisedCurves() {
+        VehicleDefinition definition = airDefinition("AIRPLANE");
+        TuningTelemetrySnapshot snapshot = TuningTelemetrySimulator.simulate(
+                definition, VehicleTuning.STOCK);
+
+        assertTrue(snapshot.hasFixedWingAero());
+        assertTrue(snapshot.stockMetrics().stallSpeedMps() > 0f);
+        assertTrue(snapshot.stockMetrics().cornerSpeedMps()
+                >= snapshot.stockMetrics().stallSpeedMps());
+        assertTrue(snapshot.stockMetrics().stallAoaDeg() >= 5f);
+        assertTrue(snapshot.stockMetrics().maxLiftG() >= 0.5f);
+        assertTrue(snapshot.stockMetrics().invertedLiftRatio() > 0f);
+        assertTrue(snapshot.stockMetrics().aeroAssistIndex() >= 0f
+                && snapshot.stockMetrics().aeroAssistIndex() <= 1f);
+        assertEquals("\u00B0", snapshot.powerCurve().xUnit());
+        assertEquals("CL", snapshot.powerCurve().yUnit());
+        assertEquals(-10f, snapshot.powerCurve().xMin(), 0f);
+        assertEquals(35f, snapshot.powerCurve().xMax(), 0f);
+        assertEquals("s", snapshot.suspensionCurve().xUnit());
+        assertEquals("norm", snapshot.suspensionCurve().yUnit());
+        assertEquals("m/s", snapshot.corneringCurve().xUnit());
+        assertEquals("G", snapshot.corneringCurve().yUnit());
+        assertTrue(snapshot.corneringCurve().xMax() >= definition.aero().referenceSpeed());
+        assertAllFinite(snapshot);
+    }
+
+    @Test
+    void fixedWingAdvancedAxesMoveAllThreeCurves() {
+        VehicleDefinition definition = airDefinition("AIRPLANE");
+        TuningTelemetrySnapshot stock = TuningTelemetrySimulator.simulate(
+                definition, VehicleTuning.STOCK);
+        TuningTelemetrySnapshot camber = TuningTelemetrySimulator.simulate(
+                definition, advancedTuning(0, 1f));
+        TuningTelemetrySnapshot roll = TuningTelemetrySimulator.simulate(
+                definition, advancedTuning(5, 1f));
+        TuningTelemetrySnapshot corner = TuningTelemetrySimulator.simulate(
+                definition, advancedTuning(3, 1f));
+        assertFalse(java.util.Arrays.equals(stock.powerCurve().stockY(),
+                camber.powerCurve().tunedY()), "wing camber must move the CL curve");
+        assertFalse(java.util.Arrays.equals(stock.suspensionCurve().stockY(),
+                roll.suspensionCurve().tunedY()), "roll response must move the attitude curve");
+        assertFalse(java.util.Arrays.equals(stock.corneringCurve().stockY(),
+                corner.corneringCurve().tunedY()), "corner bias must move the load envelope");
+        assertFalse(java.util.Arrays.equals(stock.corneringCurve().stockY(),
+                TuningTelemetrySimulator.simulate(definition, advancedTuning(4, -1f))
+                        .corneringCurve().tunedY()),
+                "high-speed authority must move the load envelope");
+        assertAllFinite(camber);
+        assertAllFinite(roll);
+        assertAllFinite(corner);
+    }
+
+    @Test
+    void simulateFromViewBuildsFixedWingAeroMetricsForAirplanes() {
+        TuningBoundsView bounds = new TuningBoundsView(
+                -0.7f, 0.8f, -0.6f, 0.65f, -0.7f, 0.75f, -0.7f, 0.7f, -0.75f, 0.7f,
+                false, "", 0f, 0f, 0f);
+        TuningStockView stock = new TuningStockView(60f, 2f, 5.5f, 4f, 0.9f, 40f, 1f, 18f);
+        DefView def = new DefView("test:plane", "Plane", "", "AIR", 0, true, false,
+                List.of(), List.of(), List.of(), true, "", 60f, 256, 100f, 1, false, 100f,
+                bounds, "AIRPLANE", stock);
+
+        TuningTelemetrySnapshot snapshot = TuningTelemetrySimulator.simulateFromView(
+                def, VehicleTuning.STOCK);
+        assertTrue(snapshot.hasFixedWingAero());
+        assertEquals(5.5f, snapshot.stockMetrics().maxLiftG(), 1.0e-4f);
+        assertEquals(18f, snapshot.stockMetrics().stallAoaDeg(), 1.0e-4f);
+        assertEquals("CL", snapshot.powerCurve().yUnit());
+        assertAllFinite(snapshot);
+
+        TuningTelemetrySnapshot tuned = TuningTelemetrySimulator.simulateFromView(def,
+                advancedTuning(0, 1f));
+        assertAllFinite(tuned);
+        assertFalse(java.util.Arrays.equals(snapshot.powerCurve().stockY(),
+                tuned.powerCurve().tunedY()));
+    }
+
+    @Test
+    void nonAirplaneProfilesDoNotReportFixedWingAero() {
+        for (String profile : List.of(VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,
+                VehicleDefinition.FLIGHT_PROFILE_SPACESHIP,
+                VehicleDefinition.FLIGHT_PROFILE_AIRSHIP)) {
+            TuningTelemetrySnapshot snapshot = TuningTelemetrySimulator.simulate(
+                    airDefinition(profile), VehicleTuning.STOCK);
+            assertFalse(snapshot.hasFixedWingAero(), profile);
+            assertEquals(0f, snapshot.stockMetrics().stallAoaDeg(), 0f, profile);
+            assertEquals("index", snapshot.powerCurve().yUnit(), profile);
+        }
+    }
+
+    @Test
     void wheelBalanceReflectsDeclaredDrivetrainAndTunedAwDSplit() {
         GroundPhysicsConfig rwdConfig = withDrivetrain(
                 GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), DriveLayout.rwd());
@@ -180,9 +275,16 @@ class TuningTelemetrySimulatorTest {
                 metrics.brakeDistance100To0(), metrics.maxLateralG(), metrics.handlingBalance(),
                 metrics.cruiseSpeedMps(), metrics.climbOrThrustIndex(),
                 metrics.rollRateDegPerSec(), metrics.pitchRateDegPerSec(),
-                metrics.fuelEfficiencyIndex()}) {
+                metrics.fuelEfficiencyIndex(), metrics.stallSpeedMps(), metrics.cornerSpeedMps(),
+                metrics.stallAoaDeg(), metrics.maxLiftG(), metrics.invertedLiftRatio(),
+                metrics.aeroAssistIndex()}) {
             assertTrue(Float.isFinite(value), "metric must be finite");
         }
+    }
+
+    private static VehicleTuning advancedTuning(int index, float value) {
+        return new VehicleTuning(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, "",
+                AirAdvancedAxes.STOCK.withAxis(index, value).toGroundAxes());
     }
 
     private static void assertCurve(TuningTelemetrySnapshot.CurveSeries curve) {

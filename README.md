@@ -9,8 +9,8 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.78.152+26.2" src="https://img.shields.io/badge/Version-26.78.152%2B26.2-2F80ED?style=flat-square"/>
-  <img alt="API 1.12" src="https://img.shields.io/badge/Public%20API-1.12-6E56CF?style=flat-square"/>
+  <img alt="Version 26.79.152+26.2" src="https://img.shields.io/badge/Version-26.79.152%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="API 1.13" src="https://img.shields.io/badge/Public%20API-1.13-6E56CF?style=flat-square"/>
   <img alt="License GPL-3.0-only" src="https://img.shields.io/badge/License-GPL--3.0--only-B42318?style=flat-square"/>
 </p>
 
@@ -18,8 +18,8 @@
   <a href="https://github.com/McooServers/FlyMetotheMcoo/releases">下载 Releases</a> ·
   <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki">完整文档 Wiki</a> ·
   <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart">载具包制作教程</a> ·
-  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Flight-Control-API">飞行 API 1.12</a> ·
-  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Ground-Vehicle-API">地面 API 1.12</a>
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Flight-Control-API">飞行 API 1.13</a> ·
+  <a href="https://github.com/McooServers/FlyMetotheMcoo/wiki/Ground-Vehicle-API">地面 API 1.13</a>
 </p>
 
 ---
@@ -40,7 +40,7 @@
 
 ### 机库与双专业工坊
 - **HiOre 机库 GUI**：提供平滑滚动载具列表、实时 3D 预览、解锁/制造/维护/统计弹窗及原版控制页双向改键。
-- **高级改装工坊（680×380）**：覆盖 29 项地面专业调校轴与 5 项航空调校轴，附带实时性能模拟读数、双曲线图与四轮驱动分配图，支持官方/车包预设、跨存档自定义槽位、文件导入导出与分享码。
+- **高级改装工坊（680×380）**：覆盖 29 项地面专业调校轴与 17 项固定翼气动/飞控/辅助调校轴（旋翼与航天器 5 轴），附带实时性能模拟读数、双曲线图（含固定翼升力曲线、姿态响应与过载包线）与四轮/机翼包线图，支持官方/载具包预设、跨存档自定义槽位、文件导入导出与 `FMTM2:` 分享码。
 - **高级幻化工坊（680×380）**：全部免费且纯客户端视觉渲染（零真光源方块与自定义粒子），支持灯组语义改色（安全灯与航行灯锁原厂）、地面双侧柔光贴地底盘氛围灯（`U`）、航空多瓣体积表演拉烟（`J`）及「屏蔽他人自定义灯光」开关。
 
 ---

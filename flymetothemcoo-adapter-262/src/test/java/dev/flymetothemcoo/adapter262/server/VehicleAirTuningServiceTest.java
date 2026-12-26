@@ -19,8 +19,11 @@ import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
+import dev.flymetothemcoo.core.physics.AirAdvancedAxes;
 import dev.flymetothemcoo.core.physics.AirTuningMath;
 import dev.flymetothemcoo.core.physics.EffectiveAirPhysics;
+import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.render.RenderConfig;
@@ -132,6 +135,71 @@ class VehicleAirTuningServiceTest {
         assertEquals(effective.get(VehicleStat.MASS), payload.mass(), 0f);
         assertTrue(payload.engineSpeed() > definition.iaProperties().get(VehicleStat.ENGINE_SPEED),
                 "the tuned frame must not carry the pack baseline");
+    }
+
+    @Test
+    void airplaneTuningPreservesAdvancedSlotsZeroToElevenAndZeroesTheRest() {
+        UUID owner = UUID.randomUUID();
+        VehicleDefinition definition = airDefinition(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                AirTuningMath.defaultBoundsFor(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE));
+        VehicleInstance instance = storedInstance(owner, definition.id());
+        VehicleStore store = new VehicleStore();
+        store.put(instance);
+        AirAdvancedAxes advanced = new AirAdvancedAxes(0.1f, -0.2f, 0.3f, -0.4f, 0.5f,
+                -0.6f, 0.7f, -0.8f, 0.9f, -0.9f, 0.8f, -0.7f);
+        GroundTuningAxes carrier = advanced.toGroundAxes()
+                .withAxis(12, 0.9f).withAxis(16, 0.9f).withAxis(20, 0.9f);
+        VehicleTuning request = new VehicleTuning(1f, -1f, 1f, -1f, 1f, 0.8f, 0.8f, 0.8f,
+                "Air", carrier);
+
+        VehicleService.TuningApplyResult result = VehicleService.applyGroundTuningToStore(store,
+                definition, owner, instance.instanceId().toString(), request, false, true, 0.0);
+
+        assertTrue(result.ok(), result.detail());
+        assertEquals(advanced, AirAdvancedAxes.fromGroundAxes(instance.tuning().advanced()));
+        for (int index = 12; index < GroundTuningAxes.AXIS_COUNT; index++) {
+            assertEquals(0f, instance.tuning().advanced().axis(index), 0f,
+                    "fixed-wing slot " + index + " must be zero");
+        }
+        assertEquals(0f, instance.tuning().diffSplit(), 0f);
+        assertEquals(0f, instance.tuning().diffAccel(), 0f);
+        assertEquals(0f, instance.tuning().diffCoast(), 0f);
+    }
+
+    @Test
+    void nonAirplaneAirProfilesZeroEveryAdvancedSlot() {
+        UUID owner = UUID.randomUUID();
+        for (String profile : List.of(VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,
+                VehicleDefinition.FLIGHT_PROFILE_SPACESHIP)) {
+            VehicleDefinition definition = airDefinition(profile,
+                    AirTuningMath.defaultBoundsFor(profile));
+            VehicleInstance instance = storedInstance(owner, definition.id());
+            VehicleStore store = new VehicleStore();
+            store.put(instance);
+            VehicleTuning request = new VehicleTuning(0.2f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, "",
+                    AirAdvancedAxes.MAX.toGroundAxes());
+            VehicleService.TuningApplyResult result = VehicleService.applyGroundTuningToStore(
+                    store, definition, owner, instance.instanceId().toString(), request, false,
+                    true, 0.0);
+            assertTrue(result.ok(), profile + ": " + result.detail());
+            assertTrue(instance.tuning().advanced().isStock(),
+                    profile + " must zero every advanced slot");
+        }
+    }
+
+    @Test
+    void tuningStockViewExposesAerodynamicBaselineForAirplanes() {
+        VehicleDefinition airplane = airDefinition(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                AirTuningMath.defaultBoundsFor(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE));
+        TuningStockView view = VehicleService.tuningStockView(airplane);
+        assertEquals(airplane.aero().maxLiftG(), view.gripG(), 1.0E-5f);
+        assertEquals(airplane.aero().stallAoaDeg(), view.auxiliary(), 1.0E-5f);
+
+        VehicleDefinition helicopter = airDefinition(VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,
+                AirTuningMath.defaultBoundsFor(VehicleDefinition.FLIGHT_PROFILE_HELICOPTER));
+        TuningStockView rotorView = VehicleService.tuningStockView(helicopter);
+        assertEquals(0f, rotorView.gripG(), 1.0E-5f,
+                "rotorcraft must not report a fixed-wing G limit");
     }
 
     @Test

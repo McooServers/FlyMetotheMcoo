@@ -13,9 +13,10 @@ import java.util.Locale;
  * one-sided advanced axes ({@code downforce*} and {@code lsdPreload}) stay inside {@code [0, 1]}.</p>
  *
  * <p>Ground presets tune both the legacy eight axes and the advanced {@link GroundTuningAxes}
- * module axes. Air presets keep the advanced axes at {@link GroundTuningAxes#STOCK} because those
- * modules are ground-only; the legacy axes are reused by {@link AirTuningMath} for the airborne
- * handling envelope.</p>
+ * module axes. Fixed-wing presets additionally carry the twelve {@link AirAdvancedAxes} in slots
+ * {@code 0..11} of the same carrier; rotorcraft and spaceship presets keep every advanced slot at
+ * {@link GroundTuningAxes#STOCK} because those modules are fixed-wing only. The legacy five axes
+ * are reused by {@link AirTuningMath} for the airborne handling envelope.</p>
  */
 public final class OfficialTuningPresets {
     /** Stable descriptor shown by the tuning GUI. */
@@ -63,13 +64,21 @@ public final class OfficialTuningPresets {
 
     private static final List<TuningPreset> AIR_WING = List.of(
             preset("air_cruise", "平稳巡航", "高阻尼稳态飞控，长途巡航更省油",
-                    airTune(0.30f, -0.40f, -0.10f, 0.45f, -0.40f)),
+                    airWingTune(0.30f, -0.40f, -0.10f, 0.45f, -0.40f,
+                            new AirAdvancedAxes(0.40f, 0.55f, -0.10f, 0.15f, -0.20f,
+                                    -0.25f, -0.25f, -0.15f, 0.75f, 0.65f, 0.80f, 0.60f))),
             preset("air_aerobatic", "特技机动", "高滚转敏捷与快油门响应，适合翻滚拉烟",
-                    airTune(-0.10f, 0.80f, 0.25f, -0.20f, 0.60f)),
+                    airWingTune(-0.10f, 0.80f, 0.25f, -0.20f, 0.60f,
+                            new AirAdvancedAxes(-0.85f, -0.45f, 0.80f, -0.25f, 0.50f,
+                                    0.75f, 0.70f, 0.65f, -0.85f, -0.50f, -0.40f, -0.75f))),
             preset("air_stol", "短距起降", "偏高升力与强俯仰刹车，短跑道轻松起落",
-                    airTune(-0.70f, -0.15f, 0.70f, 0.30f, 0.20f)),
+                    airWingTune(-0.70f, -0.15f, 0.70f, 0.30f, 0.20f,
+                            new AirAdvancedAxes(0.70f, 0.40f, 0.10f, -0.65f, -0.10f,
+                                    0.15f, 0.35f, 0.40f, 0.35f, 0.40f, 0.35f, 0.50f))),
             preset("air_racer", "高速竞速", "极速倾向与全功率响应，冲刺表现拉满",
-                    airTune(0.75f, 0.15f, 0.10f, -0.30f, 0.70f)));
+                    airWingTune(0.75f, 0.15f, 0.10f, -0.30f, 0.70f,
+                            new AirAdvancedAxes(-0.10f, 0.20f, 0.15f, 0.75f, 0.65f,
+                                    0.55f, 0.40f, 0.20f, -0.35f, 0.20f, 0.10f, -0.30f))));
 
     private static final List<TuningPreset> AIR_ROTOR = List.of(
             preset("rotor_hover", "稳态悬停", "高偏航阻尼与柔和倾转，悬停降落更稳",
@@ -124,6 +133,13 @@ public final class OfficialTuningPresets {
                                          float suspension, float steeringRatio) {
         return new VehicleTuning(gearRatio, driftBalance, brakeBias, suspension, steeringRatio,
                 0f, 0f, 0f, "");
+    }
+
+    private static VehicleTuning airWingTune(float gearRatio, float driftBalance, float brakeBias,
+                                             float suspension, float steeringRatio,
+                                             AirAdvancedAxes advanced) {
+        return new VehicleTuning(gearRatio, driftBalance, brakeBias, suspension, steeringRatio,
+                0f, 0f, 0f, "", advanced.toGroundAxes());
     }
 
     private static VehicleTuning tune(float gearRatio, float driftBalance, float brakeBias,

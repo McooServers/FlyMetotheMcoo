@@ -171,6 +171,64 @@ public final class TuningReadouts {
         return Math.max(0f, clamp(axis, -1f, 1f)) * 100f;
     }
 
+    // ----------------------------------------------------- fixed-wing advanced units
+
+    /**
+     * Fixed-wing advanced axes {@code 0..11}; {@code value} is the clamped {@code [-1, 1]}
+     * offset. The physical value is computed by applying only that one axis on top of the
+     * supplied stock aero config, so the number a player reads is exactly what the server will
+     * apply. Formatting is deliberately concise because the readout sits next to the slider.
+     *
+     * @param baseAero  pack stock fixed-wing aero config; {@code null} returns {@code "--"}
+     * @param axisIndex advanced axis index {@code 0..11}
+     * @param value     normalized slider value
+     * @return the formatted physical readout, or {@code "--"} for an unknown axis
+     */
+    public static String airAdvancedAxis(FixedWingAeroConfig baseAero, int axisIndex, float value) {
+        if (baseAero == null || axisIndex < 0 || axisIndex >= AirAdvancedAxes.AXIS_COUNT) {
+            return "--";
+        }
+        float v = clamp(finiteOrZero(value), -1f, 1f);
+        FixedWingAeroConfig tuned = AirTuningMath.tuneWingAeroAdvanced(baseAero,
+                AirAdvancedAxes.STOCK.withAxis(axisIndex, v));
+        if (tuned == null) {
+            return "--";
+        }
+        return switch (axisIndex) {
+            case 0 -> format("%.0f%%", tuned.invertedLiftRatio() * 100f);
+            case 1 -> format("%.1fG", tuned.maxLiftG());
+            case 2 -> format("%.0f%%", tuned.knifeEdgeLift() * 100f);
+            case 3 -> format("%.1f m/s", tuned.cornerSpeed());
+            case 4 -> format("%.0f%%", tuned.highSpeedAuthority() * 100f);
+            case 5 -> format("%.0f%%", tuned.rollResponse() * 100f);
+            case 6 -> format("%.0f%%", tuned.pitchResponse() * 100f);
+            case 7 -> format("%.0f%%", tuned.yawResponse() * 100f);
+            case 8 -> format("%.0f%%", tuned.assistAutoLevel() * 100f);
+            case 9 -> format("%.0f%%", tuned.assistCoordTurn() * 100f);
+            case 10 -> format("%.0f%%", tuned.assistAutoTrim() * 100f);
+            case 11 -> format("%.0f%%", tuned.assistAoaCushion() * 100f);
+            default -> "--";
+        };
+    }
+
+    /**
+     * Convenience overload for GUI clients that only have the synced stock view: a representative
+     * fixed-wing aero config is inferred from the same physical values the server exposes, so the
+     * readouts stay correct without the full {@code VehicleDefinition}.
+     *
+     * @param stock     synced stock physical baseline; {@code null} or empty returns {@code "--"}
+     * @param axisIndex advanced axis index {@code 0..11}
+     * @param value     normalized slider value
+     * @return the formatted physical readout, or {@code "--"} when no baseline is available
+     */
+    public static String airAdvancedAxis(TuningStockView stock, int axisIndex, float value) {
+        if (stock == null || stock.isEmpty()) {
+            return "--";
+        }
+        return airAdvancedAxis(
+                TuningTelemetrySimulator.inferFixedWingAeroFromStock(stock), axisIndex, value);
+    }
+
     private static String format(String pattern, float value) {
         return String.format(Locale.ROOT, pattern, value);
     }

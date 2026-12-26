@@ -38,6 +38,7 @@ import dev.flymetothemcoo.core.economy.MaterialReservation;
 import dev.flymetothemcoo.core.ia.SoundAssetBinding;
 import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
+import dev.flymetothemcoo.core.physics.AirAdvancedAxes;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.DriveLayout;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
@@ -736,9 +737,20 @@ public final class VehicleService {
             applied = tuning.clampTo(definition.groundPhysics().tuningBounds(),
                     definition.groundPhysics().drivetrain());
         } else if (definition.type() == VehicleType.AIR) {
-            // Phase 7C: the same channel serves air tuning; differential axes are always zeroed
-            // because no air profile declares a drivetrain.
-            applied = tuning.clampTo(definition.airTuningBounds(), null);
+            // Phase 7C / API 1.13: the same channel serves air tuning; differential axes are always
+            // zeroed because no air profile declares a drivetrain. Fixed-wing airplanes keep
+            // advanced slots 0..11 for their twelve aero axes, while every other air profile zeroes
+            // all advanced slots so a ground preset can never leak into a rotor/spaceship model.
+            GroundTuningBounds bounds = definition.airTuningBounds();
+            String profile = AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile());
+            if (VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile)) {
+                VehicleTuning base = tuning.clampTo(bounds, null);
+                applied = new VehicleTuning(base.gearRatio(), base.driftBalance(), base.brakeBias(),
+                        base.suspension(), base.steeringRatio(), 0f, 0f, 0f, base.presetName(),
+                        AirAdvancedAxes.fromGroundAxes(tuning.advanced()).toGroundAxes());
+            } else {
+                applied = tuning.withoutAdvanced().clampTo(bounds, null);
+            }
         } else {
             return TuningApplyResult.failure(ResultCode.INVALID_REQUEST, "not_tunable");
         }
@@ -972,7 +984,7 @@ public final class VehicleService {
      * the profile-specific IA stats onto the same eight slots, matching the exact fields the
      * client-side {@code TuningReadouts} formulas consume.</p>
      */
-    private static TuningStockView tuningStockView(VehicleDefinition definition) {
+    static TuningStockView tuningStockView(VehicleDefinition definition) {
         if (definition == null) {
             return TuningStockView.EMPTY;
         }
@@ -995,6 +1007,7 @@ public final class VehicleService {
         float stiffness;
         float turnRate;
         float auxiliary;
+        float grip = 0f;
         if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(profile)) {
             speed = definition.iaProperties().get(VehicleStat.SPACESHIP_FORWARD_SPEED);
             braking = definition.iaProperties().get(VehicleStat.SPACESHIP_BRAKING);
@@ -1015,10 +1028,15 @@ public final class VehicleService {
             braking = definition.iaProperties().get(VehicleStat.PITCH_SPEED);
             stiffness = definition.iaProperties().get(VehicleStat.ROTATION_DECAY);
             turnRate = definition.iaProperties().get(VehicleStat.ROLL_FACTOR);
-            auxiliary = 0f;
+            if (definition.aero() != null) {
+                grip = definition.aero().maxLiftG();
+                auxiliary = definition.aero().stallAoaDeg();
+            } else {
+                auxiliary = 0f;
+            }
         }
         return new TuningStockView(speed,
-                definition.iaProperties().get(VehicleStat.ACCELERATION), 0f, braking, stiffness,
+                definition.iaProperties().get(VehicleStat.ACCELERATION), grip, braking, stiffness,
                 turnRate, definition.fuelConsumption(), auxiliary);
     }
 

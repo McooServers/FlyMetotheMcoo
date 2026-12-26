@@ -10,6 +10,7 @@ import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.appearance.AmbientLightMode;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
+import dev.flymetothemcoo.core.physics.AirAdvancedAxes;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundProfile;
 import java.util.List;
@@ -57,8 +58,8 @@ class PackPresetParserTest {
                 }
                 """).getAsJsonObject();
         PackPresetParser.Result result = PackPresetParser.parse(root, VehicleType.GROUND,
-                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), null, SOURCE,
-                LoggerFactory.getLogger("pack-preset-test"));
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), null, "GROUND_BASIC",
+                SOURCE, LoggerFactory.getLogger("pack-preset-test"));
 
         assertEquals(1, result.tuningPresets().size());
         OfficialTuningPresetsAccess tuning = new OfficialTuningPresetsAccess(
@@ -89,7 +90,7 @@ class PackPresetParserTest {
     }
 
     @Test
-    void airPresetsIgnoreAdvancedAxesAndUseAirBounds() {
+    void fixedWingPresetsKeepAdvancedSlotsAndDropGroundOnlyAxes() {
         JsonObject root = JsonParser.parseString("""
                 {
                   "id": "test:air_presets",
@@ -116,19 +117,89 @@ class PackPresetParserTest {
                 """).getAsJsonObject();
         PackPresetParser.Result result = PackPresetParser.parse(root, VehicleType.AIR, null,
                 dev.flymetothemcoo.core.physics.AirTuningMath.defaultBoundsFor("AIRPLANE"),
-                SOURCE, LoggerFactory.getLogger("pack-preset-test"));
+                "AIRPLANE", SOURCE, LoggerFactory.getLogger("pack-preset-test"));
 
         assertEquals(1, result.tuningPresets().size());
         var tuning = result.tuningPresets().get(0).tuning();
         assertEquals(0.8f, tuning.gearRatio(), 1.0e-5f,
                 "AIR gear ratio must clamp to the AIRPLANE tuning bounds");
-        assertTrue(tuning.advanced().isStock(), "AIR presets must discard advanced axes");
+        AirAdvancedAxes advanced = AirAdvancedAxes.fromGroundAxes(tuning.advanced());
+        assertEquals(0.9f, advanced.cornerSpeedBias(), 1.0e-5f,
+                "slot 3 of the shared carrier is the fixed-wing corner-speed axis");
+        assertEquals(0f, tuning.advanced().downforceRear(), 1.0e-5f,
+                "fixed-wing presets must zero slots 12..20");
+        assertFalse(AirAdvancedAxes.fromGroundAxes(tuning.advanced()).isStock());
         VehicleAppearance appearance = result.appearancePresets().get(0).appearance();
         assertTrue(appearance.smokeEnabled(), "AIR appearance presets may enable smoke");
         assertFalse(appearance.ambientEnabled(),
                 "AIR appearance presets must sanitize ambient light off");
         assertEquals(AmbientLightMode.OFF, appearance.ambientMode(),
                 "AIR appearance presets must sanitize ambient mode to OFF");
+    }
+
+    @Test
+    void fixedWingGroupedAirKeysPreserveAllTwelveSlots() {
+        JsonObject root = JsonParser.parseString("""
+                {
+                  "id": "test:air_adv",
+                  "type": "AIR",
+                  "model": {"file": "plane.bbmodel"},
+                  "tuning": {"presets": [
+                    {
+                      "name": "Aero",
+                      "gear_ratio": 0.4,
+                      "air_aero": {"wing_camber": -0.9, "wing_aspect": 0.5,
+                                   "knife_edge": 0.6, "corner_speed_bias": -0.7,
+                                   "high_speed_authority": 0.8},
+                      "air_control": {"roll_response": 0.9, "pitch_response": -0.4,
+                                      "yaw_response": 0.3},
+                      "air_assist": {"auto_level": -1.0, "coord_turn": 1.0,
+                                     "auto_trim": -0.5, "aoa_cushion": 0.7}
+                    }
+                  ]}
+                }
+                """).getAsJsonObject();
+        PackPresetParser.Result result = PackPresetParser.parse(root, VehicleType.AIR, null,
+                dev.flymetothemcoo.core.physics.AirTuningMath.defaultBoundsFor("AIRPLANE"),
+                "AIRPLANE", SOURCE, LoggerFactory.getLogger("pack-preset-test"));
+
+        AirAdvancedAxes advanced = AirAdvancedAxes.fromGroundAxes(
+                result.tuningPresets().get(0).tuning().advanced());
+        assertEquals(-0.9f, advanced.wingCamber(), 1.0e-5f);
+        assertEquals(0.5f, advanced.wingAspect(), 1.0e-5f);
+        assertEquals(0.6f, advanced.knifeEdge(), 1.0e-5f);
+        assertEquals(-0.7f, advanced.cornerSpeedBias(), 1.0e-5f);
+        assertEquals(0.8f, advanced.highSpeedAuthority(), 1.0e-5f);
+        assertEquals(0.9f, advanced.rollResponse(), 1.0e-5f);
+        assertEquals(-0.4f, advanced.pitchResponse(), 1.0e-5f);
+        assertEquals(0.3f, advanced.yawResponse(), 1.0e-5f);
+        assertEquals(-1.0f, advanced.assistAutoLevel(), 1.0e-5f);
+        assertEquals(1.0f, advanced.assistCoordTurn(), 1.0e-5f);
+        assertEquals(-0.5f, advanced.assistAutoTrim(), 1.0e-5f);
+        assertEquals(0.7f, advanced.assistAoaCushion(), 1.0e-5f);
+    }
+
+    @Test
+    void nonAirplaneProfilesDiscardAllAdvancedAxes() {
+        JsonObject root = JsonParser.parseString("""
+                {
+                  "id": "test:heli_adv",
+                  "type": "AIR",
+                  "model": {"file": "heli.bbmodel"},
+                  "tuning": {"presets": [
+                    {
+                      "name": "Heli",
+                      "air_aero": {"wing_camber": 0.9, "wing_aspect": 0.5},
+                      "air_control": {"roll_response": 0.8}
+                    }
+                  ]}
+                }
+                """).getAsJsonObject();
+        PackPresetParser.Result result = PackPresetParser.parse(root, VehicleType.AIR, null,
+                dev.flymetothemcoo.core.physics.AirTuningMath.defaultBoundsFor("HELICOPTER"),
+                "HELICOPTER", SOURCE, LoggerFactory.getLogger("pack-preset-test"));
+        assertTrue(result.tuningPresets().get(0).tuning().advanced().isStock(),
+                "non-airplane profiles must strip every advanced slot");
     }
 
     @Test
@@ -155,8 +226,8 @@ class PackPresetParserTest {
                 """.formatted(presets)).getAsJsonObject();
 
         PackPresetParser.Result result = PackPresetParser.parse(root, VehicleType.GROUND,
-                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), null, SOURCE,
-                LoggerFactory.getLogger("pack-preset-test"));
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), null, "GROUND_BASIC",
+                SOURCE, LoggerFactory.getLogger("pack-preset-test"));
 
         assertEquals(4, result.tuningPresets().size());
         assertEquals(List.of("pack_tuning_1", "pack_tuning_2", "pack_tuning_3",

@@ -12,6 +12,8 @@ import dev.flymetothemcoo.core.gui.TuningDraftSyncLogic;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
+import dev.flymetothemcoo.core.physics.AirAdvancedAxes;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.DriveLayout;
 import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.OfficialTuningPresets;
@@ -114,6 +116,20 @@ final class VehicleTuningModal {
     private static final int ADV_BRAKE_FRONT_BIAS = BASE_AXIS_COUNT + 18;
     private static final int ADV_BRAKE_PRESSURE = BASE_AXIS_COUNT + 19;
     private static final int ADV_LSD_PRELOAD = BASE_AXIS_COUNT + 20;
+
+    // Fixed-wing advanced axes mapped into draft[8..19] in AirAdvancedAxes order.
+    private static final int ADV_AIR_CAMBER = BASE_AXIS_COUNT + 0;
+    private static final int ADV_AIR_ASPECT = BASE_AXIS_COUNT + 1;
+    private static final int ADV_AIR_KNIFE_EDGE = BASE_AXIS_COUNT + 2;
+    private static final int ADV_AIR_CORNER_SPEED = BASE_AXIS_COUNT + 3;
+    private static final int ADV_AIR_HIGH_SPEED = BASE_AXIS_COUNT + 4;
+    private static final int ADV_AIR_ROLL_RESP = BASE_AXIS_COUNT + 5;
+    private static final int ADV_AIR_PITCH_RESP = BASE_AXIS_COUNT + 6;
+    private static final int ADV_AIR_YAW_RESP = BASE_AXIS_COUNT + 7;
+    private static final int ADV_AIR_AUTO_LEVEL = BASE_AXIS_COUNT + 8;
+    private static final int ADV_AIR_COORD_TURN = BASE_AXIS_COUNT + 9;
+    private static final int ADV_AIR_AUTO_TRIM = BASE_AXIS_COUNT + 10;
+    private static final int ADV_AIR_AOA_CUSHION = BASE_AXIS_COUNT + 11;
 
     private static final float ACTION_LEFT_W = 76f;
     private static final float ACTION_LEFT_GAP = 6f;
@@ -290,7 +306,17 @@ final class VehicleTuningModal {
         viewport.clearEntries();
         rows.clear();
         clearPresetChildren();
-        categoryStrip.setState(!isAir(), activeCategory, airSubtitle());
+        CategoryStrip.TabMode tabMode = !isAir()
+                ? CategoryStrip.TabMode.GROUND
+                : (isFixedWing() ? CategoryStrip.TabMode.FIXED_WING : CategoryStrip.TabMode.SIMPLE_AIR);
+        if (tabMode == CategoryStrip.TabMode.FIXED_WING
+                && activeCategory >= 3 && activeCategory != CATEGORY_PRESETS) {
+            activeCategory = 0;
+        } else if (tabMode == CategoryStrip.TabMode.SIMPLE_AIR
+                && activeCategory != 0 && activeCategory != CATEGORY_PRESETS) {
+            activeCategory = 0;
+        }
+        categoryStrip.setState(tabMode, activeCategory, airSubtitle());
         if (def == null) {
             setLeftPaneMode(false);
             viewport.setContentHeight(SCROLL_HEIGHT);
@@ -307,7 +333,7 @@ final class VehicleTuningModal {
         setLeftPaneMode(false);
         float y = 2f;
         if (isAir()) {
-            y = buildAirGroups(y);
+            y = isFixedWing() ? buildFixedWingCategory(y) : buildAirGroups(y);
         } else {
             y = buildGroundCategory(y);
         }
@@ -505,13 +531,16 @@ final class VehicleTuningModal {
         }
         var b = def.tuningBounds();
         if (isAir()) {
+            GroundTuningAxes airAdv = isFixedWing()
+                    ? AirAdvancedAxes.fromGroundAxes(base.advanced()).toGroundAxes()
+                    : GroundTuningAxes.STOCK;
             return VehicleTuning.sanitize(
                     clampRange(base.gearRatio(), b.gearMin(), b.gearMax()),
                     clampRange(base.driftBalance(), b.driftMin(), b.driftMax()),
                     clampRange(base.brakeBias(), b.brakeMin(), b.brakeMax()),
                     clampRange(base.suspension(), b.suspensionMin(), b.suspensionMax()),
                     clampRange(base.steeringRatio(), b.steeringMin(), b.steeringMax()),
-                    0f, 0f, 0f, base.presetName(), GroundTuningAxes.STOCK);
+                    0f, 0f, 0f, base.presetName(), airAdv);
         }
         boolean hasDrivetrain = b.hasDrivetrain();
         boolean awd = "AWD".equals(b.drivetrainType());
@@ -714,6 +743,84 @@ final class VehicleTuningModal {
         return y;
     }
 
+    private float buildFixedWingCategory(float y) {
+        var bounds = def.tuningBounds();
+        switch (activeCategory) {
+            case 1 -> {
+                y = addGroup("flymetothemcoo.gui.tuning.group.air.attitude", "综合舵面与阻尼",
+                        "flymetothemcoo.gui.tuning.desc.air.attitude",
+                        "调整滚转/俯仰舵面敏捷度与姿态旋转阻尼，决定特技灵活或巡航稳态。", y);
+                y = addAxisRow(1, tr("flymetothemcoo.gui.tuning.air.axis.agility", "滚转敏捷"),
+                        bounds.driftMin(), bounds.driftMax(), false, y);
+                y = addAxisRow(2, tr("flymetothemcoo.gui.tuning.air.axis.pitch_brake", "俯仰刹车"),
+                        bounds.brakeMin(), bounds.brakeMax(), false, y);
+                y = addAxisRow(3, tr("flymetothemcoo.gui.tuning.air.axis.damping", "飞控阻尼"),
+                        bounds.suspensionMin(), bounds.suspensionMax(), false, y);
+
+                y += 10f;
+                y = addGroup("flymetothemcoo.gui.tuning.group.air.axis_resp", "三轴独立响应与高速压舵",
+                        "flymetothemcoo.gui.tuning.desc.air.axis_resp",
+                        "分别微调三轴起停脆度，并控制高速状态下的舵面操纵权威。", y);
+                y = addAxisRow(ADV_AIR_ROLL_RESP,
+                        tr("flymetothemcoo.gui.tuning.air_adv.roll_resp", "滚转响应"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(ADV_AIR_PITCH_RESP,
+                        tr("flymetothemcoo.gui.tuning.air_adv.pitch_resp", "俯仰响应"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(ADV_AIR_YAW_RESP,
+                        tr("flymetothemcoo.gui.tuning.air_adv.yaw_resp", "偏航响应"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(ADV_AIR_HIGH_SPEED,
+                        tr("flymetothemcoo.gui.tuning.air_adv.high_speed", "高速舵面"),
+                        -1f, 1f, false, y);
+            }
+            case 2 -> {
+                y = addGroup("flymetothemcoo.gui.tuning.group.air.assist", "原生飞控护栏",
+                        "flymetothemcoo.gui.tuning.desc.air.assist",
+                        "左拉彻底关闭实现纯手工特技/倒飞，右拉增强巡航稳态与防失速保护。", y);
+                y = addAxisRow(ADV_AIR_AUTO_LEVEL,
+                        tr("flymetothemcoo.gui.tuning.air_adv.auto_level", "自动回平"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(ADV_AIR_COORD_TURN,
+                        tr("flymetothemcoo.gui.tuning.air_adv.coord_turn", "协调转弯"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(ADV_AIR_AUTO_TRIM,
+                        tr("flymetothemcoo.gui.tuning.air_adv.auto_trim", "自动配平"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(ADV_AIR_AOA_CUSHION,
+                        tr("flymetothemcoo.gui.tuning.air_adv.aoa_cushion", "迎角保护"),
+                        -1f, 1f, false, y);
+            }
+            default -> {
+                y = addGroup("flymetothemcoo.gui.tuning.group.air.wing_shape", "气动构型与翼型",
+                        "flymetothemcoo.gui.tuning.desc.air.wing_shape",
+                        "权衡高弯度巡航升力与对称翼倒飞、高展弦比续航与高过载盘旋。", y);
+                y = addAxisRow(0, tr("flymetothemcoo.gui.tuning.air.axis.cruise", "巡航倾向"),
+                        bounds.gearMin(), bounds.gearMax(), false, y);
+                y = addAxisRow(ADV_AIR_CAMBER,
+                        tr("flymetothemcoo.gui.tuning.air_adv.wing_camber", "翼型倒飞"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(ADV_AIR_ASPECT,
+                        tr("flymetothemcoo.gui.tuning.air_adv.wing_aspect", "机翼展弦"),
+                        -1f, 1f, false, y);
+                y = addAxisRow(ADV_AIR_KNIFE_EDGE,
+                        tr("flymetothemcoo.gui.tuning.air_adv.knife_edge", "刀锋垂尾"),
+                        -1f, 1f, false, y);
+
+                y += 10f;
+                y = addGroup("flymetothemcoo.gui.tuning.group.air.power_corner", "动力与盘旋速度段",
+                        "flymetothemcoo.gui.tuning.desc.air.power_corner",
+                        "调节油门响应与油耗权衡，并偏移最佳盘旋空速适应低速狗斗或高速截击。", y);
+                y = addAxisRow(4, tr("flymetothemcoo.gui.tuning.air.axis.power", "动力响应"),
+                        bounds.steeringMin(), bounds.steeringMax(), false, y);
+                y = addAxisRow(ADV_AIR_CORNER_SPEED,
+                        tr("flymetothemcoo.gui.tuning.air_adv.corner_speed", "盘旋速度"),
+                        -1f, 1f, false, y);
+            }
+        }
+        return y;
+    }
+
     private float buildAirGroups(float y) {
         var bounds = def.tuningBounds();
         String profile = airProfile();
@@ -881,6 +988,12 @@ final class VehicleTuningModal {
             return Math.round(clamp01(stock + value * DriveLayout.TUNE_LSD_STEP) * 100f) + "%";
         }
         if (axis >= BASE_AXIS_COUNT && axis < TOTAL_AXIS_COUNT) {
+            if ("AIR".equals(def.type())
+                    && VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(
+                    AirPhysicsSolver.normalizeFlightProfile(def.flightProfile()))) {
+                return TuningReadouts.airAdvancedAxis(def.stockValues(),
+                        axis - BASE_AXIS_COUNT, value);
+            }
             return formatAdvancedAxis(axis, value);
         }
         if (locked) {
@@ -945,7 +1058,8 @@ final class VehicleTuningModal {
 
     private void updateButtons() {
         boolean ready = def != null && instance != null;
-        boolean canApply = ready && (def.tuningBounds().tunable() || def.tuningBounds().hasDrivetrain());
+        boolean canApply = ready && (def.tuningBounds().tunable()
+                || def.tuningBounds().hasDrivetrain() || isFixedWing());
         resetButton.setEnabled(ready);
         importButton.setEnabled(ready);
         exportButton.setEnabled(ready);
@@ -993,7 +1107,9 @@ final class VehicleTuningModal {
             return;
         }
         VehicleTuning imported = document.tuning() == null ? VehicleTuning.STOCK : document.tuning();
-        VehicleTuning preview = isAir() ? imported.withoutAdvanced() : imported;
+        VehicleTuning preview = isAir()
+                ? (isFixedWing() ? clampPreviewToDef(imported) : imported.withoutAdvanced())
+                : imported;
         setDraft(preview);
         presetName = document.name();
         syncAllSliders();
@@ -1019,7 +1135,7 @@ final class VehicleTuningModal {
                 TuningCodec.FORMAT_VERSION, def.id(), name, tuning);
         try {
             String fileName = ClientTuningFileStore.exportTxt(
-                    ClientTuningFileStore.defaultBaseDir(), document, name);
+                    ClientTuningFileStore.defaultBaseDir(), document, name, isFixedWing());
             String shareCode = TuningCodec.exportShareCode(document);
             Minecraft client = Minecraft.getInstance();
             if (client != null && client.keyboardHandler != null) {
@@ -1044,9 +1160,14 @@ final class VehicleTuningModal {
     }
 
     private VehicleTuning draftTuning() {
-        GroundTuningAxes advanced = isAir()
-                ? GroundTuningAxes.STOCK
-                : GroundTuningAxes.fromArray(draft, BASE_AXIS_COUNT);
+        GroundTuningAxes advanced;
+        if (!isAir()) {
+            advanced = GroundTuningAxes.fromArray(draft, BASE_AXIS_COUNT);
+        } else if (isFixedWing()) {
+            advanced = AirAdvancedAxes.fromArray(draft, BASE_AXIS_COUNT).toGroundAxes();
+        } else {
+            advanced = GroundTuningAxes.STOCK;
+        }
         return VehicleTuning.sanitize(draft[0], draft[1], draft[2], draft[3], draft[4],
                 isAir() ? 0f : draft[AXIS_DIFF_SPLIT],
                 isAir() ? 0f : draft[AXIS_DIFF_ACCEL],
@@ -1071,6 +1192,11 @@ final class VehicleTuningModal {
 
     private boolean isAir() {
         return def != null && "AIR".equals(def.type());
+    }
+
+    private boolean isFixedWing() {
+        return isAir() && VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(
+                AirPhysicsSolver.normalizeFlightProfile(def.flightProfile()));
     }
 
     private String airProfile() {
@@ -1161,10 +1287,16 @@ final class VehicleTuningModal {
         }
     }
 
-    /** Four crisp flat category tabs for ground vehicles; clean subtitle header for aircraft. */
+    /** Flat category tabs: 5 for ground, 4 for fixed-wing airplanes, 2 for rotorcraft/spaceship. */
     private static final class CategoryStrip extends GarageWidget {
+        enum TabMode {
+            GROUND,
+            FIXED_WING,
+            SIMPLE_AIR
+        }
+
         private final java.util.function.IntConsumer onSelect;
-        private boolean showTabs = true;
+        private TabMode mode = TabMode.GROUND;
         private int selected;
         private int hovered = -1;
         private String airSubtitle = "";
@@ -1174,8 +1306,8 @@ final class VehicleTuningModal {
             this.onSelect = onSelect;
         }
 
-        private void setState(boolean showTabs, int selected, String airSubtitle) {
-            this.showTabs = showTabs;
+        private void setState(TabMode mode, int selected, String airSubtitle) {
+            this.mode = mode == null ? TabMode.GROUND : mode;
             this.selected = selected;
             this.airSubtitle = airSubtitle == null ? "" : airSubtitle;
         }
@@ -1196,7 +1328,11 @@ final class VehicleTuningModal {
         public boolean pointerDown(float x, float y) {
             int idx = tabAt(x, y);
             if (idx >= 0) {
-                int target = showTabs ? idx : (idx == 0 ? 0 : CATEGORY_PRESETS);
+                int target = switch (mode) {
+                    case GROUND -> idx;
+                    case FIXED_WING -> idx == 3 ? CATEGORY_PRESETS : idx;
+                    case SIMPLE_AIR -> idx == 0 ? 0 : CATEGORY_PRESETS;
+                };
                 onSelect.accept(target);
                 return true;
             }
@@ -1207,20 +1343,17 @@ final class VehicleTuningModal {
             if (!contains(px, py)) {
                 return -1;
             }
-            if (!showTabs) {
-                float gap = 6f;
-                float tabW = (bounds().width() - gap) * 0.5f;
-                for (int i = 0; i < 2; i++) {
-                    float tx = bounds().x() + i * (tabW + gap);
-                    if (px >= tx && px <= tx + tabW) {
-                        return i;
-                    }
-                }
-                return -1;
+            int count = switch (mode) {
+                case GROUND -> 5;
+                case FIXED_WING -> 4;
+                case SIMPLE_AIR -> 2;
+            };
+            float gap = mode == TabMode.SIMPLE_AIR ? 6f : 4f;
+            if (mode == TabMode.GROUND) {
+                gap = 3f;
             }
-            float gap = 3f;
-            float tabW = (bounds().width() - gap * 4f) / 5f;
-            for (int i = 0; i < 5; i++) {
+            float tabW = (bounds().width() - gap * (count - 1)) / count;
+            for (int i = 0; i < count; i++) {
                 float tx = bounds().x() + i * (tabW + gap);
                 if (px >= tx && px <= tx + tabW) {
                     return i;
@@ -1235,42 +1368,47 @@ final class VehicleTuningModal {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            if (!showTabs) {
-                String[] airLabels = {
-                        airSubtitle.isEmpty()
-                                ? tr("flymetothemcoo.gui.tuning.cat.air_tune", "飞行调校")
-                                : airSubtitle,
-                        tr("flymetothemcoo.gui.preset.tab", "预设方案")
-                };
-                float gap = 6f;
-                float tabW = (w - gap) * 0.5f;
-                int activeIdx = selected == CATEGORY_PRESETS ? 1 : 0;
-                for (int i = 0; i < 2; i++) {
-                    float tx = x + i * (tabW + gap);
-                    boolean active = i == activeIdx;
-                    int bg = active ? 0xFF32363E : (i == hovered ? 0xFF2B2E35 : 0xFF26282C);
-                    rect(ctx, tx, y, tabW, h, bg);
-                    outline(ctx, tx, y, tabW, h, 1f, active ? 0xFF4D5460 : 0xFF3A3D44);
-                    if (active) {
-                        rect(ctx, tx, y + h - 2f, tabW, 2f, 0xFF4ADE80);
-                    }
-                    textCentered(ctx, airLabels[i], tx + tabW * 0.5f, y + 4f, TypeRole.CAPTION,
-                            active ? TEXT_PRIMARY : TEXT_SECONDARY);
+            String[] labels;
+            float gap;
+            int activeIdx;
+            switch (mode) {
+                case SIMPLE_AIR -> {
+                    labels = new String[] {
+                            airSubtitle.isEmpty()
+                                    ? tr("flymetothemcoo.gui.tuning.cat.air_tune", "飞行调校")
+                                    : airSubtitle,
+                            tr("flymetothemcoo.gui.preset.tab", "预设方案")
+                    };
+                    gap = 6f;
+                    activeIdx = selected == CATEGORY_PRESETS ? 1 : 0;
                 }
-                return;
+                case FIXED_WING -> {
+                    labels = new String[] {
+                            tr("flymetothemcoo.gui.tuning.cat.air_aero_power", "气动动力"),
+                            tr("flymetothemcoo.gui.tuning.cat.air_flight_ctrl", "三轴飞控"),
+                            tr("flymetothemcoo.gui.tuning.cat.air_assist", "飞控辅助"),
+                            tr("flymetothemcoo.gui.preset.tab", "预设方案")
+                    };
+                    gap = 4f;
+                    activeIdx = selected == CATEGORY_PRESETS ? 3 : Math.min(2, Math.max(0, selected));
+                }
+                default -> {
+                    labels = new String[] {
+                            tr("flymetothemcoo.gui.tuning.cat.power_tires", "动力轮胎"),
+                            tr("flymetothemcoo.gui.tuning.cat.align_arb", "定位防倾"),
+                            tr("flymetothemcoo.gui.tuning.cat.suspension", "弹簧避震"),
+                            tr("flymetothemcoo.gui.tuning.cat.aero_brake_short", "气动制动"),
+                            tr("flymetothemcoo.gui.preset.tab", "预设方案")
+                    };
+                    gap = 3f;
+                    activeIdx = selected;
+                }
             }
-            String[] labels = {
-                    tr("flymetothemcoo.gui.tuning.cat.power_tires", "动力轮胎"),
-                    tr("flymetothemcoo.gui.tuning.cat.align_arb", "定位防倾"),
-                    tr("flymetothemcoo.gui.tuning.cat.suspension", "弹簧避震"),
-                    tr("flymetothemcoo.gui.tuning.cat.aero_brake_short", "气动制动"),
-                    tr("flymetothemcoo.gui.preset.tab", "预设方案")
-            };
-            float gap = 3f;
-            float tabW = (w - gap * 4f) / 5f;
-            for (int i = 0; i < 5; i++) {
+            int count = labels.length;
+            float tabW = (w - gap * (count - 1)) / count;
+            for (int i = 0; i < count; i++) {
                 float tx = x + i * (tabW + gap);
-                boolean active = i == selected;
+                boolean active = i == activeIdx;
                 int bg = active ? 0xFF32363E : (i == hovered ? 0xFF2B2E35 : 0xFF26282C);
                 rect(ctx, tx, y, tabW, h, bg);
                 outline(ctx, tx, y, tabW, h, 1f, active ? 0xFF4D5460 : 0xFF3A3D44);

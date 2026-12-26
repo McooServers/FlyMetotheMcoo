@@ -338,7 +338,7 @@ public final class DefinitionLoader {
             packId = colon > 0 ? id.substring(0, colon) : "";
         }
         PackPresetParser.Result presets = PackPresetParser.parse(root, type, groundPhysics,
-                airTuningBounds, sourceLabel, logger);
+                airTuningBounds, flightProfile, sourceLabel, logger);
         VehicleDefinition definition = new VehicleDefinition(id, type, displayName,
                 modelResult.modelFile(), modelResult.textureFile(),
                 properties, fuel.enabled(), fuel.capacity(), fuel.consumption(), researchLevels,

@@ -71,8 +71,12 @@ final class TuningTelemetryPanel extends GarageWidget {
         this.activeChart = Math.max(0, Math.min(2, index));
     }
 
+    private boolean hasRichBottomLayout() {
+        return snapshot != null && (snapshot.ground() || snapshot.hasFixedWingAero());
+    }
+
     private float chartTabTop() {
-        return snapshot != null && !snapshot.ground() ? 82f : 107f;
+        return hasRichBottomLayout() ? 107f : 82f;
     }
 
     private float chartBoxTop() {
@@ -80,9 +84,9 @@ final class TuningTelemetryPanel extends GarageWidget {
     }
 
     private float chartBoxHeight() {
-        return snapshot != null && !snapshot.ground()
-                ? HEIGHT - chartBoxTop()
-                : CHASSIS_TOP - 6f - chartBoxTop();
+        return hasRichBottomLayout()
+                ? CHASSIS_TOP - 6f - chartBoxTop()
+                : HEIGHT - chartBoxTop();
     }
 
     @Override
@@ -136,12 +140,18 @@ final class TuningTelemetryPanel extends GarageWidget {
         if (snapshot.ground()) {
             renderGroundMetrics(ctx, x, y);
             renderHandlingBalance(ctx, x, y + BALANCE_TOP);
-            renderChartTabs(ctx, x, y + chartTabTop(), true);
+            renderChartTabs(ctx, x, y + chartTabTop(), true, false);
             renderActiveChart(ctx, x, y + chartBoxTop(), WIDTH, chartBoxHeight());
             renderChassisDiagram(ctx, x, y + CHASSIS_TOP, WIDTH, CHASSIS_H);
+        } else if (snapshot.hasFixedWingAero()) {
+            renderFixedWingMetrics(ctx, x, y);
+            renderAeroAssistMeter(ctx, x, y + BALANCE_TOP);
+            renderChartTabs(ctx, x, y + chartTabTop(), false, true);
+            renderActiveChart(ctx, x, y + chartBoxTop(), WIDTH, chartBoxHeight());
+            renderAeroSummaryDiagram(ctx, x, y + CHASSIS_TOP, WIDTH, CHASSIS_H);
         } else {
             renderAirMetrics(ctx, x, y);
-            renderChartTabs(ctx, x, y + chartTabTop(), false);
+            renderChartTabs(ctx, x, y + chartTabTop(), false, false);
             renderActiveChart(ctx, x, y + chartBoxTop(), WIDTH, chartBoxHeight());
         }
     }
@@ -191,6 +201,76 @@ final class TuningTelemetryPanel extends GarageWidget {
         metricCard(ctx, x + CARD_W + CARD_GAP_X, row2Y,
                 GarageTexts.tr("flymetothemcoo.gui.tuning.metric.lat_g", "最大侧向 G"),
                 latVal, latSub, deltaColor(latDelta, true, 0.01f));
+    }
+
+    private void renderFixedWingMetrics(IRenderContext ctx, float x, float y) {
+        Metrics s = snapshot.stockMetrics();
+        Metrics t = snapshot.tunedMetrics();
+
+        // Card 1: Cruise speed
+        float cruiseDelta = t.cruiseSpeedMps() - s.cruiseSpeedMps();
+        metricCard(ctx, x, y,
+                GarageTexts.tr("flymetothemcoo.gui.tuning.metric.cruise", "巡航速度"),
+                String.format(Locale.ROOT, "%.1f m/s", t.cruiseSpeedMps()),
+                Math.abs(cruiseDelta) >= 0.1f ? String.format(Locale.ROOT, "%+.1f m/s", cruiseDelta)
+                        : String.format(Locale.ROOT, "%d km/h", Math.round(t.cruiseSpeedMps() * 3.6f)),
+                deltaColor(cruiseDelta, true, 0.1f));
+
+        // Card 2: Best turn-rate corner speed
+        float cornerDelta = t.cornerSpeedMps() - s.cornerSpeedMps();
+        metricCard(ctx, x + CARD_W + CARD_GAP_X, y,
+                GarageTexts.tr("flymetothemcoo.gui.tuning.metric.corner_speed", "最佳盘旋"),
+                String.format(Locale.ROOT, "%.1f m/s", t.cornerSpeedMps()),
+                Math.abs(cornerDelta) >= 0.1f ? String.format(Locale.ROOT, "%+.1f m/s", cornerDelta)
+                        : GarageTexts.tr("flymetothemcoo.gui.tuning.metric.corner_sub", "盘旋甜蜜点"),
+                Math.abs(cornerDelta) >= 0.1f ? ACCENT_AMBER : MUTED);
+
+        // Card 3: Max lift G
+        float row2Y = y + CARD_H + CARD_GAP_Y;
+        float gDelta = t.maxLiftG() - s.maxLiftG();
+        metricCard(ctx, x, row2Y,
+                GarageTexts.tr("flymetothemcoo.gui.tuning.metric.max_lift_g", "最大过载"),
+                String.format(Locale.ROOT, "%.1f G", t.maxLiftG()),
+                Math.abs(gDelta) >= 0.05f ? String.format(Locale.ROOT, "%+.1f G", gDelta)
+                        : GarageTexts.tr("flymetothemcoo.gui.tuning.metric.stall_aoa_sub",
+                        "%.0f\u00B0 失速", t.stallAoaDeg()),
+                deltaColor(gDelta, true, 0.05f));
+
+        // Card 4: Inverted lift capability
+        float invPct = t.invertedLiftRatio() * 100f;
+        float invDelta = (t.invertedLiftRatio() - s.invertedLiftRatio()) * 100f;
+        metricCard(ctx, x + CARD_W + CARD_GAP_X, row2Y,
+                GarageTexts.tr("flymetothemcoo.gui.tuning.metric.inverted_lift", "倒飞升力"),
+                String.format(Locale.ROOT, "%.0f%%", invPct),
+                Math.abs(invDelta) >= 0.5f ? String.format(Locale.ROOT, "%+.0f%%", invDelta)
+                        : GarageTexts.tr("flymetothemcoo.gui.tuning.metric.inverted_sub", "对称翼能力"),
+                deltaColor(invDelta, true, 0.5f));
+    }
+
+    private void renderAeroAssistMeter(IRenderContext ctx, float x, float y) {
+        renderCard(ctx, x, y, WIDTH, BALANCE_H, CARD_BG, CARD_BORDER);
+        float assist = Math.max(0f, Math.min(1f, snapshot.tunedMetrics().aeroAssistIndex()));
+        String leftLabel = GarageTexts.tr("flymetothemcoo.gui.tuning.aero.assist_manual", "手动");
+        String rightLabel = String.format(Locale.ROOT, "%s %d%%",
+                GarageTexts.tr("flymetothemcoo.gui.tuning.aero.assist_guard", "护栏"),
+                Math.round(assist * 100f));
+        text(ctx, leftLabel, x + 7f, y + 5f, TypeRole.CAPTION, MUTED);
+        float rightW = textWidth(rightLabel, TypeRole.CAPTION);
+        text(ctx, rightLabel, x + WIDTH - 7f - rightW, y + 5f, TypeRole.CAPTION,
+                assist < 0.25f ? ACCENT_AMBER : TUNED_LINE);
+
+        float trackX = x + 36f;
+        float trackW = Math.max(40f, WIDTH - 48f - rightW);
+        float trackY = y + 9f;
+        rect(ctx, trackX, trackY, trackW, 4f, 0xFF181A1E);
+        float fillW = trackW * assist;
+        if (fillW > 1f) {
+            int barColor = assist < 0.25f ? ACCENT_AMBER
+                    : (assist > 0.70f ? 0xFF38BDF8 : TUNED_LINE);
+            rect(ctx, trackX, trackY, fillW, 4f, barColor);
+        }
+        float markerX = trackX + Math.max(2f, Math.min(trackW - 2f, fillW));
+        rect(ctx, markerX - 2f, trackY - 2f, 4f, 8f, TEXT_PRIMARY);
     }
 
     private void renderAirMetrics(IRenderContext ctx, float x, float y) {
@@ -266,18 +346,28 @@ final class TuningTelemetryPanel extends GarageWidget {
         rect(ctx, markerX - 2f, trackY - 2f, 4f, 8f, TEXT_PRIMARY);
     }
 
-    private void renderChartTabs(IRenderContext ctx, float x, float y, boolean ground) {
-        String[] labels = ground
-                ? new String[] {
-                        GarageTexts.tr("flymetothemcoo.gui.tuning.chart.power", "动力曲线"),
-                        GarageTexts.tr("flymetothemcoo.gui.tuning.chart.suspension", "悬架响应"),
-                        GarageTexts.tr("flymetothemcoo.gui.tuning.chart.cornering", "过弯抓地")
-                }
-                : new String[] {
-                        GarageTexts.tr("flymetothemcoo.gui.tuning.chart.air_power", "推进曲线"),
-                        GarageTexts.tr("flymetothemcoo.gui.tuning.chart.air_attitude", "姿态阻尼"),
-                        GarageTexts.tr("flymetothemcoo.gui.tuning.chart.air_envelope", "升力包线")
-                };
+    private void renderChartTabs(IRenderContext ctx, float x, float y,
+                                 boolean ground, boolean fixedWing) {
+        String[] labels;
+        if (ground) {
+            labels = new String[] {
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.power", "动力曲线"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.suspension", "悬架响应"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.cornering", "过弯抓地")
+            };
+        } else if (fixedWing) {
+            labels = new String[] {
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.aero_lift", "升力曲线"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.aero_attitude", "姿态响应"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.aero_load", "过载包线")
+            };
+        } else {
+            labels = new String[] {
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.air_power", "推进曲线"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.air_attitude", "姿态阻尼"),
+                    GarageTexts.tr("flymetothemcoo.gui.tuning.chart.air_envelope", "升力包线")
+            };
+        }
         float tabW = (WIDTH - 8f) / 3f;
         for (int i = 0; i < 3; i++) {
             float tx = x + i * (tabW + 4f);
@@ -402,6 +492,57 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static float mapY(float value, float yMin, float ySpan, float plotY, float plotH) {
         float norm = Math.max(0f, Math.min(1f, (value - yMin) / ySpan));
         return plotY + plotH * (1f - norm);
+    }
+
+    private void renderAeroSummaryDiagram(IRenderContext ctx, float x, float y, float w, float h) {
+        renderCard(ctx, x, y, w, h, CARD_BG, CARD_BORDER);
+        Metrics s = snapshot.stockMetrics();
+        Metrics t = snapshot.tunedMetrics();
+
+        // Compact top-down fixed-wing planform silhouette on the left
+        float cx = x + 44f;
+        float cy = y + h * 0.5f;
+        int wingColor = t.invertedLiftRatio() >= 0.85f ? 0xFF38BDF8 : TUNED_LINE;
+        // Fuselage
+        rect(ctx, cx - 2.5f, cy - 23f, 5f, 44f, AXIS_COLOR);
+        rect(ctx, cx - 1.5f, cy - 26f, 3f, 5f, TEXT_SECONDARY);
+        // Main wing with lift-authority highlight strip
+        rect(ctx, cx - 28f, cy - 6f, 56f, 9f, 0xFF32363E);
+        outline(ctx, cx - 28f, cy - 6f, 56f, 9f, 1f, wingColor);
+        float spanRatio = Math.max(0.25f, Math.min(1f, t.maxLiftG() / 10f));
+        float liftBarW = 50f * spanRatio;
+        rect(ctx, cx - liftBarW * 0.5f, cy - 3f, liftBarW, 3f, wingColor);
+        // Horizontal tailplane
+        rect(ctx, cx - 12f, cy + 15f, 24f, 4f, AXIS_COLOR);
+
+        // Clean 2-column aero envelope readouts on the right
+        float rx = x + 94f;
+        float col2 = x + 200f;
+        text(ctx, GarageTexts.tr("flymetothemcoo.gui.tuning.aero.summary_title", "固定翼气动包线"),
+                rx, y + 6f, TypeRole.CAPTION, TEXT_PRIMARY);
+
+        statPair(ctx, rx, y + 21f,
+                GarageTexts.tr("flymetothemcoo.gui.tuning.aero.stall_speed", "失速"),
+                String.format(Locale.ROOT, "%.1f m/s", t.stallSpeedMps()),
+                TEXT_SECONDARY);
+        statPair(ctx, col2, y + 21f,
+                GarageTexts.tr("flymetothemcoo.gui.tuning.aero.stall_aoa", "迎角"),
+                String.format(Locale.ROOT, "%.1f\u00B0", t.stallAoaDeg()),
+                Math.abs(t.stallAoaDeg() - s.stallAoaDeg()) >= 0.2f ? ACCENT_AMBER : TEXT_SECONDARY);
+        statPair(ctx, rx, y + 40f,
+                GarageTexts.tr("flymetothemcoo.gui.tuning.aero.roll", "滚转"),
+                String.format(Locale.ROOT, "%.0f\u00B0/s", t.rollRateDegPerSec()),
+                TEXT_SECONDARY);
+        statPair(ctx, col2, y + 40f,
+                GarageTexts.tr("flymetothemcoo.gui.tuning.aero.pitch", "俯仰"),
+                String.format(Locale.ROOT, "%.1f\u00B0/s", t.pitchRateDegPerSec()),
+                TEXT_SECONDARY);
+
+        float fuelPct = s.fuelEfficiencyIndex() > 1e-4f
+                ? (t.fuelEfficiencyIndex() / s.fuelEfficiencyIndex()) * 100f : 100f;
+        String hint = GarageTexts.tr("flymetothemcoo.gui.tuning.aero.summary_hint",
+                "燃油效率 %.0f%% · 绿线为当前调校", fuelPct);
+        text(ctx, hint, rx, y + 57f, TypeRole.CAPTION, MUTED);
     }
 
     private void renderChassisDiagram(IRenderContext ctx, float x, float y, float w, float h) {

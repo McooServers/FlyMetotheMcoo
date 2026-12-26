@@ -34,8 +34,44 @@ public record TuningTelemetrySnapshot(String vehicleId, boolean ground, Metrics 
     }
 
     /**
+     * {@return true when this snapshot carries a fixed-wing aero model}
+     *
+     * <p>Rotorcraft, spaceship and airship snapshots keep {@code stallAoaDeg == 0}, so the tuning
+     * telemetry panel can cleanly switch between the fixed-wing lift/attitude/load charts and the
+     * legacy airborne thrust/lift envelope without inspecting the flight-profile string.</p>
+     */
+    public boolean hasFixedWingAero() {
+        return !ground && tunedMetrics.stallAoaDeg() > 0f;
+    }
+
+    /** Alias for {@link #hasFixedWingAero()} kept for callers that prefer a bean-style getter. */
+    public boolean fixedWingAero() {
+        return hasFixedWingAero();
+    }
+
+    /**
      * Simulated readouts. Ground fields are meaningful for ground vehicles and air fields for
      * aircraft; the unused half stays {@code 0} and is never rendered by the matching view.
+     *
+     * <p>Since API 1.13 the six fixed-wing aero fields are populated only for {@code AIRPLANE};
+     * every other profile keeps them {@code 0} through the legacy ten-argument constructor.</p>
+     *
+     * @param topSpeedMps          ground top speed in m/s
+     * @param zeroTo100Seconds     ground 0-100 km/h time in seconds
+     * @param brakeDistance100To0  ground 100-0 km/h braking distance in blocks
+     * @param maxLateralG          ground peak lateral grip in G
+     * @param handlingBalance      normalized oversteer (+) / understeer (-) balance
+     * @param cruiseSpeedMps       air cruise speed basis in m/s
+     * @param climbOrThrustIndex   air climb/thrust index
+     * @param rollRateDegPerSec    air roll authority in degrees per second
+     * @param pitchRateDegPerSec   air pitch authority in degrees per second
+     * @param fuelEfficiencyIndex  normalized fuel efficiency in {@code [0, 1]}
+     * @param stallSpeedMps        fixed-wing stall speed in m/s, or {@code 0} for other profiles
+     * @param cornerSpeedMps       fixed-wing best-turn corner speed in m/s, or {@code 0}
+     * @param stallAoaDeg          fixed-wing stall angle of attack in degrees, or {@code 0}
+     * @param maxLiftG             fixed-wing structural lift limit in G, or {@code 0}
+     * @param invertedLiftRatio    fixed-wing inverted lift ratio, or {@code 0}
+     * @param aeroAssistIndex      average of the four fixed-wing assists in {@code [0, 1]}, or {@code 0}
      */
     public record Metrics(
             float topSpeedMps,
@@ -47,10 +83,29 @@ public record TuningTelemetrySnapshot(String vehicleId, boolean ground, Metrics 
             float climbOrThrustIndex,
             float rollRateDegPerSec,
             float pitchRateDegPerSec,
-            float fuelEfficiencyIndex) {
+            float fuelEfficiencyIndex,
+            float stallSpeedMps,
+            float cornerSpeedMps,
+            float stallAoaDeg,
+            float maxLiftG,
+            float invertedLiftRatio,
+            float aeroAssistIndex) {
 
         public static final Metrics EMPTY =
-                new Metrics(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+                new Metrics(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+
+        /**
+         * Legacy ten-field constructor kept for source compatibility with every caller written
+         * before the fixed-wing aero readouts existed.
+         */
+        public Metrics(float topSpeedMps, float zeroTo100Seconds, float brakeDistance100To0,
+                       float maxLateralG, float handlingBalance, float cruiseSpeedMps,
+                       float climbOrThrustIndex, float rollRateDegPerSec, float pitchRateDegPerSec,
+                       float fuelEfficiencyIndex) {
+            this(topSpeedMps, zeroTo100Seconds, brakeDistance100To0, maxLateralG, handlingBalance,
+                    cruiseSpeedMps, climbOrThrustIndex, rollRateDegPerSec, pitchRateDegPerSec,
+                    fuelEfficiencyIndex, 0f, 0f, 0f, 0f, 0f, 0f);
+        }
 
         public Metrics {
             topSpeedMps = nonNegative(topSpeedMps);
@@ -64,10 +119,20 @@ public record TuningTelemetrySnapshot(String vehicleId, boolean ground, Metrics 
             rollRateDegPerSec = nonNegative(rollRateDegPerSec);
             pitchRateDegPerSec = nonNegative(pitchRateDegPerSec);
             fuelEfficiencyIndex = nonNegative(fuelEfficiencyIndex);
+            stallSpeedMps = nonNegative(stallSpeedMps);
+            cornerSpeedMps = nonNegative(cornerSpeedMps);
+            stallAoaDeg = clampRange(stallAoaDeg, 0f, 45f);
+            maxLiftG = clampRange(maxLiftG, 0f, 15f);
+            invertedLiftRatio = clampRange(invertedLiftRatio, 0f, 1.5f);
+            aeroAssistIndex = clampRange(aeroAssistIndex, 0f, 1f);
         }
 
         private static float nonNegative(float value) {
             return Float.isFinite(value) ? Math.max(0f, value) : 0f;
+        }
+
+        private static float clampRange(float value, float min, float max) {
+            return Float.isFinite(value) ? Math.max(min, Math.min(max, value)) : 0f;
         }
     }
 

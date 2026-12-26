@@ -261,6 +261,50 @@ class TuningCodecTest {
     }
 
     @Test
+    void airTxtRoundTripsAllSeventeenFixedWingAxes() {
+        AirAdvancedAxes advanced = new AirAdvancedAxes(0.1f, -0.2f, 0.3f, -0.4f, 0.5f,
+                -0.6f, 0.7f, -0.8f, 0.9f, -0.9f, 0.8f, -0.7f);
+        VehicleTuning tuning = new VehicleTuning(-0.5f, 0.25f, -0.75f, 0.1f, 0.9f, 0f, 0f,
+                0f, "Air Show", advanced.toGroundAxes());
+        TuningDocument document = TuningDocument.of(tuning);
+        String text = TuningCodec.exportAirTxt(document);
+
+        assertTrue(text.contains("# air_base"));
+        assertTrue(text.contains("# air_aero"));
+        assertTrue(text.contains("# air_control"));
+        assertTrue(text.contains("# air_assist"));
+        assertTrue(text.contains("air_aero.wing_camber=0.1"));
+        assertTrue(text.contains("air_aero.wing_aspect=-0.2"));
+        assertTrue(text.contains("air_control.roll_response=-0.6"));
+        assertTrue(text.contains("air_assist.auto_level=0.9"));
+        assertTrue(text.contains("air_assist.aoa_cushion=-0.7"));
+
+        TuningParseResult parsed = TuningCodec.parseTxt(text);
+        assertTrue(parsed.ok(), parsed.errorDetail());
+        assertTuningEquals(tuning, parsed.document().tuning(), 0f);
+
+        TuningParseResult share = TuningCodec.parseShareCode(
+                TuningCodec.exportShareCode(document));
+        assertTuningEquals(tuning, share.document().tuning(), 1.0E-4f);
+
+        TuningParseResult json = TuningCodec.parseJsonc("""
+                {
+                  "name": "Air JSON",
+                  "air_aero": {"wing_camber": 0.1, "wing_aspect": -0.2,
+                               "knife_edge": 0.3, "corner_speed_bias": -0.4,
+                               "high_speed_authority": 0.5},
+                  "air_control": {"roll_response": -0.6, "pitch_response": 0.7,
+                                  "yaw_response": -0.8},
+                  "air_assist": {"auto_level": 0.9, "coord_turn": -0.9,
+                                 "auto_trim": 0.8, "aoa_cushion": -0.7}
+                }
+                """);
+        assertTrue(json.ok(), json.errorDetail());
+        assertEquals(advanced,
+                AirAdvancedAxes.fromGroundAxes(json.document().tuning().advanced()));
+    }
+
+    @Test
     void v2ShareCodeRoundTripsAdvancedAxesAndStaysCompact() {
         VehicleTuning tuning = new VehicleTuning(-0.5f, 0.25f, -0.75f, 0.1f, 0.9f, 0.3f,
                 -0.2f, 0.05f, "Track Day", ADVANCED);

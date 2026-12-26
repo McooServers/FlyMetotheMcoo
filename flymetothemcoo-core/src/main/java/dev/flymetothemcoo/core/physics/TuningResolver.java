@@ -79,9 +79,13 @@ public final class TuningResolver {
         if (definition == null || definition.isGround()) {
             return null;
         }
-        // Advanced axes are ground-only; strip them so a ground preset cannot force the air
-        // projection out of its zero-allocation stock fast path.
-        return AirTuningMath.apply(definition, tuning == null ? null : tuning.withoutAdvanced());
+        // Fixed-wing airplanes reuse advanced slots 0..11 for their twelve aero axes; every other
+        // air profile keeps stripping them so a ground preset cannot force the air projection out
+        // of its zero-allocation stock fast path.
+        boolean airplane = VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(
+                AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile()));
+        return AirTuningMath.apply(definition,
+                tuning == null || airplane ? tuning : tuning.withoutAdvanced());
     }
 
     /** Copies {@code config} and swaps only the drivetrain, keeping the authored tuning bounds. */

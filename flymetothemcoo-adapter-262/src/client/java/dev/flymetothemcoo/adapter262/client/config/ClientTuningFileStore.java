@@ -157,6 +157,15 @@ public final class ClientTuningFileStore {
      */
     public static String exportTxt(Path baseDir, TuningCodec.TuningDocument document,
                                    String preferredName) throws IOException {
+        return exportTxt(baseDir, document, preferredName, false);
+    }
+
+    /**
+     * Writes one pretty {@code .txt} preset and returns its relative file name, using fixed-wing
+     * grouped keys when {@code fixedWing} is {@code true}.
+     */
+    public static String exportTxt(Path baseDir, TuningCodec.TuningDocument document,
+                                   String preferredName, boolean fixedWing) throws IOException {
         TuningCodec.TuningDocument doc = document == null
                 ? new TuningCodec.TuningDocument(TuningCodec.FORMAT_VERSION, "", "",
                 dev.flymetothemcoo.core.physics.VehicleTuning.STOCK) : document;
@@ -178,7 +187,8 @@ public final class ClientTuningFileStore {
         if (!target.startsWith(dir)) {
             throw new IOException("TUNING_PATH_INVALID: export target escapes the root");
         }
-        byte[] bytes = TuningCodec.exportTxt(doc).getBytes(StandardCharsets.UTF_8);
+        String exported = fixedWing ? TuningCodec.exportAirTxt(doc) : TuningCodec.exportTxt(doc);
+        byte[] bytes = exported.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_FILE_BYTES) {
             throw new IOException("TUNING_FILE_TOO_LARGE: export exceeds " + MAX_FILE_BYTES
                     + " bytes");

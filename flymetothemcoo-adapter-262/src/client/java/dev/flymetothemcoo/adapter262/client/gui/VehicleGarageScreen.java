@@ -611,8 +611,8 @@ public final class VehicleGarageScreen extends Screen {
                 ClientPackLangOverlay.resolve(def.nameKey(), def.name()), def.flightProfile(),
                 def.tuningBounds(), instance.tuning(), presets,
                 AirTuningViewMapper.packAuthored(def.packTuningPresets()),
-                (tuning, presetName) -> applyTuning(instance.instanceId(),
-                        AirTuningViewMapper.coreTuning(tuning, presetName)));
+                AirTuningViewMapper.preservingSubmitter(instance.tuning(),
+                        merged -> applyTuning(instance.instanceId(), merged)));
         AirTuningAddonBridge.Evaluation evaluation =
                 AirTuningAddonBridge.evaluate(addons, context);
         if (evaluation.disabled()) {

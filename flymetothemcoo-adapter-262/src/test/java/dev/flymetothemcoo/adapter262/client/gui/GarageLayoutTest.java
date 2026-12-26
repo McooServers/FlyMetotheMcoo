@@ -213,10 +213,22 @@ class GarageLayoutTest {
                 "the stock readout must be a real physical value");
 
         TuningStockView airStock = new TuningStockView(
-                120f, 1f, 0f, 3.5f, 0.97f, 30f, 0.02f, 0f);
+                120f, 1f, 6.0f, 3.5f, 0.97f, 30f, 0.02f, 20f);
         DefView air = defView("AIR", "AIRPLANE", airStock);
         assertEquals("30\u00B0/s", VehicleTuningModal.axisValueText(air, 1, 0f, false));
         assertEquals("0.97", VehicleTuningModal.axisValueText(air, 3, 0f, false));
+        // Fixed-wing 12 advanced axes render real aero units (never ground PSI/camber or "--").
+        String invReadout = VehicleTuningModal.axisValueText(air, 8, -1f, false);
+        assertTrue(invReadout.endsWith("%"), "wingCamber readout should be inverted lift %: " + invReadout);
+        String gReadout = VehicleTuningModal.axisValueText(air, 9, 0f, false);
+        assertTrue(gReadout.endsWith("G"), "wingAspect readout should be max lift G: " + gReadout);
+        String cornerReadout = VehicleTuningModal.axisValueText(air, 11, 0f, false);
+        assertTrue(cornerReadout.endsWith("m/s"),
+                "cornerSpeedBias readout should be m/s: " + cornerReadout);
+        assertEquals("0%", VehicleTuningModal.axisValueText(air, 16, -1f, false));
+        assertEquals("100%", VehicleTuningModal.axisValueText(air, 16, 1f, false));
+        assertEquals("0%", VehicleTuningModal.axisValueText(air, 19, -1f, false));
+        assertEquals("100%", VehicleTuningModal.axisValueText(air, 19, 1f, false));
     }
 
     private static DefView defView(String type, String flightProfile, TuningStockView stock) {

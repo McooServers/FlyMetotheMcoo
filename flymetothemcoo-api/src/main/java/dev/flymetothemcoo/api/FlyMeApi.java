@@ -184,7 +184,7 @@ public final class FlyMeApi {
     }
 
     /** Current API contract version. */
-    public static final String API_VERSION = "1.12";
+    public static final String API_VERSION = "1.13";
 
     /**
      * Query on the client thread while driving a vehicle with a declared drivetrain.

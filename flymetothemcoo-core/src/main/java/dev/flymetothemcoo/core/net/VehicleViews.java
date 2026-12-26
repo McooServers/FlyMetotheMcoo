@@ -171,17 +171,19 @@ public final class VehicleViews {
      *
      * <p>Ground vehicles fill the six real physics values straight from their
      * {@code GroundPhysicsConfig}; air vehicles map the profile-specific IA stats onto the same
-     * slots so the client can render real units without inventing numbers. {@link #EMPTY} keeps
-     * old constructors and old cached snapshots binary-compatible.</p>
+     * slots so the client can render real units without inventing numbers. Fixed-wing airplanes
+     * additionally expose their aero lift limit in {@code gripG} and stall AoA in {@code auxiliary}
+     * so the GUI can derive physical advanced-axis readouts without the server definition.
+     * {@link #EMPTY} keeps old constructors and old cached snapshots binary-compatible.</p>
      *
      * @param maxForwardSpeedMps      ground top speed or the profile cruise/climb basis (m/s)
      * @param accelerationMps2        ground acceleration or air throttle acceleration
-     * @param gripG                   ground mechanical grip in G (air keeps zero)
+     * @param gripG                   ground mechanical grip or fixed-wing max lift G (rotor/ship zero)
      * @param brakingMps2             ground braking or the profile pitch/brake basis
      * @param suspensionStiffness     ground spring stiffness or air damping retention (0..1)
      * @param turnRateMaxDegPerSec    ground steering rate or air yaw/roll authority (°/s)
      * @param fuelConsumption         authored fuel consumption basis
-     * @param auxiliary               profile extra (rotor tilt response / spaceship vertical speed)
+     * @param auxiliary               profile extra (rotor tilt / ship vertical / fixed-wing stall AoA)
      */
     public record TuningStockView(float maxForwardSpeedMps, float accelerationMps2, float gripG,
                                   float brakingMps2, float suspensionStiffness,
