@@ -9,7 +9,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.79.153+26.2" src="https://img.shields.io/badge/Version-26.79.153%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.80.155+26.2" src="https://img.shields.io/badge/Version-26.80.155%2B26.2-2F80ED?style=flat-square"/>
   <img alt="API 1.13" src="https://img.shields.io/badge/Public%20API-1.13-6E56CF?style=flat-square"/>
   <img alt="License GPL-3.0-only" src="https://img.shields.io/badge/License-GPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -47,7 +47,7 @@
 
 ## 前置与生态附属
 
-本平台提供独立的纯 Java 公开契约模块 **`flymetothemcoo-api`（当前 API 1.12）**，支持第三方附属扩展飞控、地面高级驾驶、仪表、调校/外观编辑器与光影视觉效果。
+本平台提供独立的纯 Java 公开契约模块 **`flymetothemcoo-api`（当前 API 1.13）**，支持第三方附属扩展飞控、地面高级驾驶、仪表、调校/外观编辑器与光影视觉效果。
 
 | 项目 | 类型 | 一句话简介 |
 | :--- | :--- | :--- |
@@ -74,11 +74,11 @@
 
 ## 快速安装
 
-前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 JAR（文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.78.152+26.2.jar`）。
+前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 JAR（文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.80.155+26.2.jar`）。
 
 ### 多人服务器
 1. 安装 Fabric Loader `0.19.3+` 与 Fabric API `0.153.0+26.2+`。
-2. 将 `flymetothemcoo-26.78.152+26.2.jar` 放入服务端 `mods/`。
+2. 将 `flymetothemcoo-26.80.155+26.2.jar` 放入服务端 `mods/`。
 3. 将载具包 `.zip` 原样放入服务端 `config/flymetothemcoo/packs/`（不要解压，也不要多套一层文件夹）。
 4. 启动服务器或在游戏内执行 `/flymetothemcoo reload`。
 
@@ -105,7 +105,7 @@ Releases 附带 `public-example-packs.zip`，内含 4 个开箱即用的版本�
 | `双翼机_v1.1.0.zip` | 固定翼（AIR） | GPL-3.0-only，预设起降滑跑距离 |
 | `竹跃机_v1.1.0.zip` | 旋翼/轻型飞行器（AIR） | GPL-3.0-only |
 | `水滴_v1.0.5.zip` | 航天器（AIR） | GPL-3.0-only，默认仅限末地召唤 |
-| `福特野马65_v1.1.0.zip` | 街道跑车（GROUND / `STREET`） | CC-BY-4.0 模型（`@9greenworks`）+ MIT 音效（Polaris-Vehicle） |
+| `福特野马65_v1.1.1.zip` | 街道跑车（GROUND / `STREET`） | CC-BY-4.0 模型（`@9greenworks`）+ MIT 音效（Polaris-Vehicle） |
 
 支持中英文 `.zip` 文件名；制作自定义载具包请参阅 [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)。
 

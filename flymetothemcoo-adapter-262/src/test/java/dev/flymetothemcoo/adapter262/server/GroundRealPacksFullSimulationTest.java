@@ -27,6 +27,7 @@ import dev.flymetothemcoo.core.physics.GroundTerrainSample;
 import dev.flymetothemcoo.core.physics.GroundTuningAxes;
 import dev.flymetothemcoo.core.physics.OfficialTuningPresets;
 import dev.flymetothemcoo.core.physics.SweptBlockCollision;
+import dev.flymetothemcoo.core.physics.TireType;
 import dev.flymetothemcoo.core.physics.TuningResolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsState;
@@ -69,18 +70,21 @@ class GroundRealPacksFullSimulationTest {
     private static final float KMH_100_MPS = 100f / KMPH_PER_MPS;
 
     private static final List<PackSpec> SPECS = List.of(
-            new PackSpec("福特野马65_v1.1.0.zip", "MustangStreet",
-                    "ford_mustang_65:mustang_65", GroundProfile.STREET, 0.5f, DriveLayout.Type.RWD),
-            new PackSpec("福特野马65赛道版_v1.1.0.zip", "MustangTrack",
+            new PackSpec("福特野马65_v1.1.1.zip", "MustangStreet",
+                    "ford_mustang_65:mustang_65", GroundProfile.STREET, 0.5f, DriveLayout.Type.RWD,
+                    TireType.ROAD),
+            new PackSpec("福特野马65赛道版_v1.1.1.zip", "MustangTrack",
                     "ford_mustang_65_race:mustang_65_race", GroundProfile.RACE, 0.0f,
-                    DriveLayout.Type.RWD),
-            new PackSpec("侏罗纪公园吉普_v1.1.0.zip", "Jeep",
+                    DriveLayout.Type.RWD, TireType.RACE),
+            new PackSpec("侏罗纪公园吉普_v1.1.1.zip", "Jeep",
                     "jurassic_park_jeep:jurassic_park_jeep", GroundProfile.OFFROAD, 1.0f,
-                    DriveLayout.Type.AWD),
-            new PackSpec("silvia_s15_v1.0.7.zip", "SilviaS15",
-                    "silvia_s15:mona", GroundProfile.RACE, 0.0f, null),
+                    DriveLayout.Type.AWD, TireType.OFFROAD),
+            new PackSpec("silvia_s15_v1.0.8.zip", "SilviaS15",
+                    "silvia_s15:mona", GroundProfile.RACE, 0.0f, DriveLayout.Type.RWD,
+                    TireType.RACE),
             new PackSpec("验证样包/地面小车.zip", "GroundCart",
-                    "example_ground:ground_cart", GroundProfile.STREET, 0.5f, null));
+                    "example_ground:ground_cart", GroundProfile.STREET, 0.5f, null,
+                    TireType.DEFAULT));
 
     private static List<Pack> CACHE;
 
@@ -91,7 +95,8 @@ class GroundRealPacksFullSimulationTest {
     }
 
     private record PackSpec(String relativePath, String label, String definitionId,
-                            GroundProfile profile, float stepHeight, DriveLayout.Type drivetrain) {
+                            GroundProfile profile, float stepHeight, DriveLayout.Type drivetrain,
+                            TireType tireType) {
     }
 
     private static final class Pack {
@@ -132,8 +137,12 @@ class GroundRealPacksFullSimulationTest {
                                 double maxSingleClimb) {
     }
 
-    private record SurfaceCase(String label, BlockState block, boolean raining, float rain,
-                               float expectedGrip) {
+    private record SurfaceCase(String label, BlockState block, TireType.Surface surfaceType,
+                               boolean raining, float rain) {
+        float expectedGrip(TireType tireType) {
+            float dry = tireType.grip(surfaceType);
+            return raining && rain > 0f ? AxleGrip.wetGrip(dry, rain) : dry;
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -151,6 +160,7 @@ class GroundRealPacksFullSimulationTest {
             assertSame(VehicleType.GROUND, pack.definition.type());
             assertNotNull(pack.config, pack.label() + " must resolve ground physics");
             assertSame(spec.profile(), pack.config.profile(), pack.label() + " profile");
+            assertSame(spec.tireType(), pack.config.tireType(), pack.label() + " tire type");
             assertEquals(spec.stepHeight(), pack.config.stepHeight(), 1.0E-6f,
                     pack.label() + " step height");
             if (spec.drivetrain() == null) {
@@ -659,20 +669,22 @@ class GroundRealPacksFullSimulationTest {
     @Test
     void driftReleaseContinuityAcrossRealSurfaceSamples() {
         List<SurfaceCase> surfaces = List.of(
-                new SurfaceCase("grass", Blocks.GRASS_BLOCK.defaultBlockState(), false, 0f,
-                        0.82f),
-                new SurfaceCase("asphalt", Blocks.STONE.defaultBlockState(), false, 0f, 1.0f),
-                new SurfaceCase("rain_wet", Blocks.STONE.defaultBlockState(), true, 0.8f,
-                        AxleGrip.wetGrip(1.0f, 0.8f)));
+                new SurfaceCase("grass", Blocks.GRASS_BLOCK.defaultBlockState(),
+                        TireType.Surface.DIRT, false, 0f),
+                new SurfaceCase("asphalt", Blocks.STONE.defaultBlockState(),
+                        TireType.Surface.HARD, false, 0f),
+                new SurfaceCase("rain_wet", Blocks.STONE.defaultBlockState(),
+                        TireType.Surface.HARD, true, 0.8f));
         for (Pack pack : packs()) {
             GroundPhysicsConfig config = pack.config;
             double entrySpeed = Math.min(config.maxForwardSpeed() * 0.7, 24.0);
             for (SurfaceCase surface : surfaces) {
                 GroundTerrainSample sample = surfaceSample(pack, surface, true, entrySpeed, false);
                 assertTrue(sample.hasFourWheelHeights());
-                assertEquals(surface.expectedGrip(), sample.frontGrip(), 1.0E-4f,
+                float expectedGrip = surface.expectedGrip(config.tireType());
+                assertEquals(expectedGrip, sample.frontGrip(), 1.0E-4f,
                         pack.label() + " " + surface.label() + " front grip sample");
-                assertEquals(surface.expectedGrip(), sample.rearGrip(), 1.0E-4f,
+                assertEquals(expectedGrip, sample.rearGrip(), 1.0E-4f,
                         pack.label() + " " + surface.label() + " rear grip sample");
 
                 GroundPhysicsSolver driftPayload = carAtSpeed(pack, 0, GROUND_Y, 0, 0f,

@@ -34,7 +34,7 @@ from pathlib import Path
 PACKS = [
     {
         "base_name": "福特野马65",
-        "version": "1.1.0",
+        "version": "1.1.1",
         "model_dir": "mustang",
         "model": "mustang_65.bbmodel",
         "prefix": "mustang",
@@ -53,6 +53,7 @@ PACKS = [
             "launch_charge_seconds": 1.5,
             "launch_speed_ratio": 0.38,
             # Classic rear-drive muscle car: lock a little faster under power than on coast.
+            "tire_type": "ROAD",
             "drivetrain": {"layout": "RWD", "lsd_accel": 0.25, "lsd_coast": 0.10},
             "wheel_positions": [
                 [-0.8050, 0.4803, 1.6891],
@@ -122,7 +123,7 @@ PACKS = [
     },
     {
         "base_name": "福特野马65赛道版",
-        "version": "1.1.0",
+        "version": "1.1.1",
         "model_dir": "mustang_race",
         "model": "mustang_65_race.bbmodel",
         "prefix": "mustang_race",
@@ -141,6 +142,7 @@ PACKS = [
             "launch_charge_seconds": 1.5,
             "launch_speed_ratio": 0.48,
             # Track rear-drive setup: a much tighter LSD for clean corner exits.
+            "tire_type": "RACE",
             "drivetrain": {"layout": "RWD", "lsd_accel": 0.55, "lsd_coast": 0.25},
             "wheel_positions": [
                 [-0.7985, 0.4803, 1.6667],
@@ -214,7 +216,7 @@ PACKS = [
     },
     {
         "base_name": "侏罗纪公园吉普",
-        "version": "1.1.0",
+        "version": "1.1.1",
         "model_dir": "jeep",
         "model": "jurassic_park_jeep.bbmodel",
         "prefix": "jeep",
@@ -233,6 +235,7 @@ PACKS = [
             "launch_charge_seconds": 1.5,
             "launch_speed_ratio": 0.30,
             # Off-road 4WD: slightly rear-biased torque split plus a locked-ish LSD.
+            "tire_type": "OFFROAD",
             "drivetrain": {"layout": "AWD", "front_torque_ratio": 0.45,
                            "lsd_accel": 0.40, "lsd_coast": 0.20},
             "wheel_positions": [
