@@ -46,7 +46,7 @@ public final class GroundSuspensionDynamics {
     /** Largest vertical snap injected into the springs, in blocks. */
     private static final double IMPULSE_LIMIT = 1.2;
 
-    private final float travel;
+    private float travel;
     private float stiffness;
     /** Per-wheel natural frequency: FL/FR use the front spring, RL/RR the rear spring. */
     private final float[] wheelOmega = new float[WHEEL_COUNT];
@@ -70,23 +70,23 @@ public final class GroundSuspensionDynamics {
         if (config == null) {
             throw new IllegalArgumentException("GROUND_INVALID: config must not be null");
         }
-        this.travel = Math.max(0.001f, config.suspensionTravel());
         reconfigure(config);
     }
 
     /**
-     * Updates spring stiffness and damping frequencies in place without resetting the current
-     * spring travel, velocities or filtered attitude.
+     * Updates spring stiffness, damping frequencies and the authored travel limit in place without
+     * resetting the current spring travel, velocities or filtered attitude.
      *
      * <p>Phase 7B applies a new tuned {@link GroundPhysicsConfig} while the vehicle is driving, so
      * re-seeding the suspension would visibly snap the chassis; this method keeps the running
-     * state and only retunes the frequency/damping coefficients. A {@code null} config is ignored
-     * (the constructor already rejects it).</p>
+     * state and only retunes the frequency/damping coefficients and the travel clamp. A
+     * {@code null} config is ignored (the constructor already rejects it).</p>
      */
     public void reconfigure(GroundPhysicsConfig config) {
         if (config == null) {
             return;
         }
+        this.travel = Math.max(0.001f, config.suspensionTravel());
         this.stiffness = (float) clamp(config.suspensionStiffness(), 0f, 1f);
         float damping = (float) clamp(config.suspensionDamping(), 0f, 1f);
         // Stiffness raises the natural frequency; damping sets the damping ratio. The wheel

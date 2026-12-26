@@ -48,12 +48,17 @@ public final class TuningResolver {
         if (tuning == null || tuning.isStock()) {
             return base;
         }
-        VehicleTuning clamped = tuning.clampTo(base.tuningBounds(), base.advancedTuning(),
-                base.drivetrain());
-        GroundPhysicsConfig resolved = GroundTuningMath.apply(base, clamped.gearRatio(),
+        // Derive non-stock tuning from a clean base semantic: any cached derived coefficients on
+        // an already-resolved config are stripped so they can never leak into the new result when
+        // the requested advanced axes are stock (or stale when they change). The stock exact
+        // reference fast path above stays untouched.
+        GroundPhysicsConfig cleanBase = base.derived() == null ? base : withoutDerived(base);
+        VehicleTuning clamped = tuning.clampTo(cleanBase.tuningBounds(),
+                cleanBase.advancedTuning(), cleanBase.drivetrain());
+        GroundPhysicsConfig resolved = GroundTuningMath.apply(cleanBase, clamped.gearRatio(),
                 clamped.driftBalance(), clamped.brakeBias(), clamped.suspension(),
                 clamped.steeringRatio());
-        DriveLayout drivetrain = base.drivetrain();
+        DriveLayout drivetrain = cleanBase.drivetrain();
         if (drivetrain != null && (clamped.diffSplit() != 0f || clamped.diffAccel() != 0f
                 || clamped.diffCoast() != 0f)) {
             DriveLayout tunedDrivetrain = drivetrain.tune(clamped.diffSplit(),
@@ -86,6 +91,24 @@ public final class TuningResolver {
                 AirPhysicsSolver.normalizeFlightProfile(definition.flightProfile()));
         return AirTuningMath.apply(definition,
                 tuning == null || airplane ? tuning : tuning.withoutAdvanced());
+    }
+
+    /** Copies {@code config} with cached derived coefficients cleared (all other fields intact). */
+    private static GroundPhysicsConfig withoutDerived(GroundPhysicsConfig config) {
+        return new GroundPhysicsConfig(
+                config.profile(), config.stepHeight(), config.maxForwardSpeed(),
+                config.maxReverseSpeed(), config.acceleration(), config.braking(),
+                config.engineBraking(), config.handbrakeDecel(), config.turnRateMax(),
+                config.turnRateHighSpeedFactor(), config.steeringSmoothing(), config.grip(),
+                config.driftGrip(), config.driftYawGain(), config.surfaceFrictionSensitivity(),
+                config.suspensionTravel(), config.suspensionStiffness(), config.suspensionDamping(),
+                config.bodyPitchFactor(), config.bodyRollFactor(), config.massKg(),
+                config.rollingResistance(), config.dragCoefficient(), config.steeringDeadzone(),
+                config.climbSpeed(), config.wheelRadius(), config.wheelbase(),
+                config.trackWidth(), config.maxPitchDeg(), config.maxRollDeg(),
+                config.wheelPositions(), config.bodyLength(), config.launchControlEnabled(),
+                config.launchChargeSeconds(), config.launchSpeedRatio(), config.tireType(),
+                config.tuningBounds(), config.drivetrain(), null, config.advancedTuning());
     }
 
     /** Copies {@code config} and swaps only the drivetrain, keeping the authored tuning bounds. */

@@ -1,0 +1,286 @@
+package dev.flymetothemcoo.core.physics;
+
+/**
+ * Lateral axle dynamics and motion dispatch: drift condition, grip decay, release carryover,
+ * dynamic/rolling/normal yaw integration, inertial spin-out, world-velocity composition and
+ * position increments.
+ *
+ * <p>Mechanically extracted from the pre-refactor solver: branch conditions, formula order and
+ * the historical {@code / 20} versus {@code * 0.05f} arithmetic variants are preserved exactly.
+ * The module owns the existing {@link DriftDynamics}, {@link WheelMotion} and
+ * {@link WheelFeedback} helpers and accepts the shared {@link DriveForces} resolver from
+ * {@link GroundLongitudinalModel}.</p>
+ */
+final class GroundAxleDynamics {
+    private static final float TICKS_PER_SECOND = 20.0f;
+    private static final float SECONDS_PER_TICK = 0.05f;
+    private static final float MAX_WHEEL_STEER_DEG = 28.0f;
+    private static final float REVERSE_STOP_EPSILON_MPS = 0.15f;
+    private static final float DRIFT_MIN_SPEED_MPS = 3.0f;
+    private static final double DRIFT_CARRY_MIN_FORWARD_MPS = 1.5;
+    private static final double DRIFT_CARRY_ENTRY_LATERAL_MPS = 0.45;
+
+    private final WheelMotion wheels = new WheelMotion();
+    private final DriftDynamics drift = new DriftDynamics();
+    private final WheelFeedback feedback = new WheelFeedback();
+
+    private double forwardSpeed;
+    private double lateralSpeed;
+    private double yawRateDeg;
+    private double driveOverspeed;
+    private boolean rolling;
+    private boolean dynamic;
+
+    WheelFeedback feedback() {
+        return feedback;
+    }
+
+    double forwardSpeed() {
+        return forwardSpeed;
+    }
+
+    double lateralSpeed() {
+        return lateralSpeed;
+    }
+
+    double yawRateDeg() {
+        return yawRateDeg;
+    }
+
+    double driveOverspeed() {
+        return driveOverspeed;
+    }
+
+    boolean driftSpinning() {
+        return drift.spinning;
+    }
+
+    float lateralAcceleration() {
+        return (float) drift.lateralAcceleration;
+    }
+
+    /** Drops both the axle model and its carryover window after a hard reset or collision stop. */
+    void resetDrift(GroundPhysicsState state) {
+        drift.reset();
+        feedback.reset();
+        state.driftCarryover = false;
+    }
+
+    void resetFeedback() {
+        feedback.reset();
+    }
+
+    void update(GroundPhysicsState state, GroundResolvedConfig resolved,
+                GroundTerrainSample sample, DriveForces driveForces, float rawSteer,
+                boolean hasControl, boolean brakePedal, boolean handbrakePedal,
+                boolean wheelSteering, boolean inWater, boolean inLava, boolean sport,
+                boolean spinning, boolean launchRequest, boolean forwardDrive,
+                boolean poweredHandbrake, double forwardSpeed, double lateralSpeed,
+                double incomingForward, double serviceBrake, double spinBrake,
+                double directionalBrake, double handDecel, double pressure, float throttle,
+                double frontSurface, double rearSurface, double surfaceGripMultiplier,
+                double aeroGripScale) {
+        GroundPhysicsConfig config = resolved.raw();
+        GroundEffectiveTuning tuning = resolved.effective();
+        double yawRadians = Math.toRadians(state.yaw);
+        double forwardX = -Math.sin(yawRadians);
+        double forwardZ = Math.cos(yawRadians);
+        double rightX = Math.cos(yawRadians);
+        double rightZ = Math.sin(yawRadians);
+
+        boolean driftCondition = handbrakePedal && state.onGround
+                && Math.abs(forwardSpeed) > DRIFT_MIN_SPEED_MPS
+                && Math.abs(rawSteer) > config.steeringDeadzone();
+        if (sport && resolved.drivetrain() != null && sample.hasFourWheelHeights()
+                && driveForces.valid()) {
+            feedback.solveContacts(driveForces, resolved.drivetrain(),
+                    spinning ? incomingForward : forwardSpeed,
+                    spinning ? spinBrake : serviceBrake,
+                    handbrakePedal, launchRequest, spinning, config, lateralSpeed,
+                    spinning ? Math.toRadians(drift.rate) : 0,
+                    spinning ? Math.toRadians(state.smoothedSteer * WheelMotion.FULL_LOCK) : 0);
+        } else {
+            feedback.reset();
+        }
+        double brakePedalAmount = brakePedal ? 1.0
+                : sport && directionalBrake > 0 ? Math.abs(throttle) : pressure;
+        double lateralGrip = (handbrakePedal ? config.driftGrip() : config.grip())
+                * surfaceGripMultiplier * aeroGripScale;
+        if (brakePedalAmount > 0.70 && Math.abs(rawSteer) > 0.05) {
+            // Over-pressure braking eats lateral capacity: the tyres are busy locking up, so a
+            // simultaneous steering input slides instead of carving.
+            lateralGrip *= tuning.brakeSlipScale();
+        }
+        // A handbrake pull at a crawl must never start the full dynamic slide model; a provider's
+        // drift request keeps its existing low-speed transition above this threshold.
+        boolean dynamic = sport && forwardSpeed > 0 && !launchRequest
+                && (!handbrakePedal || forwardSpeed > 1.5);
+        // Releasing Shift must not hand a sliding car back to the instant-grip path: the lateral
+        // velocity would be erased in one tick (wheel mode) or within three ticks (grip decay).
+        // Keep stepping the same axle model while real sideways momentum remains, then let the
+        // natural grip recovery unwind it. Braking is deliberately allowed here so Space slows a
+        // live slide through the axle model instead of snapping the car straight.
+        boolean releasedSlide = state.driftCarryover && forwardSpeed > DRIFT_CARRY_MIN_FORWARD_MPS
+                && state.onGround && !inWater && !inLava && !launchRequest && !state.reversing
+                && !drift.hasRecovered(lateralSpeed, forwardSpeed, state.smoothedSteer);
+        if (dynamic && (handbrakePedal || Math.abs(lateralSpeed) > DRIFT_CARRY_ENTRY_LATERAL_MPS
+                || drift.hasResidualSlide())) {
+            state.driftCarryover = true;
+        }
+        if (spinning || (!dynamic && releasedSlide)) {
+            dynamic = true;
+        } else if (!dynamic) {
+            state.driftCarryover = false;
+        }
+        if (!dynamic) {
+            drift.reset();
+            lateralSpeed *= Math.exp(-lateralGrip * 12.0 * SECONDS_PER_TICK);
+        }
+        state.drifting = driftCondition;
+
+        double speedRatio = clamp(Math.abs(forwardSpeed) / Math.max(1.0E-3,
+                config.maxForwardSpeed()), 0.0, 1.0);
+        double lowSpeedFactor = Math.abs(forwardSpeed) < 0.15
+                ? 0.15 : Math.min(1.0, 0.25 + 0.75 * (Math.abs(forwardSpeed) / 4.0));
+        if (handbrakePedal && Math.abs(forwardSpeed) < 0.8) {
+            // A locked rear axle at a crawl cannot steer the body by itself; fade the yaw authority
+            // to zero so tapping the handbrake while parking never spins the car in place.
+            lowSpeedFactor *= clamp(Math.abs(forwardSpeed) / 0.8, 0.0, 1.0);
+        }
+        double highSpeedFactor = 1.0 - config.turnRateHighSpeedFactor() * speedRatio;
+        double directionSign = forwardSpeed < -REVERSE_STOP_EPSILON_MPS ? -1.0 : 1.0;
+        double yawRateDeg = -state.smoothedSteer * config.turnRateMax() * lowSpeedFactor
+                * highSpeedFactor * (state.drifting ? config.driftYawGain() : 1.0) * directionSign;
+        // Advanced handling extras: rear-biased braking rotates the nose into the corner, and a
+        // front-biased aero package sharpens high-speed turn-in. Both are exactly zero at stock.
+        double handlingYawRateDeg = 0.0;
+        if (brakePedalAmount > 0.01 && Math.abs(forwardSpeed) > 2.0
+                && Math.abs(state.smoothedSteer) > 0.02) {
+            handlingYawRateDeg -= tuning.brakeYawGain() * brakePedalAmount * speedRatio
+                    * state.smoothedSteer;
+        }
+        handlingYawRateDeg -= tuning.aeroYawGain() * speedRatio * speedRatio
+                * state.smoothedSteer * 0.5;
+        yawRateDeg += state.drivetrainYawRateDeg + handlingYawRateDeg;
+        boolean wheelMode = sport
+                || wheelSteering && hasControl && state.onGround && !inWater && !inLava;
+        boolean rolling = wheelMode && !state.drifting && !dynamic;
+        state.wheelSteerDeg = state.smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
+        double driveOverspeed = 0;
+        if (dynamic) {
+            float driftDrive = poweredHandbrake ? throttle
+                    : (forwardDrive ? throttle : 0f);
+            double brake = spinBrake;
+            if (spinning) {
+                state.reversing = false;
+                state.braking = brake > 0 || handbrakePedal;
+                // A spin can never carry a launch charge: clearing it here closes every edge path
+                // that could otherwise fire a surprise launchRelease after the slide ends.
+                state.launching = false;
+                state.launchCharge = 0f;
+                drift.stepSpin(config, driveForces, feedback, incomingForward, lateralSpeed,
+                        state.wheelSteerDeg, surfaceGripMultiplier * (handbrakePedal ? .5 : 1),
+                        brake);
+                driveOverspeed = feedback.maxOverspeed();
+                yawRateDeg = drift.spinYawRate;
+            } else {
+                double steeringScale = sport && !handbrakePedal ? feedback.steeringScale() : 1;
+                drift.step(config, forwardSpeed, lateralSpeed, state.wheelSteerDeg, driftDrive,
+                        handbrakePedal, frontSurface, rearSurface, highSpeedFactor, brake,
+                        handDecel, state.driftCarryover && !sport, state.driftSpinEnabled && sport,
+                        steeringScale);
+                yawRateDeg = drift.rate + state.drivetrainYawRateDeg + handlingYawRateDeg;
+                if (drift.spinning) drift.rate = yawRateDeg;
+            }
+            wheels.advance(state.yaw, drift.forward / TICKS_PER_SECOND, resolved.rearX(),
+                    resolved.rearZ(), yawRateDeg);
+            state.yaw = wrapDegrees((float) (state.yaw + yawRateDeg / 20));
+            double end = Math.toRadians(state.yaw);
+            forwardX = -Math.sin(end);
+            forwardZ = Math.cos(end);
+            rightX = forwardZ;
+            rightZ = -forwardX;
+            forwardSpeed = drift.forward;
+            lateralSpeed = drift.side;
+            state.drifting = drift.spinning || Math.abs(lateralSpeed) > forwardSpeed * .14;
+        } else if (rolling) {
+            if (launchRequest) {
+                yawRateDeg = -state.smoothedSteer
+                        * Math.min(120, config.turnRateMax() * config.driftYawGain())
+                        * (.35 + .65 * state.launchCharge);
+                wheels.advance(state.yaw, 0, resolved.frontX(), resolved.frontZ(), yawRateDeg);
+            } else {
+                double maxRate = config.turnRateMax() * highSpeedFactor
+                        * Math.min(1, surfaceGripMultiplier);
+                yawRateDeg = wheels.roll(state.yaw, forwardSpeed / 20, -state.wheelSteerDeg,
+                        config.wheelbase(), resolved.rearX(), resolved.rearZ(), maxRate);
+            }
+            state.yaw = wheels.yaw;
+            // The wheel solver owns the Ackermann pose; append the small differential yaw only
+            // after its own integration so the LSD can bias the nose without breaking geometry.
+            state.yaw = wrapDegrees((float) (state.yaw
+                    + (state.drivetrainYawRateDeg + handlingYawRateDeg) * SECONDS_PER_TICK));
+            lateralSpeed = 0;
+        } else {
+            state.yaw = wrapDegrees((float) (state.yaw + yawRateDeg * SECONDS_PER_TICK));
+        }
+
+        feedback.finishMotion(drift.spinning, spinning ? drift.rate : yawRateDeg);
+        state.velocityX = rolling ? wheels.vx
+                : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
+        state.velocityZ = rolling ? wheels.vz
+                : (forwardZ * forwardSpeed + rightZ * lateralSpeed) / TICKS_PER_SECOND;
+        this.forwardSpeed = forwardSpeed;
+        this.lateralSpeed = lateralSpeed;
+        this.yawRateDeg = yawRateDeg;
+        this.driveOverspeed = driveOverspeed;
+        this.rolling = rolling;
+        this.dynamic = dynamic;
+    }
+
+    /** Applies the horizontal displacement for the tick after terrain contact has run. */
+    void integratePosition(GroundPhysicsState state) {
+        double previousX = state.x;
+        double previousZ = state.z;
+        state.x += rolling ? wheels.dx
+                : dynamic ? wheels.dx + (state.velocityX - wheels.dx) * drift.blend : state.velocityX;
+        state.z += rolling ? wheels.dz
+                : dynamic ? wheels.dz + (state.velocityZ - wheels.dz) * drift.blend : state.velocityZ;
+        state.lastTickDistanceMoved = Math.hypot(state.x - previousX, state.z - previousZ);
+    }
+
+    static double surfaceGripMultiplier(GroundPhysicsConfig config, float surfaceFriction) {
+        double slipFactor = clamp((surfaceFriction - 0.6f) / 0.4f, 0f, 1f);
+        double multiplier = 1.0 - slipFactor * config.surfaceFrictionSensitivity()
+                * (1.0 - config.grip() * 0.65);
+        return clamp(multiplier, 0.15, 1.0);
+    }
+
+    private static double clamp(double value, double min, double max) {
+        if (!Double.isFinite(value)) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static float clamp(float value, float min, float max) {
+        if (!Float.isFinite(value)) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static float wrapDegrees(float value) {
+        if (!Float.isFinite(value)) {
+            return 0f;
+        }
+        float wrapped = value % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        }
+        if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
+    }
+}
