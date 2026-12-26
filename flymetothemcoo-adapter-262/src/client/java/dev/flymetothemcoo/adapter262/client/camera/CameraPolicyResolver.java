@@ -60,10 +60,39 @@ public final class CameraPolicyResolver {
         return requested && override == null;
     }
 
-    /** Keep the passenger tick and its interpolated view on the same yaw policy during a lease. */
+    /** Keep the passenger tick and its interpolated view on the same yaw policy. */
     public static boolean suppressSeatYaw(Entity proxy) {
         CameraFollowOptions override = McooFlightSimCompat.cameraOverride();
-        return override != null ? suppressYaw(override) : MouseFlight.isEnabledFor(proxy);
+        if (override != null) {
+            return suppressYaw(override);
+        }
+        if (MouseFlight.isEnabledFor(proxy)) {
+            return true;
+        }
+        boolean detached = !Minecraft.getInstance().options.getCameraType().isFirstPerson();
+        return suppressSeatYaw(detached, MouseFlight.FREE_LOOK_KEY.isDown(), ClientSettings.get());
+    }
+
+    static boolean suppressSeatYaw(boolean detached, boolean freeLook, ClientSettings settings) {
+        if (settings == null) {
+            return freeLook;
+        }
+        return suppressSeatYaw(detached, freeLook, settings.threeAxisFreeCamera(),
+                settings.firstPersonAttitudeFollow(), settings.thirdPersonAttitudeFollow(),
+                settings.followYaw());
+    }
+
+    static boolean suppressSeatYaw(boolean detached, boolean freeLook, boolean threeAxis,
+                                   boolean firstFollow, boolean thirdFollow, boolean followYaw) {
+        if (freeLook) {
+            return true;
+        }
+        if (!threeAxis) {
+            return false;
+        }
+        return detached
+                ? !thirdFollow || !followYaw
+                : firstFollow && !followYaw;
     }
 
     private static boolean suppressYaw(CameraFollowOptions override) {
@@ -73,18 +102,8 @@ public final class CameraPolicyResolver {
                 override.thirdPersonAttitudeFollow(), override.followYaw());
     }
 
-    /** Outside a lease keep the original first-person split-axis interpolation and free look. */
+    /** Outside a lease keep the passenger tick and partial-tick interpolation on the same rule. */
     public static boolean suppressYawInterpolation(Entity proxy) {
-        CameraFollowOptions override = McooFlightSimCompat.cameraOverride();
-        if (override != null) {
-            return suppressYaw(override);
-        }
-        if (MouseFlight.isEnabledFor(proxy)) {
-            return true;
-        }
-        ClientSettings settings = ClientSettings.get();
-        return settings.threeAxisFreeCamera() && settings.firstPersonAttitudeFollow()
-                && !settings.followYaw() && !MouseFlight.FREE_LOOK_KEY.isDown()
-                && Minecraft.getInstance().options.getCameraType().isFirstPerson();
+        return suppressSeatYaw(proxy);
     }
 }

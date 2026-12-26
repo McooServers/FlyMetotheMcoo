@@ -76,6 +76,20 @@ class CameraPolicyResolverTest {
         }
     }
 
+    @Test
+    void seatYawSuppressionRespectsFollowYawAndFreeLook() {
+        assertFalse(CameraPolicyResolver.suppressSeatYaw(false, false, false, true, true, true));
+        assertTrue(CameraPolicyResolver.suppressSeatYaw(false, true, false, true, true, true),
+                "holding free-look must stop the seat from dragging yaw");
+
+        assertTrue(CameraPolicyResolver.suppressSeatYaw(false, false, true, true, true, false));
+        assertTrue(CameraPolicyResolver.suppressSeatYaw(true, false, true, true, true, false));
+
+        assertFalse(CameraPolicyResolver.suppressSeatYaw(false, false, true, true, true, true));
+        assertFalse(CameraPolicyResolver.suppressSeatYaw(true, false, true, true, true, true));
+        assertTrue(CameraPolicyResolver.suppressSeatYaw(true, false, true, true, false, true));
+    }
+
     private CameraAxesPolicy resolve(boolean detached, boolean mouseFlight, boolean freeLook,
                                      CameraFollowOptions override) {
         return CameraPolicyResolver.resolve(detached, true, true, true, mouseFlight, freeLook,

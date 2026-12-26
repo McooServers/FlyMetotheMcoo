@@ -319,6 +319,13 @@ class CameraAttitudeMathTest {
         assertTrue(rollOff.followPitch());
         assertTrue(rollOff.syncCameraRotation());
 
+        CameraAxesPolicy rollOffDespiteFaSync = policy(false, false, false, true, true, true,
+                true, true, false, true, false);
+        assertFalse(rollOffDespiteFaSync.followRoll(),
+                "disabling followRoll in three-axis mode must stop first-person roll even when FA sync defaults on");
+        assertTrue(rollOffDespiteFaSync.followPitch());
+        assertTrue(rollOffDespiteFaSync.syncCameraRotation());
+
         CameraAxesPolicy pitchOnly = policy(false, false, false, true, true, true,
                 false, true, false, false, false);
         assertFalse(pitchOnly.followYaw());

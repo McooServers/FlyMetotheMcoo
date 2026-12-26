@@ -263,7 +263,7 @@ public final class CameraAttitudeMath {
                 // roll around the view axis so the horizon breaks level without doubling pitch.
                 if (!detached) {
                     boolean roll = (threeAxisFreeCamera && firstPersonFollow)
-                            ? (followRollSetting || firstPersonRollSync)
+                            ? followRollSetting
                             : firstPersonRollSync;
                     return new CameraAxesPolicy(false, false, roll, roll, false);
                 }
@@ -276,7 +276,7 @@ public final class CameraAttitudeMath {
             if (!detached) {
                 if (threeAxisFreeCamera && firstPersonFollow) {
                     boolean pitch = followPitchSetting;
-                    boolean roll = followRollSetting || firstPersonRollSync;
+                    boolean roll = followRollSetting;
                     return new CameraAxesPolicy(yaw, pitch, roll, pitch || roll, false);
                 }
                 // Legacy first-person pipeline: frame the cockpit with the vehicle roll/pitch.
