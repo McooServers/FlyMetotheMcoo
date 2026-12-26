@@ -25,10 +25,12 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Unlike {@link TuningTelemetrySimulator}, every probe here resolves the tuning through
  * {@link TuningResolver} and then advances the real {@link GroundPhysicsSolver} or
- * {@link AirPhysicsSolver} for many ticks. Each axis is isolated (the other 28 / 4 axes are zero)
- * and min / stock / max are compared in an ordinary driving scenario and, where relevant, in the
- * dynamic drift scenario. The test prints a Markdown-ready evidence table and fails if any axis
- * produces less than the documented perceptibility threshold.</p>
+ * {@link AirPhysicsSolver} for many ticks. Each axis is isolated (the other 28 / 4 / 11 axes are
+ * zero) and min / stock / max are compared in an ordinary driving scenario and, where relevant, in
+ * the dynamic drift scenario. The fixed-wing advanced block additionally audits all twelve
+ * {@link AirAdvancedAxes} through inverted flight, high-G pull-out, knife edge, corner-speed,
+ * high-speed authority and the four assist guard rails. The test prints a Markdown-ready evidence
+ * table and fails if any axis produces less than the documented perceptibility threshold.</p>
  */
 class TuningAllAxesPhysicsAuditTest {
     private static final double GROUND_Y = 64.0;
@@ -92,6 +94,84 @@ class TuningAllAxesPhysicsAuditTest {
             }
         }
         assertTrue(failures.isEmpty(), "weak or unwired air axes: " + failures);
+    }
+
+    @Test
+    void allTwelveFixedWingAdvancedAxesChangeRealPhysicsAndArePerceptible() {
+        List<String> failures = new ArrayList<>();
+        println("| air_adv.axis | probe | min | stock | max | delta | note |");
+        println("| :--- | :--- | ---: | ---: | ---: | ---: | :--- |");
+        for (AdvancedAxisCase axisCase : advancedCases()) {
+            double min = probeAdvancedAir(axisCase.axis(), -1f);
+            double stock = probeAdvancedAir(axisCase.axis(), 0f);
+            double max = probeAdvancedAir(axisCase.axis(), 1f);
+            double delta = Math.abs(max - min);
+            double relative = delta / Math.max(1.0E-4, Math.abs(stock));
+            boolean pass = relative >= axisCase.minRelative()
+                    || delta >= axisCase.minAbsolute();
+            pass &= directionOk(axisCase.direction(), min, stock, max);
+            println(String.format(Locale.ROOT,
+                    "| air_adv.%d:%s | %s | %.4f | %.4f | %.4f | %.3f%% | %s |",
+                    axisCase.axis(), axisCase.name(), axisCase.probe(), min, stock, max,
+                    relative * 100.0, pass ? "PASS" : "FAIL"));
+            if (!pass) {
+                failures.add("air_adv." + axisCase.axis() + ":" + axisCase.name()
+                        + " (" + axisCase.probe() + " min=" + min + " stock=" + stock
+                        + " max=" + max + ")");
+            }
+        }
+        assertTrue(failures.isEmpty(), "weak or unwired fixed-wing advanced axes: " + failures);
+    }
+
+    @Test
+    void officialFixedWingPresetsProduceDistinctFiniteFlightTrajectories() {
+        List<OfficialTuningPresets.TuningPreset> presets =
+                OfficialTuningPresets.forVehicle(VehicleType.AIR,
+                        VehicleDefinition.FLIGHT_PROFILE_AIRPLANE);
+        assertEquals(List.of("air_cruise", "air_aerobatic", "air_stol", "air_racer"),
+                presets.stream().map(OfficialTuningPresets.TuningPreset::id).toList());
+        VehicleDefinition definition = airDefinition(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE);
+        List<String> ids = new ArrayList<>();
+        List<double[]> trajectories = new ArrayList<>();
+        List<EffectiveAirPhysics> resolved = new ArrayList<>();
+        for (OfficialTuningPresets.TuningPreset preset : presets) {
+            EffectiveAirPhysics effective = TuningResolver.resolveAir(definition, preset.tuning());
+            resolved.add(effective);
+            double[] trajectory = presetTrajectory(effective);
+            for (double value : trajectory) {
+                assertTrue(Double.isFinite(value),
+                        preset.id() + " produced a non-finite trajectory value");
+            }
+            ids.add(preset.id());
+            trajectories.add(trajectory);
+        }
+        for (int i = 0; i < trajectories.size(); i++) {
+            for (int j = i + 1; j < trajectories.size(); j++) {
+                double[] left = trajectories.get(i);
+                double[] right = trajectories.get(j);
+                double distance = 0.0;
+                for (int index = 0; index < left.length; index++) {
+                    distance += Math.abs(left[index] - right[index]);
+                }
+                assertTrue(distance > 1.0E-3,
+                        ids.get(i) + " and " + ids.get(j) + " fly identical trajectories");
+            }
+        }
+        double aerobaticInverted = advancedInvertedLift(resolved.get(1));
+        double cruiseInverted = advancedInvertedLift(resolved.get(0));
+        assertTrue(aerobaticInverted > cruiseInverted,
+                "air_aerobatic must retain inverted lift better than air_cruise: "
+                        + aerobaticInverted + " vs " + cruiseInverted);
+        double aerobaticRoll = advancedRollPulse(resolved.get(1));
+        double cruiseRoll = advancedRollPulse(resolved.get(0));
+        assertTrue(aerobaticRoll > cruiseRoll,
+                "air_aerobatic must roll faster than air_cruise: "
+                        + aerobaticRoll + " vs " + cruiseRoll);
+        double racerTopSpeed = presetTopSpeed(resolved.get(3));
+        double stolTopSpeed = presetTopSpeed(resolved.get(2));
+        assertTrue(racerTopSpeed > stolTopSpeed,
+                "air_racer must have a higher top speed than air_stol: "
+                        + racerTopSpeed + " vs " + stolTopSpeed);
     }
 
     @Test
@@ -624,6 +704,272 @@ class TuningAllAxesPhysicsAuditTest {
                 AfterburnerConfig.DISABLED);
         solver.setAeroConfig(effective.aero());
         return solver;
+    }
+
+    // ------------------------------------------------ fixed-wing advanced harness
+
+    private static List<AdvancedAxisCase> advancedCases() {
+        List<AdvancedAxisCase> cases = new ArrayList<>();
+        cases.add(new AdvancedAxisCase(0, "wingCamber", "invertedLiftY40",
+                Direction.MIN_GREATER, 0.02, 0.5));
+        cases.add(new AdvancedAxisCase(1, "wingAspect", "peakLoadFactorG",
+                Direction.MIN_GREATER, 0.02, 0.10));
+        cases.add(new AdvancedAxisCase(2, "knifeEdge", "knifeEdgeY30",
+                Direction.MAX_GREATER, 0.02, 0.10));
+        cases.add(new AdvancedAxisCase(3, "cornerSpeedBias", "lowSpeedPitchRate",
+                Direction.MIN_GREATER, 0.02, 0.05));
+        cases.add(new AdvancedAxisCase(4, "highSpeedAuthority", "highSpeedRoll15",
+                Direction.MAX_GREATER, 0.02, 1.0));
+        cases.add(new AdvancedAxisCase(5, "rollResponse", "rollPulse5",
+                Direction.MAX_GREATER, 0.02, 0.50));
+        cases.add(new AdvancedAxisCase(6, "pitchResponse", "pitchPulse5",
+                Direction.MAX_GREATER, 0.02, 0.50));
+        cases.add(new AdvancedAxisCase(7, "yawResponse", "yawPulse5",
+                Direction.MAX_GREATER, 0.02, 0.50));
+        cases.add(new AdvancedAxisCase(8, "assistAutoLevel", "remainingRoll20",
+                Direction.MIN_GREATER, 0.02, 0.50));
+        cases.add(new AdvancedAxisCase(9, "assistCoordTurn", "yaw20",
+                Direction.MAX_GREATER, 0.02, 0.50));
+        cases.add(new AdvancedAxisCase(10, "assistAutoTrim", "sinkRate30",
+                Direction.MAX_GREATER, 0.02, 0.02));
+        cases.add(new AdvancedAxisCase(11, "assistAoaCushion", "peakAoa20",
+                Direction.MIN_GREATER, 0.02, 0.50));
+        return cases;
+    }
+
+    private static VehicleTuning advancedAirTuning(int axisIndex, float axisValue) {
+        float[] axes = new float[AirAdvancedAxes.AXIS_COUNT];
+        if (axisIndex >= 0 && axisIndex < axes.length) {
+            axes[axisIndex] = axisValue;
+        }
+        return new VehicleTuning(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, "",
+                AirAdvancedAxes.fromArray(axes, 0).toGroundAxes());
+    }
+
+    private static double probeAdvancedAir(int axisIndex, float axisValue) {
+        VehicleDefinition definition = airDefinition(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE);
+        EffectiveAirPhysics effective = TuningResolver.resolveAir(definition,
+                advancedAirTuning(axisIndex, axisValue));
+        return switch (axisIndex) {
+            case 0 -> advancedInvertedLift(effective);
+            case 1 -> advancedPeakLoadFactor(effective);
+            case 2 -> advancedKnifeEdgeAltitude(effective);
+            case 3 -> advancedCornerSpeedPitchRate(effective);
+            case 4 -> advancedHighSpeedRoll(effective);
+            case 5 -> advancedRollPulse(effective);
+            case 6 -> advancedPitchPulse(effective);
+            case 7 -> advancedYawPulse(effective);
+            case 8 -> advancedAutoLevel(effective);
+            case 9 -> advancedCoordTurn(effective);
+            case 10 -> advancedAutoTrim(effective);
+            case 11 -> advancedAoaCushion(effective);
+            default -> throw new IllegalArgumentException("unknown advanced axis " + axisIndex);
+        };
+    }
+
+    /**
+     * Inverted cruise at the reference speed: a symmetric wing (camber -1) must retain far more
+     * lift than a high-camber cruise wing (camber +1), so the final altitude is higher.
+     */
+    private static double advancedInvertedLift(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                150.0, 64.0);
+        solver.restore(flightState(150.0, 15.0, -10f, 180f));
+        for (int tick = 0; tick < 40; tick++) {
+            stepFixedWing(solver, tick,
+                    VehicleInput.axes(tick, 0.5f, 0f, 0f, 0f, false).withBodyAxes(), 64.0);
+        }
+        return solver.y();
+    }
+
+    /**
+     * High-speed 60-degree banked pull: the low-aspect fighter wing (aspect -1) raises the lift
+     * ceiling, so its peak load factor is higher than the efficient glider wing (+1).
+     */
+    private static double advancedPeakLoadFactor(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                300.0, 64.0);
+        // 20 m/s with 8 m/s of sink (about 11 degrees AoA) and a 60-degree bank plus full pull:
+        // the low-aspect fighter wing reaches a much higher lift ceiling than the glider wing.
+        solver.restore(flightState(300.0, 0.0, -8.0, 20.0, 0f, 60f));
+        double peak = 0.0;
+        for (int tick = 0; tick < 8; tick++) {
+            stepFixedWing(solver, tick,
+                    VehicleInput.axes(tick, 0.8f, 0f, -1f, 0f, false).withBodyAxes(), 64.0);
+            peak = Math.max(peak, Math.abs(solver.aeroState().loadFactorG()));
+        }
+        return peak;
+    }
+
+    /** 90-degree knife-edge glide: stronger fin lift (knife +1) must lose less altitude. */
+    private static double advancedKnifeEdgeAltitude(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                200.0, 64.0);
+        solver.restore(flightState(200.0, 15.0, 0f, 90f));
+        for (int tick = 0; tick < 30; tick++) {
+            stepFixedWing(solver, tick,
+                    VehicleInput.axes(tick, 0.5f, 0f, 0f, 0f, false).withBodyAxes(), 64.0);
+        }
+        return solver.y();
+    }
+
+    /**
+     * Low-speed turn authority at 0.70 x reference speed: lowering the corner speed (-1) puts the
+     * aircraft at its best turn point, so the achieved pitch rate is higher than with a raised
+     * corner speed (+1).
+     */
+    private static double advancedCornerSpeedPitchRate(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                150.0, 64.0);
+        solver.restore(flightState(150.0, 10.5, 0f, 0f));
+        double peak = 0.0;
+        for (int tick = 0; tick < 10; tick++) {
+            stepFixedWing(solver, tick,
+                    VehicleInput.axes(tick, 0.8f, 0f, -1f, 0f, false).withBodyAxes(), 64.0);
+            peak = Math.max(peak, Math.abs(solver.aeroState().omegaPitchDegPerTick()));
+        }
+        return peak;
+    }
+
+    /** Full roll at 1.4 x reference speed: crisper high-speed authority (+1) must bank further. */
+    private static double advancedHighSpeedRoll(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                200.0, 64.0);
+        solver.restore(flightState(200.0, 21.0, 0f, 0f));
+        for (int tick = 0; tick < 15; tick++) {
+            stepFixedWing(solver, tick,
+                    VehicleInput.axes(tick, 0.8f, 0f, 0f, 1f, false).withBodyAxes(), 64.0);
+        }
+        return Math.abs(solver.roll());
+    }
+
+    /** Five-tick full-roll pulse from level flight; higher response must bank further. */
+    private static double advancedRollPulse(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                150.0, 64.0);
+        solver.restore(flightState(150.0, 15.0, 0f, 0f));
+        for (int tick = 0; tick < 5; tick++) {
+            stepFixedWing(solver, tick,
+                    VehicleInput.axes(tick, 0.8f, 0f, 0f, 1f, false).withBodyAxes(), 64.0);
+        }
+        return Math.abs(solver.roll());
+    }
+
+    /** Five-tick full pitch pulse from level flight; higher response must pitch further. */
+    private static double advancedPitchPulse(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                150.0, 64.0);
+        solver.restore(flightState(150.0, 15.0, 0f, 0f));
+        for (int tick = 0; tick < 5; tick++) {
+            stepFixedWing(solver, tick,
+                    VehicleInput.axes(tick, 0.8f, 0f, -1f, 0f, false).withBodyAxes(), 64.0);
+        }
+        return Math.abs(solver.pitch());
+    }
+
+    /** Five-tick full yaw pulse in body axes; higher response must yaw further. */
+    private static double advancedYawPulse(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                150.0, 64.0);
+        solver.restore(flightState(150.0, 15.0, 0f, 0f));
+        for (int tick = 0; tick < 5; tick++) {
+            stepFixedWing(solver, tick,
+                    VehicleInput.axes(tick, 0.8f, 1f, 0f, 0f, false).withBodyAxes(), 64.0);
+        }
+        return Math.abs(solver.yaw());
+    }
+
+    /** Native-mode hands-off recovery from a 35-degree bank; full auto-level recovers fastest. */
+    private static double advancedAutoLevel(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                150.0, 64.0);
+        solver.restore(flightState(150.0, 15.0, 0f, 35f));
+        for (int tick = 0; tick < 20; tick++) {
+            stepFixedWing(solver, tick, new VehicleInput(tick, 0.5f, 0f, 0f, false), 64.0);
+        }
+        return Math.abs(solver.roll());
+    }
+
+    /** Native-mode 40-degree bank, stick centered; full coordination must turn noticeably faster. */
+    private static double advancedCoordTurn(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                150.0, 64.0);
+        solver.restore(flightState(150.0, 15.0, 0f, 40f));
+        for (int tick = 0; tick < 20; tick++) {
+            stepFixedWing(solver, tick, new VehicleInput(tick, 0.5f, 0f, 0f, false), 64.0);
+        }
+        return Math.abs(solver.yaw());
+    }
+
+    /** Native-mode hands-off cruise at 0.85 x reference speed; full auto-trim must reduce sink. */
+    private static double advancedAutoTrim(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                100.0, 64.0);
+        solver.restore(flightState(100.0, 12.75, 0f, 0f));
+        for (int tick = 0; tick < 30; tick++) {
+            stepFixedWing(solver, tick, new VehicleInput(tick, 0.6f, 0f, 0f, false), 64.0);
+        }
+        return solver.vy() * 20.0;
+    }
+
+    /**
+     * Native-mode slow flight at 0.55 x reference speed, full pull for 20 ticks. Turning the AoA
+     * cushion off (axis -1, which also widens the stall margin) must allow a higher peak AoA.
+     */
+    private static double advancedAoaCushion(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                150.0, 64.0);
+        // 0.55 x reference speed (8.25 m/s) entering at 5 degrees of AoA, full pull for 20 ticks:
+        // the +1 guard engages before the stall while -1 removes the cushion and widens the margin.
+        solver.restore(flightState(150.0, 8.25, -5f, 0f));
+        double peak = 0.0;
+        for (int tick = 0; tick < 20; tick++) {
+            stepFixedWing(solver, tick, new VehicleInput(tick, 0.8f, 0f, -1f, false), 64.0);
+            peak = Math.max(peak, Math.abs(solver.aeroState().aoaDeg()));
+        }
+        return peak;
+    }
+
+    private static VehiclePhysicsState flightState(double y, double speedMps, float pitch,
+                                                   float roll) {
+        return flightState(y, 0.0, 0.0, speedMps, pitch, roll);
+    }
+
+    private static VehiclePhysicsState flightState(double y, double vxMps, double vyMps,
+                                                   double vzMps, float pitch, float roll) {
+        return new VehiclePhysicsState(0.0, y, 0.0, vxMps / 20.0, vyMps / 20.0, vzMps / 20.0,
+                0f, pitch, roll, 1f, 1f, 0f, 100f, 100f, 100f, 100f, false, true, false,
+                0f, 0f, 0f);
+    }
+
+    private static void stepFixedWing(AirPhysicsSolver solver, int tick, VehicleInput control,
+                                      double groundY) {
+        solver.step(new VehiclePhysicsInput(control, true, false, false, groundY, false, 0f));
+    }
+
+    private static double[] presetTrajectory(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                140.0, 64.0);
+        solver.restore(flightState(140.0, 15.0, 0f, 0f));
+        for (int tick = 0; tick < 60; tick++) {
+            stepFixedWing(solver, tick, new VehicleInput(tick, 1f, 0.35f, 0f, false), 64.0);
+        }
+        return new double[] {solver.x(), solver.y(), solver.z(), solver.yaw(), solver.pitch(),
+                solver.roll(), solver.speedMetersPerSecond()};
+    }
+
+    private static double presetTopSpeed(EffectiveAirPhysics effective) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, effective,
+                160.0, 64.0);
+        solver.restore(flightState(160.0, 10.0, 0f, 0f));
+        for (int tick = 0; tick < 160; tick++) {
+            stepFixedWing(solver, tick, new VehicleInput(tick, 1f, 0f, 0f, false), 64.0);
+        }
+        return solver.speedMetersPerSecond();
+    }
+
+    private record AdvancedAxisCase(int axis, String name, String probe, Direction direction,
+                                    double minRelative, double minAbsolute) {
     }
 
     private static VehicleDefinition airDefinition(String flightProfile) {

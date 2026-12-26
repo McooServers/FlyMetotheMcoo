@@ -281,8 +281,9 @@ public final class FixedWingAeroModel {
             double maxBank = Math.min(60.0, 25.0 + config.rollResponse() * 70.0);
             double bankTarget = rollInput * maxBank;
             double bankError = bankTarget - roll;
+            double level = config.assistAutoLevel();
             double bankGain = Math.abs(rollInput) > 1.0E-4 ? 0.12
-                    : 0.09 * (0.4 + 0.6 * config.assistAutoLevel());
+                    : 0.09 * (level <= 0.0 ? 0.0 : (1.25 * level / (level + 0.25)));
             targetRoll = clamp(bankError * bankGain, -maxRollRate * authority,
                     maxRollRate * authority);
             targetPitch = pitchInput * maxPitchRate * authority;
@@ -299,14 +300,22 @@ public final class FixedWingAeroModel {
                         -2.0, config.stallAoaDeg() * 0.80);
                 targetPitch -= (targetAoa - alpha) * config.assistAutoTrim() * 0.20;
             }
-            // (2) angle-of-attack cushion: bleed off excessive nose-up before the stall.
-            double cushionStart = config.stallAoaDeg() * 0.65;
-            if (alpha > cushionStart) {
-                double urgency = clamp((alpha - cushionStart)
-                        / Math.max(1.0, config.stallAoaDeg() - cushionStart), 0.0, 1.0);
-                targetPitch += urgency * config.assistAoaCushion() * 0.30;
-                if (pitchInput < 0f) {
-                    targetPitch *= 1.0 - 0.45 * urgency;
+            // (2) angle-of-attack cushion: bleed off excessive nose-up before the stall. At
+            // cushion == 0 (disabled by tuning) the pilot keeps raw unrestricted pull. Values
+            // above the stock band (0.85) unlock a progressively earlier, smooth soft guard so
+            // maxing the assist slider noticeably caps slow-flight AoA without violent porpoising.
+            double cushion = config.assistAoaCushion();
+            if (cushion > 1.0E-4) {
+                double strongCushion = clamp((cushion - 0.85) / 0.15, 0.0, 1.0);
+                double cushionStart = config.stallAoaDeg() * (0.65 - 0.25 * strongCushion);
+                if (alpha > cushionStart) {
+                    double urgency = clamp((alpha - cushionStart)
+                            / Math.max(1.0, config.stallAoaDeg() - cushionStart), 0.0, 1.0);
+                    targetPitch += urgency * cushion * (0.30 + 1.50 * strongCushion);
+                    if (pitchInput < 0f) {
+                        targetPitch *= Math.max(0.0,
+                                1.0 - urgency * cushion * (0.45 + 0.55 * strongCushion));
+                    }
                 }
             }
             // (3) hidden coordinated turn: yaw with the bank instead of skidding sideways.
