@@ -8,11 +8,11 @@ import dev.flymetothemcoo.core.ia.VehicleStat;
  * handbrake/coast forces, the unified four-wheel drive / LSD traction path, water drag, speed
  * clamp and standstill convergence.
  *
- * <p>Stage 3 converges every vehicle onto a single drivetrain force path: throttle acceleration
- * is always resolved through {@link DriveForces} with the resolved
+ * <p>Every vehicle uses one drivetrain force path: throttle acceleration is always resolved
+ * through {@link DriveForces} with the resolved
  * {@link GroundResolvedConfig#effectiveDrivetrain()} layout and calibrated friction envelope.
- * The pre-Stage-3 scalar acceleration + {@code 0.50} overlay is gone. All results are written to
- * pre-allocated scratch fields so the 20 Hz tick stays allocation-free.</p>
+ * All results are written to pre-allocated scratch fields so the 20 Hz tick stays
+ * allocation-free.</p>
  */
 final class GroundLongitudinalModel {
     private static final float TICKS_PER_SECOND = 20.0f;
@@ -231,8 +231,8 @@ final class GroundLongitudinalModel {
                     if (poweredHandbrake) {
                         // Partial drive while the rear tyres are deliberately sliding: enough to
                         // hold a long, linked drift, never enough to overpower the handbrake drag.
-                        // The drift scrub path keeps the legacy low-power floor so linked slides
-                        // feel identical before and after the single-track convergence.
+                        // The drift scrub path keeps its low-power floor so linked slides keep
+                        // the calibrated feel on the single-track drivetrain path.
                         driveDemand = config.acceleration() * throttle * 0.35
                                 * Math.max(0.15f, effectivePower) * tractionScale
                                 * tuning.torqueCurveFactor(speedRatio(config, forwardSpeed));
@@ -272,9 +272,9 @@ final class GroundLongitudinalModel {
         double serviceBrake = footDecel + (driftHandling ? directionalBrake : 0);
         double spinBrake = Math.max(footDecel, -throttle * config.braking() * tractionScale);
 
-        // Stage 3 unified single-track drivetrain path. Every vehicle (authored layout or legacy
-        // default AWD) resolves one DriveForces request; the calibrated envelope covers the
-        // requested acceleration and the drive scale maps delivered force back to acceleration.
+        // Single-track drivetrain path. Every vehicle (authored layout or legacy default AWD)
+        // resolves one DriveForces request; the calibrated envelope covers the requested
+        // acceleration and the drive scale maps delivered force back to acceleration.
         if (spinning) {
             float demand = powered && spinBrake == 0 && !handbrakePedal
                     ? config.acceleration() * Math.max(0, throttle) : 0f;

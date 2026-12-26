@@ -136,7 +136,15 @@ public record GroundPhysicsConfig(
     public static final float RACE_LAUNCH_SPEED_RATIO = 0.48f;
     public static final float OFFROAD_LAUNCH_SPEED_RATIO = 0.30f;
 
-    /** One wheel position in vehicle-local space (blocks). */
+    /**
+     * One wheel position in vehicle-local space (blocks).
+     *
+     * <p>Signs shared with the ground solver and {@link DriftDynamics}: {@code +X} is the
+     * vehicle's right side (FL/RL use negative X, FR/RR positive X in the canonical FL, FR, RL,
+     * RR order), {@code +Z} points forward and {@code +Y} points up. {@link DriftDynamics} flips
+     * X into its internal left-positive velocity basis; the authored values are never
+     * reinterpreted.</p>
+     */
     public record WheelPosition(float x, float y, float z) {
         public WheelPosition {
             requireRange("wheelPositions.x", x, -32f, 32f);

@@ -98,11 +98,16 @@ final class VehicleCollisionResolver {
         query.setLevel(level);
         runtime.ground().setCollisionLevel(level);
         if (definition.isGround() && ground != null) {
+            // GROUND owns the sub-stepped move resolver, including step-ups and impact damage.
             runtime.ground().resolveGroundMove(level, previousX, previousY, previousZ,
                     previousYaw, previousVy, wasOnGround, fallHeight, nextX, nextY, nextZ,
                     width, height);
             return;
         }
+        // Legacy swept/step fallback: reachable in production only by AIR definitions. Every
+        // constructed GROUND definition carries a non-null ground config and returned above;
+        // the isGround() guards below stay as a defensive no-regression path for definitions
+        // built without effective ground physics.
         boolean profiled = VehicleRuntimeProfiler.enabled();
         long collisionStart = profiled ? System.nanoTime() : 0L;
         SweptBlockCollision.resolve(query, query,

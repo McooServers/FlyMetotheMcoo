@@ -8,11 +8,11 @@ import java.util.List;
  * resolution, ground snapping/falling/step arc, step-top snap, terrain attitude and suspension
  * coordination plus wheel spin / dynamic body pitch-roll filters.
  *
- * <p>Stage 2 deduplication: the original solver sanitized and sorted the four wheel heights three
- * times per tick (support height, attitude, suspension). All three only depend on the immutable
- * {@link GroundTerrainSample} and the configured step height, so a single reusable
- * {@link GroundContactFrame} is built at the start of {@link #updateGroundContact} and reused. The
- * sanitized values, comparisons and arithmetic are unchanged.</p>
+ * <p>Single-filter contact frame: support height, attitude and suspension all depend only on
+ * the immutable {@link GroundTerrainSample} and the configured step height, so one reusable
+ * {@link GroundContactFrame} is sanitized and sorted at the start of {@link #updateGroundContact}
+ * and shared by all three consumers. The sanitized values, comparisons and arithmetic are
+ * unchanged.</p>
  */
 final class GroundTerrainContact {
     private static final float SECONDS_PER_TICK = 0.05f;
@@ -35,10 +35,6 @@ final class GroundTerrainContact {
         this.suspension = suspension;
     }
 
-    GroundSuspensionDynamics suspension() {
-        return suspension;
-    }
-
     void updateGroundContact(GroundPhysicsState state, GroundResolvedConfig resolved,
                              GroundTerrainSample sample, double maxAltitudeY) {
         GroundPhysicsConfig config = resolved.raw();
@@ -49,17 +45,7 @@ final class GroundTerrainContact {
             supportY = state.y;
         }
         double heightAboveSupport = state.y - supportY;
-        if (Double.isFinite(state.stepClimbTargetY)) {
-            double rise = Math.min(config.climbSpeed(),
-                    Math.max(0.0, state.stepClimbTargetY - state.y));
-            state.y += rise;
-            state.velocityY = 0.0;
-            state.onGround = true;
-            if (Math.abs(state.y - state.stepClimbTargetY) <= 1.0E-4) {
-                state.y = state.stepClimbTargetY;
-                state.stepClimbTargetY = Double.NaN;
-            }
-        } else if (heightAboveSupport > GROUND_SNAP_MARGIN) {
+        if (heightAboveSupport > GROUND_SNAP_MARGIN) {
             state.onGround = false;
             state.velocityY = Math.max(state.velocityY - GRAVITY_PER_TICK, -MAX_FALL_SPEED);
             state.y += state.velocityY;
@@ -110,7 +96,6 @@ final class GroundTerrainContact {
             state.y = targetY;
             state.velocityY = 0.0;
             state.onGround = true;
-            state.stepClimbTargetY = Double.NaN;
             suspension.applyVerticalImpulse(rise);
         }
     }
@@ -122,8 +107,8 @@ final class GroundTerrainContact {
             frame.clear();
             return;
         }
-        double[] heights = state.wheelHeights;
-        double[] sorted = state.wheelHeightsSorted;
+        double[] heights = frame.heights();
+        double[] sorted = frame.sorted();
         heights[0] = sample.flHeight();
         heights[1] = sample.frHeight();
         heights[2] = sample.rlHeight();
@@ -165,13 +150,13 @@ final class GroundTerrainContact {
      */
     private double resolveSupportHeight(GroundPhysicsState state, GroundResolvedConfig resolved,
                                         GroundTerrainSample sample) {
-        if (!sample.hasFourWheelHeights()) {
+        GroundContactFrame frame = state.contactFrame;
+        if (!frame.hasFourWheel()) {
             return sample.flHeight();
         }
-        double[] heights = state.wheelHeights;
-        double highest = heights[0];
-        for (int index = 1; index < heights.length; index++) {
-            highest = Math.max(highest, heights[index]);
+        double highest = frame.height(0);
+        for (int index = 1; index < 4; index++) {
+            highest = Math.max(highest, frame.height(index));
         }
         double riseLimit = resolved.raw().stepHeight() + CLIMB_MARGIN;
         if (highest - state.y <= riseLimit) {
@@ -179,7 +164,7 @@ final class GroundTerrainContact {
         }
         // Lower middle value, not the mean of the two middles: an axle pair on the step must
         // never raise the body by half a step while the other pair is still on the ground.
-        double lowestMiddle = state.wheelHeightsSorted[1];
+        double lowestMiddle = frame.sortedAt(1);
         if (lowestMiddle - state.y > riseLimit) {
             // Even the most conservative wheel is above the allowed climb: there is no usable
             // support surface under this body (all sampled columns are wall tops). Returning the
@@ -189,13 +174,12 @@ final class GroundTerrainContact {
         return lowestMiddle;
     }
 
-    void updateAttitude(GroundPhysicsState state, GroundResolvedConfig resolved,
-                        GroundTerrainSample sample) {
+    void updateAttitude(GroundPhysicsState state, GroundResolvedConfig resolved) {
         GroundPhysicsConfig config = resolved.raw();
         float terrainPitchTarget = 0f;
         float terrainRollTarget = 0f;
-        if (state.onGround && sample.hasFourWheelHeights()) {
-            double[] heights = state.wheelHeights;
+        if (state.onGround && state.contactFrame.hasFourWheel()) {
+            double[] heights = state.contactFrame.heights();
             double front = (heights[0] + heights[1]) * 0.5;
             double rear = (heights[2] + heights[3]) * 0.5;
             double left = (heights[0] + heights[2]) * 0.5;
@@ -219,14 +203,13 @@ final class GroundTerrainContact {
                 -config.maxRollDeg(), config.maxRollDeg());
     }
 
-    void updateSuspension(GroundPhysicsState state, GroundResolvedConfig resolved,
-                          GroundTerrainSample sample) {
+    void updateSuspension(GroundPhysicsState state, GroundResolvedConfig resolved) {
         GroundPhysicsConfig config = resolved.raw();
         List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
-        if (!sample.hasFourWheelHeights()) {
+        if (!state.contactFrame.hasFourWheel()) {
             suspension.relaxWheels();
         } else {
-            double[] heights = state.wheelHeights;
+            double[] heights = state.contactFrame.heights();
             if (!suspension.isSeeded()) {
                 suspension.seed(heights, state.y, wheels);
             }

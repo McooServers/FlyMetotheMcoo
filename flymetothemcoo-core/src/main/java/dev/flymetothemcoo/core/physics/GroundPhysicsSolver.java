@@ -10,12 +10,14 @@ import dev.flymetothemcoo.core.ia.VehicleProperties;
 /**
  * Server-authoritative ground vehicle solver ({@code VEHICLE_PACK_SPEC.md} §9.3).
  *
- * <p>Stage 1-2: thin orchestration shell and compatibility facade over seven single-direction
- * package-private collaborators: {@link GroundResolvedConfig}, {@link GroundPhysicsState},
- * {@link GroundSteeringRack}, {@link GroundLongitudinalModel}, {@link GroundAxleDynamics},
- * {@link GroundTerrainContact} and {@link GroundTelemetryProjector}. All handling is config
- * driven; no branch checks a vehicle id or profile name. Internal speed math is in metres per
- * second and the authoritative position integrates {@code m/s * 0.05} into blocks/tick.</p>
+ * <p>Thin orchestration shell and compatibility facade over single-direction package-private
+ * collaborators: {@link GroundResolvedConfig}, {@link GroundPhysicsState},
+ * {@link GroundContactFrame}, {@link GroundHandlingMode}, {@link GroundSteeringRack},
+ * {@link GroundLongitudinalModel}, {@link GroundAxleDynamics}, {@link GroundTerrainContact} and
+ * {@link GroundTelemetryProjector}. All handling is config driven through one single-track
+ * drivetrain path and one explicit {@link GroundHandlingMode} state machine; no branch checks a
+ * vehicle id or profile name. Internal speed math is in metres per second and the authoritative
+ * position integrates {@code m/s * 0.05} into blocks/tick.</p>
  */
 public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private static final float TICKS_PER_SECOND = 20.0f;
@@ -95,7 +97,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     @Override
     public void step(VehiclePhysicsInput input) {
         state.beginTick();
-        VehicleInput control = input.control() == null ? VehicleInput.idle(0) : input.control();
+        // VehiclePhysicsInput normalizes a null control to idle in its canonical constructor.
+        VehicleInput control = input.control();
         float throttle = GroundPhysicsState.clamp(control.throttle(), -1f, 1f);
         float rawSteer = GroundPhysicsState.clamp(control.steer(), -1f, 1f);
         boolean brakePedal = control.brake();
@@ -148,7 +151,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double rearSurface = GroundPhysicsState.clamp((1 - (1 - sample.rearGrip())
                 * config.surfaceFrictionSensitivity()) * tuning.rearGripScale(), .12, 1.3);
         double advancedGripAverage = (tuning.frontGripScale() + tuning.rearGripScale()) * 0.5;
-        // One grip formula for both transport channels: the drift flag never switches it.
+        // One grip formula for every handling mode: the transport drift flag never switches it.
         double surfaceGripMultiplier = GroundPhysicsState.clamp(
                 customTires || looseSurface ? (frontSurface + rearSurface) * .5
                         : GroundAxleDynamics.surfaceGripMultiplier(config, surfaceFriction)
@@ -186,8 +189,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 axle.yawRateDeg(), surfaceGripMultiplier, axle.driveOverspeed());
         contact.updateGroundContact(state, resolved, sample, maxAltitudeY);
         axle.integratePosition(state);
-        contact.updateAttitude(state, resolved, sample);
-        contact.updateSuspension(state, resolved, sample);
+        contact.updateAttitude(state, resolved);
+        contact.updateSuspension(state, resolved);
 
         if (hasControl) {
             state.pressingX.update(rawSteer);
@@ -341,13 +344,6 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 + state.velocityZ * Math.cos(yawRadians)) * TICKS_PER_SECOND;
         if (state.y != previousY) {
             suspension.applyVerticalImpulse(state.y - previousY);
-        }
-    }
-
-    /** Starts a cosine-eased climb toward the given support top. */
-    public void beginStepClimb(double targetY) {
-        if (Double.isFinite(targetY) && targetY > state.y) {
-            state.stepClimbTargetY = targetY;
         }
     }
 

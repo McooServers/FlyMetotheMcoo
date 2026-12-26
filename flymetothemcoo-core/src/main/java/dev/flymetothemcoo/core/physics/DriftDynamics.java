@@ -1,6 +1,20 @@
 package dev.flymetothemcoo.core.physics;
 
-/** Arcade axle model. Local +X is left, positive yaw turns right. Speeds in m/s. */
+/**
+ * Arcade axle model for the DRIFT/SPIN handling states. Speeds are in m/s and {@link #rate} is
+ * in degrees/s.
+ *
+ * <p><b>Local axis sign convention (no calculation changes):</b> authored
+ * {@link GroundPhysicsConfig.WheelPosition} coordinates use {@code +X = vehicle right} and
+ * {@code +Z = forward} (canonical wheel order FL, FR, RL, RR). This model's velocity basis
+ * {@code (forward, side)} has {@code +X = vehicle left} and {@code +Z = forward}:
+ * {@link #stepSpin} flips pack X via {@code x = -patch.x()}, so {@code side} is positive toward
+ * local +X (left). Positive yaw rate / {@code omega} turns right (clockwise from above),
+ * matching the solver's {@code yaw += rate * dt}. {@link WheelFeedback#solveContacts} consumes
+ * the pack X value directly ({@code rolling -= omega * patch.x()}) with the same positive-right
+ * omega. The sign flip is therefore confined to this class and never changes the meaning of
+ * authored wheel positions.</p>
+ */
 final class DriftDynamics {
     private static final double SPIN_ANGLE = Math.toRadians(78);
     private static final double MIN_SPIN_SPEED = 8.0;

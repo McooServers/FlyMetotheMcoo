@@ -61,7 +61,6 @@ final class GroundPhysicsState {
     boolean launching;
     float launchCharge;
     int turnSignalTicks;
-    double stepClimbTargetY = Double.NaN;
     double drivetrainYawRateDeg;
     double driftYawRateDeg;
     final double[] wheelHeights = new double[4];
@@ -113,7 +112,6 @@ final class GroundPhysicsState {
         double yawRadians = Math.toRadians(yaw);
         lastForwardSpeedMps = (velocityX * -Math.sin(yawRadians)
                 + velocityZ * Math.cos(yawRadians)) * TICKS_PER_SECOND;
-        stepClimbTargetY = Double.NaN;
         launching = false;
         launchCharge = 0f;
         turnSignalTicks = 0;

@@ -6,13 +6,13 @@ import java.util.List;
  * Immutable, pre-resolved hot-path view of a {@link GroundPhysicsConfig}.
  *
  * <p>The solver only needs the authored config, its non-null effective advanced tuning, the
- * resolved drivetrain layout (with a neutral default for legacy packs), the Stage 3 calibrated
+ * resolved drivetrain layout (with a neutral default for legacy packs), the calibrated
  * drive/friction envelope and the four axle-midpoint geometry anchors while stepping. Resolving
- * those once per config (constructor and {@link GroundPhysicsSolver#reconfigure}) keeps the 20 Hz
- * tick free of list lookups and null checks, and ensures a hot reload of {@code wheelPositions}
- * refreshes the cached anchors immediately.</p>
+ * those once per config (constructor and {@link GroundPhysicsSolver#reconfigure}) keeps the
+ * 20 Hz tick free of list lookups and null checks, and ensures a hot reload of
+ * {@code wheelPositions} refreshes the cached anchors immediately.</p>
  *
- * <p>Stage 3 removes the {@code drivetrain == null} physics fork: a pack that never authored
+ * <p>There is no {@code drivetrain == null} physics fork: a pack that never authored
  * {@code ground.drivetrain} resolves to the neutral default AWD ({@code frontTorqueRatio = 0.5},
  * open differential) for every internal force calculation, while
  * {@link GroundPhysicsConfig#drivetrain()} stays {@code null} and
@@ -23,12 +23,11 @@ final class GroundResolvedConfig {
     private static final DriveLayout DEFAULT_DRIVETRAIN = DriveLayout.awd(0.5f, 0f, 0f);
 
     /**
-     * Calibrated single-track drive envelope gain. The pre-Stage-3 drivetrain overlay added a
-     * second 0.50-scaled force layer on top of the scalar model. A clutch-type limited-slip
-     * differential is the authored traction envelope that carried that extra torque in the real
-     * packs, so the unified path scales its delivered force back to the proven Stage 2 feel; an
-     * open/default layout keeps the exact historical 1.0 gain. Derived only from the numeric
-     * LSD fields (no vehicle id or profile branch).
+     * Calibrated single-track drive envelope gain. A clutch-type limited-slip differential is
+     * the authored traction envelope of the real packs, so the single-track path scales its
+     * delivered force by the resolved LSD strength; an open/default layout keeps the exact
+     * neutral 1.0 gain. Derived only from the numeric LSD fields (no vehicle id or profile
+     * branch).
      */
     private static final float DRIVE_FORCE_GAIN = 0.60f;
 
@@ -85,9 +84,9 @@ final class GroundResolvedConfig {
     }
 
     /**
-     * Low-power torque floor paired with the drive-force gain: the calibrated pack must not lose
-     * its Stage 2 launch response while engine power is still smoothing in, so the floor rises
-     * with the same clutch-pack strength (0.15 neutral / 0.75 at full calibration).
+     * Low-power torque floor paired with the drive-force gain: the calibrated pack must keep its
+     * launch response while engine power is still smoothing in, so the floor rises with the same
+     * clutch-pack strength (0.15 neutral / 0.75 at full calibration).
      */
     private static float computeDrivePowerFloor(float driveForceScale) {
         return (float) Math.max(0.15, Math.min(0.85, 0.15 + (driveForceScale - 1.0)));
@@ -137,7 +136,7 @@ final class GroundResolvedConfig {
         return effectiveDrivetrain;
     }
 
-    /** Stage 3 calibrated force-to-acceleration gain for the unified single-track path. */
+    /** Calibrated force-to-acceleration gain for the single-track path. */
     float driveForceScale() {
         return driveForceScale;
     }
@@ -150,11 +149,6 @@ final class GroundResolvedConfig {
     /** Calibrated low-power drive floor paired with {@link #driveForceScale()}. */
     float drivePowerFloor() {
         return drivePowerFloor;
-    }
-
-    /** Compatibility alias for the non-null effective drivetrain. */
-    DriveLayout drivetrain() {
-        return effectiveDrivetrain;
     }
 
     double frontX() {

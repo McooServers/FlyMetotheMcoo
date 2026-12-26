@@ -4,13 +4,16 @@ package dev.flymetothemcoo.core.physics;
  * Steering-rack input shaping: deadzone, crisp turn-in curve, release inertia/recentre,
  * bounded countersteer unwind and collision-clipped decay.
  *
- * <p>Extracted mechanically from the original solver. Every float operation keeps the exact
+ * <p>The rack applies a faster {@link #DRIFT_TURN_IN_POWER}-order turn-in response while
+ * physical drift intent is active and the {@link #TURN_IN_BITE_POWER}-order curve otherwise
+ * (one shared rack input for every handling mode). Every float operation keeps the exact
  * historical order so {@code GroundSteeringCrispnessTest} and the golden trajectories stay
  * bit-compatible.</p>
  */
 final class GroundSteeringRack {
     private static final int TURN_IN_BITE_POWER = 5;
-    private static final int SPORT_TURN_IN_POWER = 3;
+    /** Turn-in curve power for the active drift rack; faster bite than the grip curve. */
+    private static final int DRIFT_TURN_IN_POWER = 3;
     private static final float RELEASE_INERTIA_RESPONSE = 0.10f;
     private static final float RELEASE_RESPONSE_GAIN = 1.45f;
     private static final float RELEASE_RESPONSE_MIN = 0.48f;
@@ -20,16 +23,10 @@ final class GroundSteeringRack {
     private static final float UNWIND_STEP_MAX = 0.62f;
 
     private float steerInput;
-    private boolean driftAssist;
 
     /** Deadzone-shaped steering request for this tick (read by the lamp projector). */
     float steerInput() {
         return steerInput;
-    }
-
-    /** True when the drift rack rules apply this tick (physical handbrake or drift request). */
-    boolean driftAssist() {
-        return driftAssist;
     }
 
     void update(GroundPhysicsState state, GroundResolvedConfig resolved,
@@ -38,7 +35,6 @@ final class GroundSteeringRack {
         GroundPhysicsConfig config = resolved.raw();
         GroundEffectiveTuning tuning = resolved.effective();
         steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
-        this.driftAssist = driftAssist;
         float baseResponse = clamp(config.steeringSmoothing() * tuning.steeringResponseScale(),
                 0.01f, 1f);
         float response = baseResponse;
@@ -46,7 +42,7 @@ final class GroundSteeringRack {
         boolean releasing = steerInput == 0f;
         if (hasControl && state.onGround && !inWater && !input.inLava() && !state.reversing) {
             if (driftAssist) {
-                response = turnInResponse(baseResponse, SPORT_TURN_IN_POWER);
+                response = turnInResponse(baseResponse, DRIFT_TURN_IN_POWER);
             } else if (releasing) {
                 response = state.releaseTicks == 0
                         ? RELEASE_INERTIA_RESPONSE : releaseResponse(baseResponse);
