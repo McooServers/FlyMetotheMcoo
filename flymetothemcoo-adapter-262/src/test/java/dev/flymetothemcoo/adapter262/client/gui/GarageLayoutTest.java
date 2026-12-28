@@ -321,7 +321,8 @@ class GarageLayoutTest {
     void workshopModalsNeverCallUnsafeHiOrePushClip() throws IOException {
         Path guiDir = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/gui");
         for (String file : List.of("AppearancePreviewPanel.java", "WorkshopPresetWidgets.java",
-                "VehicleAppearanceModal.java", "VehicleTuningModal.java")) {
+                "VehicleAppearanceModal.java", "VehicleTuningModal.java",
+                "TuningTelemetryPanel.java", "VehicleStatsModal.java")) {
             for (String line : Files.readAllLines(guiDir.resolve(file))) {
                 String trimmed = line.trim();
                 if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
@@ -357,6 +358,43 @@ class GarageLayoutTest {
         assertEquals(1.85f, GarageWidget.titleScale(false, true), 1.0E-4f);
         assertTrue(AboutTabBuilder.TITLE_BLOCK_HEIGHT >= 9f * AboutTabBuilder.TITLE_SCALE + 6f,
                 "Minecraft Ten title row must leave clear breathing room above the version line");
+    }
+
+    @Test
+    void tuningHoverIndexAndStatsRadarProfileStayNormalizedAndBounded() {
+        assertEquals(0, TuningTelemetryPanel.sampleIndexForX(10f, 34f, 260f, 28));
+        assertEquals(0, TuningTelemetryPanel.sampleIndexForX(34f, 34f, 260f, 28));
+        assertEquals(27, TuningTelemetryPanel.sampleIndexForX(294f, 34f, 260f, 28));
+        assertEquals(27, TuningTelemetryPanel.sampleIndexForX(500f, 34f, 260f, 28));
+        assertEquals(14, TuningTelemetryPanel.sampleIndexForX(164f, 34f, 260f, 28));
+
+        assertTrue(VehicleStatsModal.WIDTH < 800f && VehicleStatsModal.HEIGHT < 450f,
+                "stats modal must fit inside the 800x450 design canvas");
+        TuningStockView groundStock = new TuningStockView(
+                28f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);
+        DefView ground = defView("GROUND", "GROUND_BASIC", groundStock);
+        var groundSnap = dev.flymetothemcoo.core.physics.TuningTelemetrySimulator.simulateFromView(
+                ground, dev.flymetothemcoo.core.physics.VehicleTuning.STOCK);
+        VehicleStatsModal.RadarProfile groundProfile =
+                VehicleStatsModal.computeRadarProfile(ground, groundSnap);
+        assertEquals(5, groundProfile.labels().length);
+        for (int i = 0; i < 5; i++) {
+            assertTrue(groundProfile.stockNorm()[i] >= 0.14f && groundProfile.stockNorm()[i] <= 1f);
+            assertTrue(groundProfile.tunedNorm()[i] >= 0.14f && groundProfile.tunedNorm()[i] <= 1f);
+        }
+
+        TuningStockView airStock = new TuningStockView(
+                120f, 1f, 6.0f, 3.5f, 0.97f, 30f, 0.02f, 20f);
+        DefView air = defView("AIR", "AIRPLANE", airStock);
+        var airSnap = dev.flymetothemcoo.core.physics.TuningTelemetrySimulator.simulateFromView(
+                air, dev.flymetothemcoo.core.physics.VehicleTuning.STOCK);
+        VehicleStatsModal.RadarProfile airProfile =
+                VehicleStatsModal.computeRadarProfile(air, airSnap);
+        assertEquals(5, airProfile.labels().length);
+        for (int i = 0; i < 5; i++) {
+            assertTrue(airProfile.stockNorm()[i] >= 0.14f && airProfile.stockNorm()[i] <= 1f);
+            assertTrue(airProfile.tunedNorm()[i] >= 0.14f && airProfile.tunedNorm()[i] <= 1f);
+        }
     }
 
     @Test

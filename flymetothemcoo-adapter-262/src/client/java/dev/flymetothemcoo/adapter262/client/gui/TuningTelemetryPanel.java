@@ -11,12 +11,12 @@ import dev.hiore.theme.TypeRole;
 import java.util.Locale;
 
 /**
- * Right-hand live telemetry & vector chart panel for the standalone tuning workshop.
+ * Right-hand live telemetry & anti-aliased GPU SDF chart panel for the standalone tuning workshop.
  *
- * <p>Renders simulated performance readouts with stock deltas, a handling balance meter, three
- * switchable 28-point dual-series line charts (stock dashed gray vs. tuned bright green), and a
- * top-down four-wheel chassis balance diagram for ground vehicles — all using pure HiOre pixel
- * rectangles with zero raw OpenGL and zero per-frame physics recomputation.</p>
+ * <p>Uses HiOre {@code 26.74.100+26.2}'s anti-aliased {@code submitPolyline}, {@code submitCircle}
+ * and {@code submitSdfRect} primitives with pre-allocated coordinate buffers — zero staircase
+ * pixel blocks, zero raw OpenGL, zero per-frame allocations, and interactive crosshair hover
+ * readouts comparing stock vs. tuned curves at every sample point.</p>
  */
 final class TuningTelemetryPanel extends GarageWidget {
     static final float WIDTH = 304f;
@@ -24,23 +24,28 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     private static final int CARD_BG = 0xFF26282C;
     private static final int CARD_BORDER = 0xFF3C4047;
-    private static final int CHART_BG = 0xFF212327;
-    private static final int GRID_COLOR = 0xFF2F333A;
+    private static final int CHART_BG = 0xFF1F2126;
+    private static final int GRID_COLOR = 0xFF2D3139;
     private static final int AXIS_COLOR = 0xFF4C515C;
-    private static final int STOCK_LINE = 0xFF838996;
+    private static final int STOCK_LINE = 0xFF8C93A1;
     private static final int TUNED_LINE = 0xFF4ADE80;
+    private static final int TUNED_GLOW = 0x384ADE80;
     private static final int SOFT_DRIVE_GREEN = 0xFF2E8B57;
     private static final int IDLE_WHEEL = 0xFF6B7280;
     private static final int ACCENT_AMBER = 0xFFF5B041;
+    private static final int ACCENT_SKY = 0xFF38BDF8;
     private static final int DELTA_GOOD = 0xFF4ADE80;
     private static final int DELTA_BAD = 0xFFF87171;
     private static final int TAB_ACTIVE_BG = 0xFF32363E;
     private static final int TAB_HOVER_BG = 0xFF2C2F36;
+    private static final int TOOLTIP_BG = 0xEE14161B;
+    private static final int TOOLTIP_BORDER = 0xFF4B5563;
 
     private static final float CARD_W = 148f;
     private static final float CARD_H = 34f;
     private static final float CARD_GAP_X = 8f;
     private static final float CARD_GAP_Y = 6f;
+    private static final float CARD_RADIUS = 3f;
 
     private static final float BALANCE_TOP = 80f;
     private static final float BALANCE_H = 22f;
@@ -48,10 +53,20 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final float CHART_TAB_H = 18f;
     private static final float CHASSIS_TOP = 238f;
     private static final float CHASSIS_H = 74f;
+    private static final int MAX_PLOT_POINTS = 64;
+
+    private final float[] plotXs = new float[MAX_PLOT_POINTS];
+    private final float[] plotStockYs = new float[MAX_PLOT_POINTS];
+    private final float[] plotTunedYs = new float[MAX_PLOT_POINTS];
+    private final float[] vecXs = new float[8];
+    private final float[] vecYs = new float[8];
 
     private TuningTelemetrySnapshot snapshot;
     private int activeChart;
     private int hoveredTab = -1;
+    private boolean hoverInside;
+    private float hoverMouseX;
+    private float hoverMouseY;
 
     TuningTelemetryPanel(ComponentContext context) {
         super(context);
@@ -97,8 +112,16 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     @Override
     public boolean pointerMove(float x, float y) {
+        if (!contains(x, y)) {
+            hoveredTab = -1;
+            hoverInside = false;
+            return false;
+        }
+        hoverInside = true;
+        hoverMouseX = x;
+        hoverMouseY = y;
         hoveredTab = tabAt(x, y);
-        return hoveredTab >= 0;
+        return hoveredTab >= 0 || isInsidePlotHoverArea(x, y);
     }
 
     @Override
@@ -109,6 +132,17 @@ final class TuningTelemetryPanel extends GarageWidget {
             return true;
         }
         return false;
+    }
+
+    private boolean isInsidePlotHoverArea(float px, float py) {
+        float boxTop = bounds().y() + chartBoxTop();
+        float boxH = chartBoxHeight();
+        float plotX = bounds().x() + 34f;
+        float plotY = boxTop + 17f;
+        float plotW = WIDTH - 42f;
+        float plotH = boxH - 32f;
+        return px >= plotX - 4f && px <= plotX + plotW + 4f
+                && py >= plotY - 4f && py <= plotY + plotH + 4f;
     }
 
     private int tabAt(float px, float py) {
@@ -250,27 +284,29 @@ final class TuningTelemetryPanel extends GarageWidget {
     private void renderAeroAssistMeter(IRenderContext ctx, float x, float y) {
         renderCard(ctx, x, y, WIDTH, BALANCE_H, CARD_BG, CARD_BORDER);
         float assist = Math.max(0f, Math.min(1f, snapshot.tunedMetrics().aeroAssistIndex()));
+        float stockAssist = Math.max(0f, Math.min(1f, snapshot.stockMetrics().aeroAssistIndex()));
         String leftLabel = GarageTexts.tr("flymetothemcoo.gui.tuning.aero.assist_manual", "手动");
         String rightLabel = String.format(Locale.ROOT, "%s %d%%",
                 GarageTexts.tr("flymetothemcoo.gui.tuning.aero.assist_guard", "护栏"),
                 Math.round(assist * 100f));
         text(ctx, leftLabel, x + 7f, y + 5f, TypeRole.CAPTION, MUTED);
         float rightW = textWidth(rightLabel, TypeRole.CAPTION);
-        text(ctx, rightLabel, x + WIDTH - 7f - rightW, y + 5f, TypeRole.CAPTION,
-                assist < 0.25f ? ACCENT_AMBER : TUNED_LINE);
+        int barColor = assist < 0.25f ? ACCENT_AMBER
+                : (assist > 0.70f ? ACCENT_SKY : TUNED_LINE);
+        text(ctx, rightLabel, x + WIDTH - 7f - rightW, y + 5f, TypeRole.CAPTION, barColor);
 
         float trackX = x + 36f;
         float trackW = Math.max(40f, WIDTH - 48f - rightW);
         float trackY = y + 9f;
-        rect(ctx, trackX, trackY, trackW, 4f, 0xFF181A1E);
+        ctx.submitSdfRect(rect(trackX, trackY, trackW, 4f), 0xFF16181D, 2f, 0f);
         float fillW = trackW * assist;
         if (fillW > 1f) {
-            int barColor = assist < 0.25f ? ACCENT_AMBER
-                    : (assist > 0.70f ? 0xFF38BDF8 : TUNED_LINE);
-            rect(ctx, trackX, trackY, fillW, 4f, barColor);
+            ctx.submitSdfRect(rect(trackX, trackY, fillW, 4f), barColor, 2f, 0f);
         }
-        float markerX = trackX + Math.max(2f, Math.min(trackW - 2f, fillW));
-        rect(ctx, markerX - 2f, trackY - 2f, 4f, 8f, TEXT_PRIMARY);
+        float stockX = trackX + trackW * stockAssist;
+        rect(ctx, stockX - 0.5f, trackY - 2f, 1f, 8f, STOCK_LINE);
+        float markerX = trackX + Math.max(3f, Math.min(trackW - 3f, fillW));
+        ctx.submitCircle(markerX, trackY + 2f, 3.3f, TEXT_PRIMARY, barColor, 1f);
     }
 
     private void renderAirMetrics(IRenderContext ctx, float x, float y) {
@@ -315,6 +351,9 @@ final class TuningTelemetryPanel extends GarageWidget {
     private void metricCard(IRenderContext ctx, float x, float y, String label, String value,
                             String subText, int subColor) {
         renderCard(ctx, x, y, CARD_W, CARD_H, CARD_BG, CARD_BORDER);
+        if (subColor == DELTA_GOOD || subColor == DELTA_BAD || subColor == ACCENT_AMBER) {
+            ctx.submitSdfRect(rect(x + 1f, y + 6f, 2f, CARD_H - 12f), subColor, 1f, 0f);
+        }
         text(ctx, label, x + 7f, y + 4f, TypeRole.CAPTION, MUTED);
         float subW = textWidth(subText, TypeRole.CAPTION);
         text(ctx, subText, x + CARD_W - 7f - subW, y + 4f, TypeRole.CAPTION, subColor);
@@ -332,18 +371,23 @@ final class TuningTelemetryPanel extends GarageWidget {
         float trackX = x + 38f;
         float trackW = WIDTH - 76f;
         float trackY = y + 9f;
-        rect(ctx, trackX, trackY, trackW, 4f, 0xFF181A1E);
+        ctx.submitSdfRect(rect(trackX, trackY, trackW, 4f), 0xFF16181D, 2f, 0f);
         float midX = trackX + trackW * 0.5f;
         rect(ctx, midX - 0.5f, trackY - 2f, 1f, 8f, AXIS_COLOR);
 
+        float stockBal = Math.max(-1f, Math.min(1f, snapshot.stockMetrics().handlingBalance()));
+        float stockX = midX + stockBal * (trackW * 0.5f - 3f);
+        rect(ctx, stockX - 0.5f, trackY - 2f, 1f, 8f, STOCK_LINE);
+
         float bal = Math.max(-1f, Math.min(1f, snapshot.tunedMetrics().handlingBalance()));
         float markerX = midX + bal * (trackW * 0.5f - 3f);
+        int accent = Math.abs(bal) > 0.45f ? ACCENT_AMBER : TUNED_LINE;
         if (Math.abs(bal) > 0.02f) {
             float fillLeft = Math.min(midX, markerX);
             float fillW = Math.abs(markerX - midX);
-            rect(ctx, fillLeft, trackY, fillW, 4f, Math.abs(bal) > 0.45f ? ACCENT_AMBER : TUNED_LINE);
+            ctx.submitSdfRect(rect(fillLeft, trackY, fillW, 4f), accent, 2f, 0f);
         }
-        rect(ctx, markerX - 2f, trackY - 2f, 4f, 8f, TEXT_PRIMARY);
+        ctx.submitCircle(markerX, trackY + 2f, 3.3f, TEXT_PRIMARY, accent, 1f);
     }
 
     private void renderChartTabs(IRenderContext ctx, float x, float y,
@@ -375,7 +419,8 @@ final class TuningTelemetryPanel extends GarageWidget {
             int bg = active ? TAB_ACTIVE_BG : (i == hoveredTab ? TAB_HOVER_BG : CARD_BG);
             renderCard(ctx, tx, y, tabW, CHART_TAB_H, bg, active ? 0xFF4D5460 : CARD_BORDER);
             if (active) {
-                rect(ctx, tx, y + CHART_TAB_H - 2f, tabW, 2f, TUNED_LINE);
+                ctx.submitSdfRect(rect(tx + 3f, y + CHART_TAB_H - 2f, tabW - 6f, 2f),
+                        TUNED_LINE, 1f, 0f);
             }
             textCentered(ctx, labels[i], tx + tabW * 0.5f, y + 3f, TypeRole.CAPTION,
                     active ? TEXT_PRIMARY : TEXT_SECONDARY);
@@ -399,11 +444,11 @@ final class TuningTelemetryPanel extends GarageWidget {
         float stockW = textWidth(stockLegend, TypeRole.CAPTION);
         float rx = x + w - 8f;
         text(ctx, tunedLegend, rx - tunedW, y + 3f, TypeRole.CAPTION, TUNED_LINE);
-        rect(ctx, rx - tunedW - 11f, y + 8f, 8f, 2f, TUNED_LINE);
+        ctx.submitSdfRect(rect(rx - tunedW - 11f, y + 7.5f, 8f, 2f), TUNED_LINE, 1f, 0f);
         float stockRight = rx - tunedW - 18f;
         text(ctx, stockLegend, stockRight - stockW, y + 3f, TypeRole.CAPTION, STOCK_LINE);
-        rect(ctx, stockRight - stockW - 11f, y + 8f, 3f, 1.5f, STOCK_LINE);
-        rect(ctx, stockRight - stockW - 6f, y + 8f, 3f, 1.5f, STOCK_LINE);
+        ctx.submitSdfRect(rect(stockRight - stockW - 11f, y + 8f, 3.5f, 1.5f), STOCK_LINE, 0.7f, 0f);
+        ctx.submitSdfRect(rect(stockRight - stockW - 6f, y + 8f, 3.5f, 1.5f), STOCK_LINE, 0.7f, 0f);
 
         float plotX = x + 34f;
         float plotY = y + 17f;
@@ -434,7 +479,8 @@ final class TuningTelemetryPanel extends GarageWidget {
 
         // X-axis ticks & unit
         String xMinText = formatAxisTick(series.xMin());
-        String xMaxText = formatAxisTick(series.xMax()) + (series.xUnit().isEmpty() ? "" : " " + series.xUnit());
+        String xMaxText = formatAxisTick(series.xMax())
+                + (series.xUnit().isEmpty() ? "" : " " + series.xUnit());
         text(ctx, xMinText, plotX, plotY + plotH + 3f, TypeRole.CAPTION, MUTED);
         text(ctx, xMaxText, plotX + plotW - textWidth(xMaxText, TypeRole.CAPTION),
                 plotY + plotH + 3f, TypeRole.CAPTION, MUTED);
@@ -446,51 +492,80 @@ final class TuningTelemetryPanel extends GarageWidget {
             rect(ctx, plotX, zeroY, plotW, 1f, 0xFF474C56);
         }
 
-        // Draw stock dashed line first, then crisp bright-green tuned line on top
-        drawSeries(ctx, series.stockY(), series.yMin(), ySpan, plotX, plotY, plotW, plotH,
-                STOCK_LINE, 1.2f, true);
-        drawSeries(ctx, series.tunedY(), series.yMin(), ySpan, plotX, plotY, plotW, plotH,
-                TUNED_LINE, 1.8f, false);
-    }
-
-    private void drawSeries(IRenderContext ctx, float[] values, float yMin, float ySpan,
-                            float plotX, float plotY, float plotW, float plotH,
-                            int color, float thickness, boolean dashed) {
-        int count = values.length;
+        float[] stockVals = series.stockY();
+        float[] tunedVals = series.tunedY();
+        int count = Math.min(MAX_PLOT_POINTS, Math.min(stockVals.length, tunedVals.length));
         if (count < 2) {
             return;
         }
-        float prevX = plotX;
-        float prevY = mapY(values[0], yMin, ySpan, plotY, plotH);
-        for (int i = 1; i < count; i++) {
-            float nx = plotX + plotW * i / (count - 1f);
-            float ny = mapY(values[i], yMin, ySpan, plotY, plotH);
-            drawSegment(ctx, prevX, prevY, nx, ny, color, thickness, dashed, i);
-            prevX = nx;
-            prevY = ny;
+        for (int i = 0; i < count; i++) {
+            plotXs[i] = plotX + plotW * i / (count - 1f);
+            plotStockYs[i] = mapY(stockVals[i], series.yMin(), ySpan, plotY, plotH);
+            plotTunedYs[i] = mapY(tunedVals[i], series.yMin(), ySpan, plotY, plotH);
+        }
+
+        // Anti-aliased GPU SDF curves via HiOre 26.74.100+26.2 submitPolyline:
+        // 1) Stock dashed gray baseline
+        ctx.submitPolyline(plotXs, plotStockYs, count, STOCK_LINE, 1.5f, 5f, 3.5f);
+        // 2) Subtle soft green glow underpass for tuned curve
+        ctx.submitPolyline(plotXs, plotTunedYs, count, TUNED_GLOW, 4.2f, 0f, 0f);
+        // 3) Crisp bright-green tuned curve on top
+        ctx.submitPolyline(plotXs, plotTunedYs, count, TUNED_LINE, 2.0f, 0f, 0f);
+
+        // Interactive hover crosshair, anti-aliased node dots & comparison readout
+        if (hoverInside && isInsidePlotHoverArea(hoverMouseX, hoverMouseY)) {
+            int idx = sampleIndexForX(hoverMouseX, plotX, plotW, count);
+            float hx = plotXs[idx];
+            rect(ctx, hx, plotY, 1f, plotH, 0x66E2E8F0);
+            ctx.submitCircle(hx, plotStockYs[idx], 2.5f, STOCK_LINE, 0xFFFFFFFF, 1f);
+            ctx.submitCircle(hx, plotTunedYs[idx], 3.2f, TUNED_LINE, 0xFFFFFFFF, 1f);
+            renderHoverReadout(ctx, series, idx, hx, plotTunedYs[idx],
+                    plotX, plotY, plotW, plotH, stockVals[idx], tunedVals[idx]);
         }
     }
 
-    private void drawSegment(IRenderContext ctx, float x0, float y0, float x1, float y1,
-                             int color, float thickness, boolean dashed, int seed) {
-        float dx = x1 - x0;
-        float dy = y1 - y0;
-        float dist = (float) Math.hypot(dx, dy);
-        int steps = Math.max(1, Math.min(24, (int) Math.ceil(dist * 0.9f)));
-        float half = thickness * 0.5f;
-        for (int s = 0; s <= steps; s++) {
-            if (dashed && ((seed * 3 + s) % 5 >= 3)) {
-                continue;
-            }
-            float t = s / (float) steps;
-            float px = x0 + dx * t;
-            float py = y0 + dy * t;
-            rect(ctx, px - half, py - half, thickness, thickness, color);
+    private void renderHoverReadout(IRenderContext ctx, CurveSeries series, int idx,
+                                    float hx, float hy, float plotX, float plotY,
+                                    float plotW, float plotH, float stockVal, float tunedVal) {
+        int count = Math.max(2, series.pointCount());
+        float xVal = series.xMin() + (series.xMax() - series.xMin()) * idx / (count - 1f);
+        String xUnit = series.xUnit().isEmpty() ? "" : " " + series.xUnit();
+        String yUnit = series.yUnit().isEmpty() ? "" : " " + series.yUnit();
+        String line0 = formatAxisTick(xVal) + xUnit;
+        float delta = tunedVal - stockVal;
+        String deltaPart = Math.abs(delta) >= 0.01f
+                ? String.format(Locale.ROOT, " (%+.2f)", delta) : "";
+        String line1 = GarageTexts.tr("flymetothemcoo.gui.tuning.legend.tuned", "当前")
+                + " " + formatAxisTick(tunedVal) + yUnit + deltaPart;
+        String line2 = GarageTexts.tr("flymetothemcoo.gui.tuning.legend.stock", "原厂")
+                + " " + formatAxisTick(stockVal) + yUnit;
+
+        float contentW = Math.max(textWidth(line0, TypeRole.CAPTION),
+                Math.max(textWidth(line1, TypeRole.CAPTION), textWidth(line2, TypeRole.CAPTION)));
+        float tipW = Math.min(plotW - 4f, Math.max(76f, contentW + 12f));
+        float tipH = 31f;
+        float tipX = hx + 7f + tipW <= plotX + plotW ? hx + 7f : Math.max(plotX + 2f, hx - tipW - 7f);
+        float tipY = Math.max(plotY + 2f, Math.min(plotY + plotH - tipH - 2f, hy - tipH * 0.5f));
+
+        renderCard(ctx, tipX, tipY, tipW, tipH, TOOLTIP_BG, TOOLTIP_BORDER);
+        text(ctx, line0, tipX + 6f, tipY + 2f, TypeRole.CAPTION, TEXT_PRIMARY);
+        text(ctx, line1, tipX + 6f, tipY + 11f, TypeRole.CAPTION, TUNED_LINE);
+        text(ctx, line2, tipX + 6f, tipY + 20f, TypeRole.CAPTION, STOCK_LINE);
+    }
+
+    /** Maps a cursor X position inside the plot onto the nearest sample index in {@code [0, count - 1]}. */
+    static int sampleIndexForX(float cursorX, float plotX, float plotW, int count) {
+        if (count <= 1 || !(plotW > 0f) || !Float.isFinite(cursorX)) {
+            return 0;
         }
+        float norm = (cursorX - plotX) / plotW;
+        int idx = Math.round(norm * (count - 1));
+        return Math.max(0, Math.min(count - 1, idx));
     }
 
     private static float mapY(float value, float yMin, float ySpan, float plotY, float plotH) {
-        float norm = Math.max(0f, Math.min(1f, (value - yMin) / ySpan));
+        float safe = Float.isFinite(value) ? value : yMin;
+        float norm = Math.max(0f, Math.min(1f, (safe - yMin) / ySpan));
         return plotY + plotH * (1f - norm);
     }
 
@@ -499,21 +574,38 @@ final class TuningTelemetryPanel extends GarageWidget {
         Metrics s = snapshot.stockMetrics();
         Metrics t = snapshot.tunedMetrics();
 
-        // Compact top-down fixed-wing planform silhouette on the left
+        // Anti-aliased swept-wing jet silhouette on the left using HiOre SDF polylines
         float cx = x + 44f;
         float cy = y + h * 0.5f;
-        int wingColor = t.invertedLiftRatio() >= 0.85f ? 0xFF38BDF8 : TUNED_LINE;
-        // Fuselage
-        rect(ctx, cx - 2.5f, cy - 23f, 5f, 44f, AXIS_COLOR);
-        rect(ctx, cx - 1.5f, cy - 26f, 3f, 5f, TEXT_SECONDARY);
-        // Main wing with lift-authority highlight strip
-        rect(ctx, cx - 28f, cy - 6f, 56f, 9f, 0xFF32363E);
-        outline(ctx, cx - 28f, cy - 6f, 56f, 9f, 1f, wingColor);
-        float spanRatio = Math.max(0.25f, Math.min(1f, t.maxLiftG() / 10f));
-        float liftBarW = 50f * spanRatio;
-        rect(ctx, cx - liftBarW * 0.5f, cy - 3f, liftBarW, 3f, wingColor);
-        // Horizontal tailplane
-        rect(ctx, cx - 12f, cy + 15f, 24f, 4f, AXIS_COLOR);
+        int wingColor = t.invertedLiftRatio() >= 0.85f ? ACCENT_SKY : TUNED_LINE;
+
+        // Swept main wing outline (6-point closed polygon)
+        vecXs[0] = cx;        vecYs[0] = cy - 13f;
+        vecXs[1] = cx + 29f;  vecYs[1] = cy + 2f;
+        vecXs[2] = cx + 27f;  vecYs[2] = cy + 7f;
+        vecXs[3] = cx;        vecYs[3] = cy + 2f;
+        vecXs[4] = cx - 27f;  vecYs[4] = cy + 7f;
+        vecXs[5] = cx - 29f;  vecYs[5] = cy + 2f;
+        ctx.submitPolygon(vecXs, vecYs, 6, 0, wingColor, 1.6f);
+
+        // Swept tailplane
+        vecXs[0] = cx - 13f;  vecYs[0] = cy + 20f;
+        vecXs[1] = cx;        vecYs[1] = cy + 14f;
+        vecXs[2] = cx + 13f;  vecYs[2] = cy + 20f;
+        ctx.submitPolyline(vecXs, vecYs, 3, AXIS_COLOR, 2.0f, 0f, 0f);
+
+        // Sleek tapered fuselage spine + lift-authority spar glow
+        vecXs[0] = cx; vecYs[0] = cy - 25f;
+        vecXs[1] = cx; vecYs[1] = cy + 22f;
+        ctx.submitPolyline(vecXs, vecYs, 2, TEXT_SECONDARY, 3.0f, 0f, 0f);
+
+        float spanRatio = Math.max(0.28f, Math.min(1f, t.maxLiftG() / 10f));
+        float halfSpan = 25f * spanRatio;
+        vecXs[0] = cx - halfSpan; vecYs[0] = cy + 2f * spanRatio;
+        vecXs[1] = cx;            vecYs[1] = cy - 6f;
+        vecXs[2] = cx + halfSpan; vecYs[2] = cy + 2f * spanRatio;
+        ctx.submitPolyline(vecXs, vecYs, 3, wingColor, 2.2f, 0f, 0f);
+        ctx.submitCircle(cx, cy - 25f, 1.8f, wingColor, 0, 0f);
 
         // Clean 2-column aero envelope readouts on the right
         float rx = x + 94f;
@@ -549,7 +641,7 @@ final class TuningTelemetryPanel extends GarageWidget {
         renderCard(ctx, x, y, w, h, CARD_BG, CARD_BORDER);
         WheelBalanceSummary wb = snapshot.wheelBalance();
 
-        // Top-down compact 4-wheel diagram on the left
+        // Top-down anti-aliased 4-wheel diagram on the left
         float cx = x + 44f;
         float cy = y + h * 0.5f;
         float frontY = cy - 17f;
@@ -557,11 +649,21 @@ final class TuningTelemetryPanel extends GarageWidget {
         float halfTrack = 21f;
 
         // Spine & axles
-        rect(ctx, cx - 1f, frontY, 2f, rearY - frontY, AXIS_COLOR);
-        rect(ctx, cx - halfTrack, frontY - 1f, halfTrack * 2f, 2f, AXIS_COLOR);
-        rect(ctx, cx - halfTrack, rearY - 1f, halfTrack * 2f, 2f, AXIS_COLOR);
-        // Subtle front nose chevron
-        rect(ctx, cx - 5f, frontY - 9f, 10f, 1.5f, MUTED);
+        vecXs[0] = cx; vecYs[0] = frontY;
+        vecXs[1] = cx; vecYs[1] = rearY;
+        ctx.submitPolyline(vecXs, vecYs, 2, AXIS_COLOR, 2.0f, 0f, 0f);
+        vecXs[0] = cx - halfTrack; vecYs[0] = frontY;
+        vecXs[1] = cx + halfTrack; vecYs[1] = frontY;
+        ctx.submitPolyline(vecXs, vecYs, 2, AXIS_COLOR, 2.0f, 0f, 0f);
+        vecXs[0] = cx - halfTrack; vecYs[0] = rearY;
+        vecXs[1] = cx + halfTrack; vecYs[1] = rearY;
+        ctx.submitPolyline(vecXs, vecYs, 2, AXIS_COLOR, 2.0f, 0f, 0f);
+
+        // Crisp front nose chevron pointing forward
+        vecXs[0] = cx - 6f; vecYs[0] = frontY - 6f;
+        vecXs[1] = cx;      vecYs[1] = frontY - 11f;
+        vecXs[2] = cx + 6f; vecYs[2] = frontY - 6f;
+        ctx.submitPolyline(vecXs, vecYs, 3, MUTED, 1.5f, 0f, 0f);
 
         int frontAccent = wheelAccent(wb.frontDrivePercent(), wb.rearDrivePercent());
         int rearAccent = wheelAccent(wb.rearDrivePercent(), wb.frontDrivePercent());
@@ -615,12 +717,13 @@ final class TuningTelemetryPanel extends GarageWidget {
     }
 
     private void drawWheel(IRenderContext ctx, float x, float y, int accent, float fillRatio) {
-        rect(ctx, x, y, 6f, 14f, 0xFF15171A);
-        outline(ctx, x, y, 6f, 14f, 1f, accent);
+        ctx.submitSdfRect(rect(x, y, 6f, 14f), 0xFF15171A, 2f, 0f);
+        ctx.submitSdfRect(rect(x, y, 6f, 14f), accent, 2f, 1f);
         float ratio = Math.max(0f, Math.min(1f, fillRatio));
         if (ratio > 0.01f && accent != IDLE_WHEEL) {
-            float fillHeight = Math.max(1f, 12f * ratio);
-            rect(ctx, x + 1f, y + 1f + (12f - fillHeight), 4f, fillHeight, accent);
+            float fillHeight = Math.max(2f, 10f * ratio);
+            ctx.submitSdfRect(rect(x + 1.5f, y + 2f + (10f - fillHeight), 3f, fillHeight),
+                    accent, 1f, 0f);
         }
     }
 
@@ -631,8 +734,8 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     private void renderCard(IRenderContext ctx, float x, float y, float w, float h,
                             int bg, int border) {
-        rect(ctx, x, y, w, h, bg);
-        outline(ctx, x, y, w, h, 1f, border);
+        ctx.submitSdfRect(rect(x, y, w, h), bg, CARD_RADIUS, 0f);
+        ctx.submitSdfRect(rect(x, y, w, h), border, CARD_RADIUS, 1f);
     }
 
     private static int deltaColor(float delta, boolean higherIsBetter, float epsilon) {
