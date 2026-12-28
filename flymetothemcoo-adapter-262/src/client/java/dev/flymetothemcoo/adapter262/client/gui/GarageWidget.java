@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.hiore.adapter262.OreFonts;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IRenderContext;
@@ -71,13 +72,16 @@ abstract class GarageWidget extends OreWidget {
     /**
      * Chinese titles fall back to the body font in HiOre (the display font is ASCII-only), so a
      * CJK title is scaled to the design 14–16px instead of silently rendering at body size.
+     * Under HiOre 2.0's HD font, {@link TypeRole#TITLE} already renders at 13 logical px (vs 9px in
+     * vanilla {@code Font}), so ASCII titles scale by {@code 1.35f} instead of double-scaling at
+     * {@code 2.0f}.
      */
     protected void title(IRenderContext ctx, String value, float x, float top, int argb) {
         if (value == null || value.isEmpty()) {
             return;
         }
         boolean ascii = isAscii(value);
-        float scale = ascii ? 2.0f : 1.85f;
+        float scale = titleScale(ascii, OreFonts.isHdFontActive());
         TypeRole role = ascii ? TypeRole.TITLE : TypeRole.BODY;
         ctx.pushTransform(x, top, scale);
         try {
@@ -95,7 +99,14 @@ abstract class GarageWidget extends OreWidget {
     protected float titleWidth(String value) {
         boolean ascii = isAscii(value);
         return textWidth(value, ascii ? TypeRole.TITLE : TypeRole.BODY)
-                * (ascii ? 2.0f : 1.85f);
+                * titleScale(ascii, OreFonts.isHdFontActive());
+    }
+
+    static float titleScale(boolean ascii, boolean hdFontActive) {
+        if (!ascii) {
+            return 1.85f;
+        }
+        return hdFontActive ? 1.35f : 2.0f;
     }
 
     protected float titleHeight(String value) {

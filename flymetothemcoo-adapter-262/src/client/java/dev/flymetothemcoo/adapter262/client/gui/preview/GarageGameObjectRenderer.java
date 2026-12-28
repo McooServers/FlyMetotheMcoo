@@ -6,9 +6,14 @@ import dev.hiore.adapter262.Fabric26ItemHandle;
 import dev.hiore.components.platform.IGameObjectRenderer;
 import dev.hiore.components.platform.IModelPreviewHandle;
 import dev.hiore.core.geom.Rect2f;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix3x2fStack;
 import org.joml.Vector2f;
@@ -22,8 +27,13 @@ import org.joml.Vector2f;
  * previews stay inside scrolled containers and are clipped by the active scissor rectangle.</p>
  */
 public final class GarageGameObjectRenderer implements IGameObjectRenderer {
+    private static final Style MINECRAFT_TEN_STYLE = Style.EMPTY.withFont(
+            new FontDescription.Resource(Identifier.fromNamespaceAndPath("hiore", "minecraft_ten")));
+
     private GuiGraphicsExtractor extractor;
     private float partialTick;
+    private String cachedTitleText;
+    private Component cachedTitleComponent;
 
     public void bind(GuiGraphicsExtractor extractor, float partialTick) {
         this.extractor = extractor;
@@ -86,6 +96,43 @@ public final class GarageGameObjectRenderer implements IGameObjectRenderer {
         ScreenRectangle scissor = GuiRenderStateAccess.scissorArea(extractor);
         state.addPicturesInPictureState(new ModelPreviewState(modelHandle, x0, y0, x1, y1,
                 scissor, yaw, pitch, zoom, partialTick));
+    }
+
+    /**
+     * Draws a centred ASCII display heading in HiOre's bundled {@code hiore:minecraft_ten} font
+     * even while HarmonyOS Sans HD font is active for body text, without mutating global
+     * {@code OreFonts} state.
+     *
+     * @return {@code true} when submitted to the live extractor; {@code false} in headless tests
+     */
+    public boolean submitDisplayTitleCentered(String text, float centerX, float top,
+                                              float scale, int argb) {
+        if (extractor == null || text == null || text.isEmpty()) {
+            return false;
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.font == null) {
+            return false;
+        }
+        if (!text.equals(cachedTitleText) || cachedTitleComponent == null) {
+            cachedTitleText = text;
+            cachedTitleComponent = Component.literal(text).withStyle(MINECRAFT_TEN_STYLE);
+        }
+        Font font = client.font;
+        float safeScale = Float.isFinite(scale) && scale > 0f ? scale : 1f;
+        float width = font.width(cachedTitleComponent) * safeScale;
+        Matrix3x2fStack pose = extractor.pose();
+        pose.pushMatrix();
+        try {
+            pose.translate(centerX - width * 0.5f, top);
+            if (safeScale != 1f) {
+                pose.scale(safeScale, safeScale);
+            }
+            extractor.text(font, cachedTitleComponent, 0, 0, argb, false);
+        } finally {
+            pose.popMatrix();
+        }
+        return true;
     }
 
     /**

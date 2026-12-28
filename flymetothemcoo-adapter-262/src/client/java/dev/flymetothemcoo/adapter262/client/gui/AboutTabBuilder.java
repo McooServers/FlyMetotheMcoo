@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreBox;
@@ -14,6 +15,8 @@ import net.fabricmc.loader.api.FabricLoader;
 final class AboutTabBuilder {
     private static final float PANEL_WIDTH = 343f;
     private static final float PANEL_HEIGHT = 220f;
+    static final float TITLE_SCALE = 1.9f;
+    static final float TITLE_BLOCK_HEIGHT = 25f;
 
     private final OreBox page;
 
@@ -57,14 +60,20 @@ final class AboutTabBuilder {
                     "作者：DoubleSpirit121 & McooServers\nCopyright © McooServers"));
 
             float lineHeight = TypeRole.BODY.lineHeight();
-            float total = 20f + 11f + 8f + intro.size() * lineHeight + 8f
+            float total = TITLE_BLOCK_HEIGHT + 11f + 8f + intro.size() * lineHeight + 8f
                     + license.size() * lineHeight + 8f + credits.size() * lineHeight + 8f
                     + authors.size() * lineHeight;
             float centerX = bounds().x() + PANEL_WIDTH * 0.5f;
             float y = bounds().y() + Math.max(0f, (PANEL_HEIGHT - total) * 0.5f);
 
-            titleCentered(ctx, "FLY ME TO THE MCOO!", centerX, y, TEXT_PRIMARY);
-            y += 20f;
+            boolean drewMinecraftTen = context.gameObjectRenderer()
+                    instanceof GarageGameObjectRenderer renderer
+                    && renderer.submitDisplayTitleCentered("FLY ME TO THE MCOO!", centerX, y,
+                            TITLE_SCALE, TEXT_PRIMARY);
+            if (!drewMinecraftTen) {
+                titleCentered(ctx, "FLY ME TO THE MCOO!", centerX, y, TEXT_PRIMARY);
+            }
+            y += TITLE_BLOCK_HEIGHT;
             String version = FabricLoader.getInstance().getModContainer(FlyMeToTheMcoo.MOD_ID)
                     .map(container -> "v" + container.getMetadata().getVersion().getFriendlyString())
                     .orElse("");

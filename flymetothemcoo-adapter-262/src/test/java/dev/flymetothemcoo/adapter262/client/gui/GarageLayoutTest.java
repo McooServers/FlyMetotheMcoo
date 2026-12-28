@@ -349,6 +349,17 @@ class GarageLayoutTest {
     }
 
     @Test
+    void aboutTitleAndHdAsciiTitleScalesAvoidVerticalOverlap() {
+        // Under HiOre 2.0 HD font, TypeRole.TITLE is already 13 logical px tall; scaling by 1.35x
+        // stays within the 20px title slot (~17.55px) instead of double-scaling to 26px.
+        assertEquals(1.35f, GarageWidget.titleScale(true, true), 1.0E-4f);
+        assertEquals(2.0f, GarageWidget.titleScale(true, false), 1.0E-4f);
+        assertEquals(1.85f, GarageWidget.titleScale(false, true), 1.0E-4f);
+        assertTrue(AboutTabBuilder.TITLE_BLOCK_HEIGHT >= 9f * AboutTabBuilder.TITLE_SCALE + 6f,
+                "Minecraft Ten title row must leave clear breathing room above the version line");
+    }
+
+    @Test
     void scrollViewportCoastsWithMomentumAndReboundsElastically() {
         GarageScrollViewport viewport = newViewport(OreTokens.DARK);
         float baseThumb = viewport.thumbHeight();
