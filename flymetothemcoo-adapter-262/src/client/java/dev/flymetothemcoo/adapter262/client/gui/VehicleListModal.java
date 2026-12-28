@@ -18,6 +18,7 @@ import dev.hiore.components.Orientation;
 import dev.hiore.components.InputValidation;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.anim.ScrollPhysics;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
@@ -51,10 +52,7 @@ final class VehicleListModal {
     private static final float SCROLLBAR_W = 4f;
     private static final float SCROLLBAR_HIT_PAD = 4f;
     private static final float MIN_THUMB_H = 24f;
-    private static final float WHEEL_STEP = 40f;
-    /** Exponential smoothing rate (per second); fast enough to feel direct, never a hard page flip. */
-    private static final float SCROLL_RATE = 22f;
-    private static final float SCROLL_SNAP = 0.05f;
+    private static final float WHEEL_STEP = 44f;
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
@@ -64,7 +62,6 @@ final class VehicleListModal {
     private final ListChrome chrome;
     private final ListViewport viewport;
     private OreTextField searchField;
-    private SearchHint searchHint;
     private OreSegmentedControl typeFilter;
     private OreLabel emptyLabel;
     private int lastFilter = -1;
@@ -142,11 +139,10 @@ final class VehicleListModal {
     private void buildFilters() {
         searchField = GarageContext.newTextField(context, InputValidation.SEARCH, 64);
         searchField.setText(lastSearch);
+        searchField.setPlaceholder(new LiteralText(
+                GarageTexts.tr("flymetothemcoo.gui.search_placeholder", "搜索载具...")));
         place(searchField, 14f, 314f, 430f, 20f);
         content.addChild(searchField);
-        searchHint = new SearchHint(context, searchField);
-        place(searchHint, 17f, 319f, 220f, 12f);
-        content.addChild(searchHint);
 
         typeFilter = new OreSegmentedControl(context, Orientation.HORIZONTAL,
                 List.of(new LiteralText(GarageTexts.tr("flymetothemcoo.gui.filter.all", "全部")),
@@ -226,11 +222,11 @@ final class VehicleListModal {
      * card, a preview, the scrollbar or a blank spot always reaches this widget.
      */
     private static final class ListContent extends GarageWidget {
+        private final ScrollPhysics physics = new ScrollPhysics();
         private ListViewport viewport;
-        private float targetScrollY;
-        private float scrollY;
         private float maxScrollY;
         private float appliedScrollY = Float.NaN;
+        private boolean draggingThumb;
 
         private ListContent(ComponentContext context) {
             super(context);
@@ -240,18 +236,24 @@ final class VehicleListModal {
             this.viewport = viewport;
         }
 
+        private void setDraggingThumb(boolean dragging) {
+            this.draggingThumb = dragging;
+        }
+
         private void setRows(int rows) {
             maxScrollY = ListScrollMath.maxScroll(
                     rows, FIRST_ROW_Y, ROW_STRIDE, VehicleCardWidget.CARD_HEIGHT, ROW_BOTTOM_PAD,
                     VIEWPORT_H);
-            targetScrollY = ListScrollMath.clampScroll(targetScrollY, maxScrollY);
-            scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
+            if (maxScrollY <= 0f) {
+                physics.stopAt(0f);
+            } else {
+                physics.clampBounds(maxScrollY);
+            }
             applyLayout(true);
         }
 
         private void resetScroll() {
-            targetScrollY = 0f;
-            scrollY = 0f;
+            physics.stopAt(0f);
             applyLayout(true);
         }
 
@@ -259,38 +261,80 @@ final class VehicleListModal {
             return maxScrollY;
         }
 
-        private float thumbHeight() {
+        private float overscrollLimit() {
+            return ScrollPhysics.defaultOverscrollLimit(VIEWPORT_H);
+        }
+
+        private float baseThumbHeight() {
             return ListScrollMath.thumbHeight(VIEWPORT_H, VIEWPORT_H, maxScrollY, MIN_THUMB_H);
         }
 
+        private float thumbHeight() {
+            float base = baseThumbHeight();
+            float overscroll = physics.overscroll(maxScrollY);
+            if (overscroll == 0f) {
+                return base;
+            }
+            float limit = overscrollLimit();
+            float stretch = Math.abs(overscroll);
+            return Math.max(Math.min(base, MIN_THUMB_H * 0.5f),
+                    base / (1f + stretch / Math.max(1f, limit * 0.75f)));
+        }
+
         private float thumbTop() {
-            return ListScrollMath.thumbTop(bounds().y() + VIEWPORT_Y, VIEWPORT_H, thumbHeight(),
-                    scrollY, maxScrollY);
+            float trackTop = bounds().y() + VIEWPORT_Y;
+            float height = thumbHeight();
+            float overscroll = physics.overscroll(maxScrollY);
+            if (overscroll < 0f) {
+                return trackTop;
+            }
+            if (overscroll > 0f) {
+                return trackTop + VIEWPORT_H - height;
+            }
+            return ListScrollMath.thumbTop(trackTop, VIEWPORT_H, height,
+                    ListScrollMath.clampScroll(physics.position(), maxScrollY), maxScrollY);
         }
 
         /** Direct thumb-drag mapping; the rendered offset follows the pointer without lag. */
         private void dragThumbTo(float thumbTop) {
-            float height = thumbHeight();
-            scrollY = ListScrollMath.scrollForThumbTop(
+            float height = baseThumbHeight();
+            float next = ListScrollMath.scrollForThumbTop(
                     thumbTop, bounds().y() + VIEWPORT_Y, VIEWPORT_H, height, maxScrollY);
-            scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
-            targetScrollY = scrollY;
+            physics.stopAt(ListScrollMath.clampScroll(next, maxScrollY));
             applyLayout(true);
         }
 
         @Override
         public boolean wheel(int delta) {
-            // A modal is exclusive, but consuming the wheel here also keeps the list from being
-            // interpreted by any future parent scroller and gives one clear owner for the gesture.
-            targetScrollY = ListScrollMath.wheelTarget(targetScrollY, delta, WHEEL_STEP, maxScrollY);
+            if (delta == 0) {
+                return false;
+            }
+            // A modal is exclusive, so consume the wheel even when non-scrollable so it never
+            // leaks to any future parent scroller.
+            if (maxScrollY <= 0f) {
+                return true;
+            }
+            float step = -delta * WHEEL_STEP;
+            if (context.theme().reducedMotion()) {
+                physics.stopAt(ListScrollMath.clampScroll(physics.position() + step, maxScrollY));
+                applyLayout(false);
+                return true;
+            }
+            physics.impulse(step, maxScrollY, overscrollLimit());
             return true;
         }
 
         @Override
         public void update(float deltaSeconds) {
-            scrollY = ListScrollMath.approach(scrollY, targetScrollY, deltaSeconds, SCROLL_RATE,
-                    SCROLL_SNAP);
-            scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
+            if (!draggingThumb) {
+                if (maxScrollY <= 0f || context.theme().reducedMotion()) {
+                    if (physics.isActive(maxScrollY)) {
+                        physics.stopAt(ListScrollMath.clampScroll(physics.position(), maxScrollY));
+                    }
+                } else if (physics.isActive(maxScrollY)) {
+                    physics.advance(deltaSeconds, maxScrollY, overscrollLimit());
+                }
+            }
             applyLayout(false);
             super.update(deltaSeconds);
         }
@@ -310,8 +354,7 @@ final class VehicleListModal {
          * and rendering see the same coordinates.
          */
         private void applyLayout(boolean force) {
-            float next = ListScrollMath.clampScroll(scrollY, maxScrollY);
-            scrollY = next;
+            float next = maxScrollY <= 0f ? 0f : physics.position();
             if (!force && Math.abs(next - appliedScrollY) <= 1.0E-4f) {
                 return;
             }
@@ -468,12 +511,12 @@ final class VehicleListModal {
             }
             float thumbTop = content.thumbTop();
             float thumbHeight = content.thumbHeight();
+            dragging = true;
+            content.setDraggingThumb(true);
             if (y >= thumbTop && y < thumbTop + thumbHeight) {
-                dragging = true;
                 dragOffset = y - thumbTop;
             } else {
-                dragging = true;
-                dragOffset = thumbHeight * 0.5f;
+                dragOffset = content.baseThumbHeight() * 0.5f;
                 content.dragThumbTo(y - dragOffset);
             }
             return true;
@@ -494,6 +537,7 @@ final class VehicleListModal {
                 return false;
             }
             dragging = false;
+            content.setDraggingThumb(false);
             return true;
         }
 
@@ -508,30 +552,6 @@ final class VehicleListModal {
             rect(ctx, x, trackTop, SCROLLBAR_W, VIEWPORT_H, 0xFF141415);
             rect(ctx, x, content.thumbTop(), SCROLLBAR_W, thumbHeight,
                     dragging ? 0xFFE8E8E8 : 0xFFCCCCCC);
-        }
-    }
-
-    /** Empty search hint; it never captures input and disappears as soon as text is typed. */
-    private static final class SearchHint extends GarageWidget {
-        private final OreTextField field;
-
-        private SearchHint(ComponentContext context, OreTextField field) {
-            super(context);
-            this.field = field;
-        }
-
-        @Override
-        public boolean contains(float x, float y) {
-            return false;
-        }
-
-        @Override
-        public void renderForeground(IRenderContext ctx) {
-            if (field.text() == null || !field.text().isEmpty()) {
-                return;
-            }
-            text(ctx, GarageTexts.tr("flymetothemcoo.gui.search_placeholder", "搜索载具..."),
-                    bounds().x(), bounds().y(), TypeRole.CAPTION, 0xFF7A7D82);
         }
     }
 }

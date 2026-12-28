@@ -7,8 +7,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
+import dev.hiore.components.ComponentContext;
+import dev.hiore.components.platform.IClipboard;
+import dev.hiore.components.platform.IKeybindBridge;
+import dev.hiore.components.platform.ISoundPlayer;
+import dev.hiore.components.platform.ITextMeasurer;
+import dev.hiore.components.platform.ITextSource;
+import dev.hiore.components.platform.ITimeSource;
+import dev.hiore.theme.OreTheme;
+import dev.hiore.theme.OreTokens;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -321,5 +331,73 @@ class GarageLayoutTest {
                         file + " must not call HiOre pushClip/popClip inside a modal: " + trimmed);
             }
         }
+    }
+
+    @Test
+    void garageScreenEnablesHarmonyHdFontAndGpuBlurWithCleanRestore() throws IOException {
+        Path source = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/gui/"
+                + "VehicleGarageScreen.java");
+        String text = Files.readString(source);
+        assertTrue(text.contains("OreFonts.snapshot()"),
+                "garage screen must snapshot the previous HiOre font before switching");
+        assertTrue(text.contains("OreFonts.setBodyFamily(OreFonts.Family.HARMONY)"),
+                "garage screen must activate HiOre 2.0 HarmonyOS Sans HD font");
+        assertTrue(text.contains("OreFonts.restore(previousFont)"),
+                "garage screen must restore the previous font on removal");
+        assertTrue(text.contains("extractor.blurBeforeThisStratum()"),
+                "garage screen must enable MC 26.2 native GPU Gaussian blur background");
+    }
+
+    @Test
+    void scrollViewportCoastsWithMomentumAndReboundsElastically() {
+        GarageScrollViewport viewport = newViewport(OreTokens.DARK);
+        float baseThumb = viewport.thumbHeight();
+
+        assertTrue(viewport.wheel(-1), "downward wheel notch must be accepted");
+        viewport.update(0.016f);
+        float firstStep = viewport.scrollY();
+        assertTrue(firstStep > 0f, "wheel impulse must start scrolling immediately");
+        viewport.update(0.05f);
+        assertTrue(viewport.scrollY() > firstStep, "momentum must continue coasting between frames");
+
+        // Push outward at the top boundary: rubber-band stretches negative, compresses thumb, and
+        // critically-damped spring rebounds smoothly back to 0.
+        viewport.resetScroll();
+        assertTrue(viewport.wheel(2), "upward wheel at top boundary must trigger elastic stretch");
+        viewport.update(0.03f);
+        assertTrue(viewport.scrollY() < 0f, "overscroll should stretch past top bound");
+        assertTrue(viewport.thumbHeight() < baseThumb,
+                "scrollbar thumb must compress during elastic overscroll");
+        for (int i = 0; i < 60; i++) {
+            viewport.update(0.016f);
+        }
+        assertEquals(0f, viewport.scrollY(), 0.25f,
+                "elastic overscroll must rebound smoothly back to the top boundary");
+
+        // Reduced motion skips momentum/overscroll and snaps directly within bounds.
+        GarageScrollViewport reduced = newViewport(OreTokens.DARK.derive().reducedMotion(true).build());
+        reduced.wheel(1);
+        assertEquals(0f, reduced.scrollY(), 1.0E-4f,
+                "reduced motion must not overscroll above the top boundary");
+        reduced.wheel(-1);
+        assertEquals(44f, reduced.scrollY(), 1.0E-4f,
+                "reduced motion must step directly without coasting");
+    }
+
+    private static GarageScrollViewport newViewport(OreTheme theme) {
+        ComponentContext ctx = new ComponentContext(theme, stub(ITextSource.class),
+                stub(ITextMeasurer.class), stub(IClipboard.class), stub(ISoundPlayer.class),
+                stub(IKeybindBridge.class), stub(ITimeSource.class), null);
+        GarageScrollViewport viewport = new GarageScrollViewport(ctx);
+        viewport.layoutNode().frame().set(0f, 0f, 320f, 200f);
+        viewport.syncFrames();
+        viewport.setContentHeight(600f);
+        return viewport;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T stub(Class<T> type) {
+        return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (proxy, method, args) -> null);
     }
 }

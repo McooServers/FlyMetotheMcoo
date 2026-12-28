@@ -28,6 +28,7 @@ import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.input.ModalInputGuard;
 import dev.hiore.adapter262.HiOreHost;
+import dev.hiore.adapter262.OreFonts;
 import dev.hiore.adapter262.OreGuiScale;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
@@ -76,6 +77,7 @@ public final class VehicleGarageScreen extends Screen {
     private GuiStatePayload state;
     private int tab;
     private HiOreHost host;
+    private OreFonts.Snapshot previousFont;
     private GarageContext garageContext;
     private OreWidget root;
     private GarageTabBar tabBar;
@@ -110,6 +112,10 @@ public final class VehicleGarageScreen extends Screen {
 
     @Override
     protected void init() {
+        if (previousFont == null) {
+            previousFont = OreFonts.snapshot();
+        }
+        OreFonts.setBodyFamily(OreFonts.Family.HARMONY);
         garageContext = garageContext == null ? new GarageContext() : garageContext;
         ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) -> {
             garageContext.bindExtractor(extractor, tickDelta);
@@ -718,11 +724,28 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     @Override
-    public void removed() {
-        if (garageContext != null) {
-            garageContext.unbindExtractor();
+    public void extractBackground(GuiGraphicsExtractor extractor, int mouseX, int mouseY,
+                                  float partialTick) {
+        if (minecraft != null && minecraft.level == null) {
+            extractPanorama(extractor, partialTick);
         }
-        super.removed();
+        extractor.blurBeforeThisStratum();
+        extractMenuBackground(extractor);
+    }
+
+    @Override
+    public void removed() {
+        try {
+            if (previousFont != null) {
+                OreFonts.restore(previousFont);
+                previousFont = null;
+            }
+            if (garageContext != null) {
+                garageContext.unbindExtractor();
+            }
+        } finally {
+            super.removed();
+        }
     }
 
     @Override

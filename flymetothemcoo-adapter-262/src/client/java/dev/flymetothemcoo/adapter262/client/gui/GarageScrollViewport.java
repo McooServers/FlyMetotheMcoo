@@ -5,12 +5,14 @@ import dev.flymetothemcoo.core.gui.ListScrollMath;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.anim.ScrollPhysics;
 import dev.hiore.layout.LayoutStyle;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Transparent clipped viewport with smooth wheel scrolling and a slim draggable scrollbar.
+ * Transparent clipped viewport with HiOre 2.0 momentum scrolling, elastic overscroll rebound and
+ * a slim draggable scrollbar.
  *
  * <p>This is the {@code VehicleListModal} pattern extracted for the small L2 modals: it never
  * paints a surface (so no {@code SURFACE_SUNKEN} black block), and it clips through
@@ -19,18 +21,15 @@ import java.util.List;
  * testing, which keeps a scrolled-away slider from stealing clicks outside the visible area.</p>
  */
 final class GarageScrollViewport extends GarageWidget {
-    private static final float WHEEL_STEP = 40f;
-    private static final float SCROLL_RATE = 22f;
-    private static final float SCROLL_SNAP = 0.05f;
+    private static final float WHEEL_STEP = 44f;
     private static final float MIN_THUMB_HEIGHT = 18f;
     private static final float SCROLLBAR_WIDTH = 4f;
 
     private final List<Entry> entries = new ArrayList<>();
     /** Non-null when the screen uses the FlyMe renderer, which balances the native stack. */
     private final GarageGameObjectRenderer nativeScissors;
+    private final ScrollPhysics physics = new ScrollPhysics();
     private float contentHeight;
-    private float targetScrollY;
-    private float scrollY;
     private float maxScrollY;
     private float appliedScrollY = Float.NaN;
     private boolean dragging;
@@ -50,9 +49,8 @@ final class GarageScrollViewport extends GarageWidget {
         }
         entries.clear();
         contentHeight = 0f;
-        targetScrollY = 0f;
-        scrollY = 0f;
         maxScrollY = 0f;
+        physics.stopAt(0f);
         appliedScrollY = Float.NaN;
     }
 
@@ -65,19 +63,25 @@ final class GarageScrollViewport extends GarageWidget {
     void setContentHeight(float height) {
         contentHeight = Math.max(0f, Float.isFinite(height) ? height : 0f);
         maxScrollY = Math.max(0f, contentHeight - bounds().height());
-        targetScrollY = ListScrollMath.clampScroll(targetScrollY, maxScrollY);
-        scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
+        if (maxScrollY <= 0f) {
+            physics.stopAt(0f);
+        } else {
+            physics.clampBounds(maxScrollY);
+        }
         applyLayout(true);
     }
 
     void resetScroll() {
-        targetScrollY = 0f;
-        scrollY = 0f;
+        physics.stopAt(0f);
         applyLayout(true);
     }
 
     boolean scrollable() {
         return maxScrollY > 0f;
+    }
+
+    float scrollY() {
+        return physics.position();
     }
 
     /**
@@ -95,18 +99,30 @@ final class GarageScrollViewport extends GarageWidget {
 
     @Override
     public boolean wheel(int delta) {
-        if (!scrollable()) {
+        if (delta == 0 || !scrollable()) {
             return false;
         }
-        targetScrollY = ListScrollMath.wheelTarget(targetScrollY, delta, WHEEL_STEP, maxScrollY);
+        float step = -delta * WHEEL_STEP;
+        if (context.theme().reducedMotion()) {
+            physics.stopAt(ListScrollMath.clampScroll(physics.position() + step, maxScrollY));
+            applyLayout(false);
+            return true;
+        }
+        physics.impulse(step, maxScrollY, overscrollLimit());
         return true;
     }
 
     @Override
     public void update(float deltaSeconds) {
-        scrollY = ListScrollMath.approach(scrollY, targetScrollY, deltaSeconds, SCROLL_RATE,
-                SCROLL_SNAP);
-        scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
+        if (!dragging) {
+            if (maxScrollY <= 0f || context.theme().reducedMotion()) {
+                if (physics.isActive(maxScrollY)) {
+                    physics.stopAt(ListScrollMath.clampScroll(physics.position(), maxScrollY));
+                }
+            } else if (physics.isActive(maxScrollY)) {
+                physics.advance(deltaSeconds, maxScrollY, overscrollLimit());
+            }
+        }
         applyLayout(false);
         for (Entry entry : entries) {
             if (intersects(entry)) {
@@ -123,8 +139,11 @@ final class GarageScrollViewport extends GarageWidget {
         float actualMax = Math.max(0f, contentHeight - bounds().height());
         if (actualMax != maxScrollY) {
             maxScrollY = actualMax;
-            targetScrollY = ListScrollMath.clampScroll(targetScrollY, maxScrollY);
-            scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
+            if (maxScrollY <= 0f) {
+                physics.stopAt(0f);
+            } else {
+                physics.clampBounds(maxScrollY);
+            }
         }
         applyLayout(true);
     }
@@ -144,7 +163,7 @@ final class GarageScrollViewport extends GarageWidget {
         if (y >= thumbTop && y < thumbTop + thumbHeight) {
             dragOffset = y - thumbTop;
         } else {
-            dragOffset = thumbHeight * 0.5f;
+            dragOffset = baseThumbHeight() * 0.5f;
             dragThumbTo(y - dragOffset);
         }
         return true;
@@ -226,27 +245,51 @@ final class GarageScrollViewport extends GarageWidget {
                 && entry.widget().bounds().y() < bounds().bottom();
     }
 
-    private float thumbHeight() {
+    private float overscrollLimit() {
+        return ScrollPhysics.defaultOverscrollLimit(bounds().height());
+    }
+
+    private float baseThumbHeight() {
         float track = bounds().height();
         return ListScrollMath.thumbHeight(track, track, maxScrollY, MIN_THUMB_HEIGHT);
     }
 
-    private float thumbTop() {
-        return ListScrollMath.thumbTop(bounds().y(), bounds().height(), thumbHeight(), scrollY,
-                maxScrollY);
+    float thumbHeight() {
+        float base = baseThumbHeight();
+        float overscroll = physics.overscroll(maxScrollY);
+        if (overscroll == 0f) {
+            return base;
+        }
+        float limit = overscrollLimit();
+        float stretch = Math.abs(overscroll);
+        return Math.max(Math.min(base, MIN_THUMB_HEIGHT * 0.5f),
+                base / (1f + stretch / Math.max(1f, limit * 0.75f)));
+    }
+
+    float thumbTop() {
+        float trackTop = bounds().y();
+        float trackHeight = bounds().height();
+        float height = thumbHeight();
+        float overscroll = physics.overscroll(maxScrollY);
+        if (overscroll < 0f) {
+            return trackTop;
+        }
+        if (overscroll > 0f) {
+            return trackTop + trackHeight - height;
+        }
+        return ListScrollMath.thumbTop(trackTop, trackHeight, height,
+                ListScrollMath.clampScroll(physics.position(), maxScrollY), maxScrollY);
     }
 
     private void dragThumbTo(float top) {
-        scrollY = ListScrollMath.scrollForThumbTop(top, bounds().y(), bounds().height(),
-                thumbHeight(), maxScrollY);
-        scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
-        targetScrollY = scrollY;
+        float next = ListScrollMath.scrollForThumbTop(top, bounds().y(), bounds().height(),
+                baseThumbHeight(), maxScrollY);
+        physics.stopAt(ListScrollMath.clampScroll(next, maxScrollY));
         applyLayout(true);
     }
 
     private void applyLayout(boolean force) {
-        float next = ListScrollMath.clampScroll(scrollY, maxScrollY);
-        scrollY = next;
+        float next = maxScrollY <= 0f ? 0f : physics.position();
         if (!force && Math.abs(next - appliedScrollY) <= 1.0E-4f) {
             return;
         }
