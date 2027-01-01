@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.36（2026-12-23）**（模型驱动载具↔载具 OBB 碰撞：GROUND 完整车身 / AIR 核心机身、相对法向速度双边耐久、防穿墙质量比分离与服务端 `server.json` `vehicleCollision` 开关；可选 `collision_box` 覆写；延续 PR #12 + API 1.11 地面动态漂移/四轮反馈与 Phase 7A + API 1.10 外观/预设/自定义 VFX/销毁事件契约）。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags` / `tuning` / `appearance`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.37（2027-01-01）**。对应 Fly Me to the Mcoo `26.90.168+26.2` 与公开 API 1.13。沿用载具包格式、定义 schema v4、协议 v4 和 SavedData v3。驾驶加力快捷键使用已有动作通道并按双方能力协商，见 §6.2–6.3。机库与双工坊要求客户端 HiOre ≥ `26.98.119+26.2`，专用服务器无需安装。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1458,6 +1458,11 @@ capabilities : bitset
   bit2 hasGui
   bit3 hasHud
   bit4 controlAxes
+  bit5 bodyAxes
+  bit6 rotorAxes
+  bit7 spaceshipAxes
+  bit8 aeroTelemetry
+  bit9 afterburnerKey
 ```
 
 `ServerHelloAckPayload`：
@@ -1467,7 +1472,7 @@ serverProtocolVersion : string ("4")
 accepted : boolean
 reason : enum { OK, PROTOCOL_MISMATCH, SERVER_DISABLED, SERVER_FULL }
 serverCacheKey : string (16 hex，当前世界/服务器的缓存命名空间)
-features : bitset { ASSET_SYNC, GUI_OPS, AFTERBURNER, FLIGHT_SIM_HOOK, GROUND_PHYSICS, ACTUATORS, CONTROL_AXES }
+features : bitset { ASSET_SYNC, GUI_OPS, AFTERBURNER, FLIGHT_SIM_HOOK, GROUND_PHYSICS, ACTUATORS, CONTROL_AXES, BODY_AXES, ROTOR_AXES, SPACESHIP_AXES, AERO_TELEMETRY, AFTERBURNER_KEY }
 ```
 
 - 服务端只接受 `protocolVersion == "4"`；不匹配立即 `accepted=false, reason=PROTOCOL_MISMATCH`，并在该连接生命周期内禁用所有载具 S2C。
@@ -1928,7 +1933,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.36`（2026-12-23） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.37`（2027-01-01） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -2031,4 +2036,4 @@ public interface VehiclePhysicsSolverFactory {
 
 失控中按 FWD、RWD、AWD 的前后扭矩份额和差速锁分配驱动请求。四轮按各自支撑、路面、载荷和抓地上限计算实际牵引力与轮缘超速，每轮等效惯量取车重的 1.5%，超速上限 20 m/s。前轮牵引力沿实际转向投影，后轮沿车身纵轴，离地轮不贡献牵引力。持续给油允许车身从倒滑过零重新前进，不挂倒挡、不蓄力。轮缘超速降到 0.1 m/s 以下且车身稳定即可在行驶中恢复操控，无需等车身和轮胎停转。旧包未声明驱动布局时保留惯性滑行。逐轮反馈独立，车包 `wheel_spin` 仍为共用动画通道。
 
-*v1.36（2026-12-23）*
+*v1.37（2027-01-01）*
