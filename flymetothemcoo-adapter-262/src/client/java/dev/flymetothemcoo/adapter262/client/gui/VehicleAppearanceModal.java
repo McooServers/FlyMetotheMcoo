@@ -499,9 +499,6 @@ final class VehicleAppearanceModal {
                         : GarageTexts.tr("flymetothemcoo.gui.preset.badge_official", "预设"),
                 "",
                 packPresets ? ACCENT_CYAN : ACCENT_GREEN);
-        GaragePlacement.place(officialHeader, 0f, WorkshopPresetWidgets.OFFICIAL_HEADER_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.OFFICIAL_HEADER_H);
-        addTabChild(officialHeader);
 
         List<WorkshopPresetWidgets.PresetCardItem> cardItems = new ArrayList<>(official.size());
         for (AppearancePreset preset : official) {
@@ -520,9 +517,6 @@ final class VehicleAppearanceModal {
                         refreshPreviewAndStatus();
                     }
                 }, packPresets ? ACCENT_CYAN : ACCENT_GREEN);
-        GaragePlacement.place(grid, 0f, WorkshopPresetWidgets.OFFICIAL_GRID_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.OFFICIAL_GRID_H);
-        addTabChild(grid);
 
         WorkshopPresetWidgets.SectionHeader customHeader = new WorkshopPresetWidgets.SectionHeader(
                 context,
@@ -530,24 +524,9 @@ final class VehicleAppearanceModal {
                 "",
                 GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint", "本地保存，可跨存档生效"),
                 ACCENT_CYAN);
-        GaragePlacement.place(customHeader, 0f, WorkshopPresetWidgets.CUSTOM_HEADER_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.CUSTOM_HEADER_H);
-        addTabChild(customHeader);
-
-        WorkshopPresetWidgets.NameRowBackdrop nameRow = new WorkshopPresetWidgets.NameRowBackdrop(
-                context,
-                GarageTexts.tr("flymetothemcoo.gui.preset.name_label", "方案命名"),
-                GarageTexts.tr("flymetothemcoo.gui.preset.name_hint", "存入时生效"));
-        GaragePlacement.place(nameRow, 0f, WorkshopPresetWidgets.NAME_ROW_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.NAME_ROW_H);
-        addTabChild(nameRow);
 
         presetNameField = GarageContext.newTextField(context, InputValidation.TEXT,
                 ClientPresetSlotStore.MAX_NAME_CHARS);
-        GaragePlacement.place(presetNameField, WorkshopPresetWidgets.NAME_FIELD_X,
-                WorkshopPresetWidgets.NAME_ROW_Y, WorkshopPresetWidgets.NAME_FIELD_W,
-                WorkshopPresetWidgets.NAME_ROW_H);
-        addTabChild(presetNameField);
 
         AppearanceSlot[] loaded = ClientPresetSlotStore.loadAppearanceSlots(type);
         List<WorkshopPresetWidgets.CustomSlotItem> slotItems = new ArrayList<>(
@@ -585,9 +564,8 @@ final class VehicleAppearanceModal {
                                 clearAppearanceCustomSlot(slotIndex);
                             }
                         });
-        GaragePlacement.place(slotList, 0f, WorkshopPresetWidgets.CUSTOM_LIST_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.CUSTOM_LIST_H);
-        addTabChild(slotList);
+        addTabChild(WorkshopPresetWidgets.layout(context, BODY_HEIGHT,
+                officialHeader, grid, customHeader, presetNameField, slotList));
     }
 
     private void loadAppearanceCustomSlot(int slotIndex) {

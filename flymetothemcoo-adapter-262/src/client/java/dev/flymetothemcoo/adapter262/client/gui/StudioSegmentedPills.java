@@ -4,6 +4,7 @@ import dev.flymetothemcoo.core.input.PressGate;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.anim.Spring;
+import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 import java.util.List;
 import java.util.function.IntConsumer;
@@ -113,9 +114,7 @@ final class StudioSegmentedPills extends GarageWidget {
         float w = bounds().width();
         float h = bounds().height();
         float outerR = h * 0.5f;
-        ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BORDER_GLASS, outerR, 1f);
-        ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f),
-                MoonlightTheme.BG_SUNKEN, Math.max(0f, outerR - 1f), 0f);
+        glassPanel(ctx, x, y, w, h, outerR, ColorRole.SURFACE_SUNKEN, ColorRole.DIVIDER_DARK);
         if (labels.isEmpty()) {
             return;
         }

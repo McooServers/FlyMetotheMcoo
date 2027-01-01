@@ -20,13 +20,13 @@ import dev.hiore.theme.ToggleAppearance;
  */
 final class MoonlightTheme {
     static final int BG_BACKDROP = 0x00000000;
-    static final int BG_GLASS = 0x99151A24;
-    static final int BG_CARD = 0xAC242935;
-    static final int BG_MODAL = 0xC0121620;
+    static final int BG_GLASS = 0x82141A26;
+    static final int BG_CARD = 0x8C232936;
+    static final int BG_MODAL = 0xA3131924;
     static final int BG_SUNKEN = 0x800C1019;
     static final int BG_RAISED = 0xCF424857;
     static final int BG_RAISED_HOVER = 0xE3566073;
-    static final int BORDER_GLASS = 0x48F0F6FF;
+    static final int BORDER_GLASS = 0x28DBEDFF;
     static final int BORDER_SUBTLE = 0x24EAF3FF;
     static final int BORDER_HOVER = 0x77F1F7FF;
 
@@ -81,6 +81,10 @@ final class MoonlightTheme {
                 .override(ColorRole.SURFACE_RAISED_PRESSED, 0xCC2A2A34)
                 .override(ColorRole.SURFACE_RAISED_DISABLED, 0x99313743)
                 .override(ColorRole.BORDER_OUTER, BORDER_GLASS)
+                .override(ColorRole.BEVEL_LIGHT, 0xFFE0F1FF)
+                .override(ColorRole.WELL_RIM, 0xA8D0E5FF)
+                .override(ColorRole.BEVEL_DARK, 0x0A040A1A)
+                .override(ColorRole.WELL_SHADOW, 0x12040A1A)
                 .override(ColorRole.DIVIDER_DARK, BORDER_SUBTLE)
                 .override(ColorRole.DIVIDER_LIGHT, BORDER_GLASS)
                 // Toggles & sliders use crisp emerald ON track contrasting strongly with white knob.

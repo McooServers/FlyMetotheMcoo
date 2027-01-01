@@ -1,40 +1,27 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore;
 import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
+import dev.flymetothemcoo.adapter262.client.gui.vue.WorkshopPresetsAotScene;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.geom.Insets;
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-/**
- * Shared, hand-crafted HiOre widgets for the "预设方案" (Presets) tab in both standalone
- * 680×380 workshops ({@link VehicleTuningModal} and {@link VehicleAppearanceModal}).
- *
- * <p>Geometry is tuned to fit inside a 342×286 column with zero scrolling:
- * <ul>
- *   <li>{@code y=0..14}: official / pack-exclusive section header</li>
- *   <li>{@code y=18..112}: 2×2 official / pack preset cards (each 167×44)</li>
- *   <li>{@code y=122..136}: custom 4-slot section header</li>
- *   <li>{@code y=140..158}: optional inline slot-name input row</li>
- *   <li>{@code y=164..284}: four 342×27 custom slot rows with inline load/save/clear pills</li>
- * </ul></p>
- */
+/** The two workshops share one Vue layout. The preset list is the last flex item in both. */
 final class WorkshopPresetWidgets {
-    static final float COLUMN_WIDTH = WorkshopLayout.LEFT_WIDTH;
-    static final float OFFICIAL_HEADER_Y = 0f;
-    static final float OFFICIAL_HEADER_H = 14f;
-    static final float OFFICIAL_GRID_Y = 18f;
-    static final float OFFICIAL_GRID_H = 94f;
-    static final float CUSTOM_HEADER_Y = 122f;
-    static final float CUSTOM_HEADER_H = 14f;
-    static final float NAME_ROW_Y = 140f;
-    static final float NAME_ROW_H = 18f;
-    static final float NAME_FIELD_X = 52f;
-    static final float NAME_FIELD_W = 204f;
-    static final float CUSTOM_LIST_Y = 164f;
-    static final float CUSTOM_LIST_H = 120f;
+    private static final float SECTION_HEIGHT = 14f;
+    private static final float NAME_FIELD_W = 204f;
+    private static final float NAME_ROW_H = 18f;
+    private static final float SLOT_HEIGHT = 27f;
+    private static final float SLOT_GAP = Space.XS.value();
+    private static final float CUSTOM_LIST_H =
+            ClientPresetSlotStore.SLOT_COUNT * (SLOT_HEIGHT + SLOT_GAP) - SLOT_GAP;
 
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
     private static final int CARD_HOVER_BG = 0xB826262C;
@@ -47,6 +34,28 @@ final class WorkshopPresetWidgets {
     private static final int PILL_HOVER_BG = 0x33FFFFFF;
 
     private WorkshopPresetWidgets() {
+    }
+
+    static OreWidget layout(ComponentContext context, float height, OreWidget officialHeading,
+                            OreWidget grid, OreWidget customHeading, OreWidget nameField, OreWidget slots) {
+        officialHeading.style().height(SECTION_HEIGHT);
+        grid.style().height(OfficialPresetGrid.CARD_H * 2f + OfficialPresetGrid.GAP_Y);
+        customHeading.style().height(SECTION_HEIGHT);
+        nameField.style().width(NAME_FIELD_W).height(NAME_ROW_H).flexShrink(0f);
+        slots.style().height(CUSTOM_LIST_H).flexShrink(0f);
+        WorkshopPresetsAotScene scene = new WorkshopPresetsAotScene(
+                GarageTexts.tr("flymetothemcoo.gui.preset.name_label", "方案命名"),
+                GarageTexts.tr("flymetothemcoo.gui.preset.name_hint", "存入时生效"))
+                .slot("official-heading", ctx -> officialHeading)
+                .slot("official-grid", ctx -> grid)
+                .slot("custom-heading", ctx -> customHeading)
+                .slot("name-field", ctx -> nameField)
+                .slot("custom-slots", ctx -> slots);
+        VuePageBridge.Mounted mounted = VuePageBridge.mount(scene.scene(), context,
+                WorkshopLayout.LEFT_WIDTH, height, Insets.uniform(0f), 0f);
+        GaragePlacement.place(mounted.root(), 0f, 0f, WorkshopLayout.LEFT_WIDTH, height);
+        scene.sync(mounted.tree());
+        return mounted.root();
     }
 
     /** Immutable card view for one official or pack-authored preset. */
@@ -123,33 +132,6 @@ final class WorkshopPresetWidgets {
         }
     }
 
-    /** Subtle label & suffix hint framing the optional slot-name {@code OreTextField}. */
-    static final class NameRowBackdrop extends GarageWidget {
-        private final String label;
-        private final String suffixHint;
-
-        NameRowBackdrop(ComponentContext context, String label, String suffixHint) {
-            super(context);
-            this.label = label == null ? "" : label;
-            this.suffixHint = suffixHint == null ? "" : suffixHint;
-        }
-
-        @Override
-        public boolean contains(float x, float y) {
-            return false;
-        }
-
-        @Override
-        public void renderBackground(IRenderContext ctx) {
-            float x = bounds().x();
-            float y = bounds().y();
-            text(ctx, label, x + 2f, y + 4f, TypeRole.CAPTION, TEXT_SECONDARY);
-            float hintX = x + NAME_FIELD_X + NAME_FIELD_W + 8f;
-            text(ctx, suffixHint, hintX, y + 4f, TypeRole.CAPTION, TEXT_DISABLED);
-        }
-    }
-
-    /** 2×2 official / pack-authored preset card grid (max 4 cards). */
     static final class OfficialPresetGrid extends GarageWidget {
         private static final float CARD_H = 44f;
         private static final float GAP_X = 8f;
@@ -306,8 +288,6 @@ final class WorkshopPresetWidgets {
 
     /** Four compact custom preset slot rows with inline Load / Overwrite / Clear / Save pills. */
     static final class CustomSlotListWidget extends GarageWidget {
-        private static final float ROW_H = 27f;
-        private static final float ROW_GAP = 4f;
         private static final float PILL_H = 17f;
         private static final float PILL_Y_OFF = 5f;
 
@@ -370,8 +350,8 @@ final class WorkshopPresetWidgets {
                 return -1;
             }
             for (int i = 0; i < slots.size(); i++) {
-                float ry = i * (ROW_H + ROW_GAP);
-                if (relY >= ry && relY <= ry + ROW_H) {
+                float ry = i * (SLOT_HEIGHT + SLOT_GAP);
+                if (relY >= ry && relY <= ry + SLOT_HEIGHT) {
                     return i;
                 }
             }
@@ -384,7 +364,7 @@ final class WorkshopPresetWidgets {
             }
             float x = bounds().x();
             float w = bounds().width();
-            float ry = bounds().y() + row * (ROW_H + ROW_GAP);
+            float ry = bounds().y() + row * (SLOT_HEIGHT + SLOT_GAP);
             if (py < ry + PILL_Y_OFF || py > ry + PILL_Y_OFF + PILL_H) {
                 return ACT_NONE;
             }
@@ -424,11 +404,11 @@ final class WorkshopPresetWidgets {
 
             for (int i = 0; i < slots.size(); i++) {
                 CustomSlotItem item = slots.get(i);
-                float ry = y + i * (ROW_H + ROW_GAP);
+                float ry = y + i * (SLOT_HEIGHT + SLOT_GAP);
                 boolean rowHover = i == hoveredRow;
                 boolean active = item.occupied() && item.active();
                 int bg = active ? CARD_ACTIVE_BG : rowHover ? CARD_HOVER_BG : CARD_BG;
-                roundedPanel(ctx, x, ry, w, ROW_H, 8f, bg, active ? ACCENT_GREEN : CARD_BORDER);
+                roundedPanel(ctx, x, ry, w, SLOT_HEIGHT, 8f, bg, active ? ACCENT_GREEN : CARD_BORDER);
                 float badgeX = x + 6f;
                 float badgeY = ry + 5f;
                 roundedPanel(ctx, badgeX, badgeY, 22f, 17f, 6f, active ? 0xFF1F382A : PILL_BG,

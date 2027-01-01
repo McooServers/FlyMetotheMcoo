@@ -2,14 +2,16 @@ package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.hiore.adapter262.OreFonts;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
-import dev.hiore.components.LiteralText;
 
 /**
  * Small drawing helpers shared by the garage's HiOre widgets.
@@ -24,8 +26,7 @@ abstract class GarageWidget extends OreWidget {
     protected static final int TEXT_DISABLED = MoonlightTheme.TEXT_DISABLED;
 
     private final Rect2f scratch = new Rect2f();
-    private float[] lightX;
-    private float[] lightY;
+    private final GlassReflection reflection = new GlassReflection();
 
     protected GarageWidget(ComponentContext context) {
         super(context);
@@ -44,49 +45,36 @@ abstract class GarageWidget extends OreWidget {
         ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), fill, Math.max(0f, r - 1f), 0f);
     }
 
+    /** HiOre uses the same two concentric, borderless fills for rounded modals. */
+    protected void glassPanel(IRenderContext ctx, float x, float y, float w, float h,
+                              float radius, ColorRole fill, ColorRole rim) {
+        float r = Math.min(radius, Math.min(w, h) * 0.5f);
+        float edge = context.theme().border(Border.HAIRLINE);
+        fillRounded(ctx, rim, x, y, w, h, r);
+        fillRounded(ctx, fill, x + edge, y + edge, w - 2f * edge, h - 2f * edge, Math.max(0f, r - edge));
+    }
+
     protected void floatingPanel(IRenderContext ctx, float x, float y, float w, float h,
-                                 float radius, int fill, int rim) {
+                                 float radius, ColorRole fill, ColorRole rim) {
         shadow(ctx, x, y, w, h, radius);
-        roundedPanel(ctx, x, y, w, h, radius, fill, rim);
-        topLight(ctx, x, y, w, h, radius);
+        glassPanel(ctx, x, y, w, h, radius, fill, rim);
+        reflect(ctx, x, y, w, h, radius);
     }
 
-    /** Soft contact and ambient shadows, reserved for the floating layer. */
+    protected void reflect(IRenderContext ctx, float x, float y, float w, float h, float radius) {
+        customRender(ctx, reflection.at(rect(x, y, w, h), radius));
+    }
+
+    /** Low-opacity ambient and contact shadows keep the scenery visible through the face. */
     protected void shadow(IRenderContext ctx, float x, float y, float w, float h, float r) {
-        ctx.submitSdfRect(rect(x - 5f, y - 2f, w + 10f, h + 10f), 0x05030715, r + 5f, 0f);
-        ctx.submitSdfRect(rect(x - 4f, y - 1.5f, w + 8f, h + 8f), 0x07030715, r + 4f, 0f);
-        ctx.submitSdfRect(rect(x - 3f, y - 1f, w + 6f, h + 6f), 0x0A030715, r + 3f, 0f);
-        ctx.submitSdfRect(rect(x - 2f, y - 0.5f, w + 4f, h + 4f), 0x0D030715, r + 2f, 0f);
-        ctx.submitSdfRect(rect(x - 1f, y, w + 2f, h + 2f), 0x15030715, r + 1f, 0f);
-    }
-
-    /** Fade the top reflection into the body, following the radius at both ends. */
-    protected void topLight(IRenderContext ctx, float x, float y, float w, float h, float r) {
-        if (lightX == null) {
-            lightX = new float[8];
-            lightY = new float[8];
-        }
-        float left = x + 1f;
-        float right = x + w - 1f;
-        float top = y + 1f;
-        float inner = Math.max(0f, r - 1f);
-        lightX[0] = left;
-        lightX[1] = left + inner * 0.14f;
-        lightX[2] = left + inner * 0.5f;
-        lightX[3] = left + inner;
-        lightX[4] = right - inner;
-        lightX[5] = right - inner * 0.5f;
-        lightX[6] = right - inner * 0.14f;
-        lightX[7] = right;
-        lightY[0] = lightY[7] = top + inner;
-        lightY[1] = lightY[6] = top + inner * 0.5f;
-        lightY[2] = lightY[5] = top + inner * 0.14f;
-        lightY[3] = lightY[4] = top;
-        ctx.submitAreaGradient(lightX, lightY, 8, y + Math.min(64f, h * 0.57f),
-                0x22E9F3FF, 0x00E9F3FF);
-        if (w > 2f * r) {
-            ctx.submitSdfRect(rect(x + r, y + 0.5f, w - 2f * r, 1f), 0x32FFFFFF, 0.5f, 0f);
-        }
+        float outer = context.theme().space(Space.XS);
+        float inner = context.theme().space(Space.XXS);
+        float edge = context.theme().border(Border.HAIRLINE);
+        fillRounded(ctx, ColorRole.BEVEL_DARK, x - outer, y - outer * 0.5f,
+                w + 2f * outer, h + 2f * outer, r + outer);
+        fillRounded(ctx, ColorRole.BEVEL_DARK, x - inner, y - inner * 0.5f,
+                w + 2f * inner, h + 2f * inner, r + inner);
+        fillRounded(ctx, ColorRole.WELL_SHADOW, x - edge, y, w + 2f * edge, h + 2f * edge, r + edge);
     }
 
     protected static float centeredTop(float y, float height, TypeRole role) {

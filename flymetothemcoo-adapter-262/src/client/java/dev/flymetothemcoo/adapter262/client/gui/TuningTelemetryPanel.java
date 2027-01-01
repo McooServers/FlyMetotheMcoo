@@ -7,6 +7,7 @@ import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.WheelBalanceSumma
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
+import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
 import java.util.Locale;
 
@@ -284,6 +285,17 @@ final class TuningTelemetryPanel extends GarageWidget {
                 deltaColor(invDelta, true, 0.5f));
     }
 
+    /** Keep the track centred and clear both translated captions, including the guard percentage. */
+    private float meterLabels(IRenderContext ctx, float x, float y, String left, String right, int rightColor) {
+        float pad = context.theme().space(Space.SM);
+        float leftW = textWidth(left, TypeRole.CAPTION);
+        float rightW = textWidth(right, TypeRole.CAPTION);
+        float top = centeredTop(y, BALANCE_H, TypeRole.CAPTION);
+        text(ctx, left, x + pad, top, TypeRole.CAPTION, MUTED);
+        text(ctx, right, x + WIDTH - pad - rightW, top, TypeRole.CAPTION, rightColor);
+        return Math.max(leftW, rightW) + 2f * pad;
+    }
+
     private void renderAeroAssistMeter(IRenderContext ctx, float x, float y) {
         renderCard(ctx, x, y, WIDTH, BALANCE_H, CARD_BG, CARD_BORDER);
         float assist = Math.max(0f, Math.min(1f, snapshot.tunedMetrics().aeroAssistIndex()));
@@ -292,16 +304,14 @@ final class TuningTelemetryPanel extends GarageWidget {
         String rightLabel = String.format(Locale.ROOT, "%s %d%%",
                 GarageTexts.tr("flymetothemcoo.gui.tuning.aero.assist_guard", "护栏"),
                 Math.round(assist * 100f));
-        text(ctx, leftLabel, x + 8f, centeredTop(y, BALANCE_H, TypeRole.CAPTION),
-                TypeRole.CAPTION, MUTED);
-        float rightW = textWidth(rightLabel, TypeRole.CAPTION);
         int barColor = assist < 0.25f ? ACCENT_AMBER
                 : (assist > 0.70f ? ACCENT_SKY : TUNED_LINE);
-        text(ctx, rightLabel, x + WIDTH - 8f - rightW, centeredTop(y, BALANCE_H, TypeRole.CAPTION),
-                TypeRole.CAPTION, barColor);
-
-        float trackX = x + 36f;
-        float trackW = Math.max(40f, WIDTH - 48f - rightW);
+        float inset = meterLabels(ctx, x, y, leftLabel, rightLabel, barColor);
+        float trackX = x + inset;
+        float trackW = WIDTH - 2f * inset;
+        if (trackW < Space.SM.value()) {
+            return;
+        }
         float trackY = y + 9f;
         ctx.submitSdfRect(rect(trackX, trackY, trackW, 4f), 0xFF16181D, 2f, 0f);
         float fillW = trackW * assist;
@@ -369,14 +379,12 @@ final class TuningTelemetryPanel extends GarageWidget {
         renderCard(ctx, x, y, WIDTH, BALANCE_H, CARD_BG, CARD_BORDER);
         String leftLabel = GarageTexts.tr("flymetothemcoo.gui.tuning.balance.understeer", "推头");
         String rightLabel = GarageTexts.tr("flymetothemcoo.gui.tuning.balance.oversteer", "甩尾");
-        text(ctx, leftLabel, x + 8f, centeredTop(y, BALANCE_H, TypeRole.CAPTION),
-                TypeRole.CAPTION, MUTED);
-        float rightW = textWidth(rightLabel, TypeRole.CAPTION);
-        text(ctx, rightLabel, x + WIDTH - 8f - rightW, centeredTop(y, BALANCE_H, TypeRole.CAPTION),
-                TypeRole.CAPTION, MUTED);
-
-        float trackX = x + 38f;
-        float trackW = WIDTH - 76f;
+        float inset = meterLabels(ctx, x, y, leftLabel, rightLabel, MUTED);
+        float trackX = x + inset;
+        float trackW = WIDTH - 2f * inset;
+        if (trackW < Space.SM.value()) {
+            return;
+        }
         float trackY = y + 9f;
         ctx.submitSdfRect(rect(trackX, trackY, trackW, 4f), 0xFF16181D, 2f, 0f);
         float midX = trackX + trackW * 0.5f;

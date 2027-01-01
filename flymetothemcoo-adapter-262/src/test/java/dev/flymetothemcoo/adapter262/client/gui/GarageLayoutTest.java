@@ -20,23 +20,26 @@ import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.ComponentTree;
 import dev.hiore.components.IconKey;
+import dev.hiore.components.InputValidation;
 import dev.hiore.components.KeyCodes;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreBox;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
+import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.SvgDocument;
 import dev.hiore.components.platform.IClipboard;
 import dev.hiore.components.platform.IInputEvent;
 import dev.hiore.components.platform.IKeybindBridge;
-import dev.hiore.components.platform.InputEvent;
+import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.ISoundPlayer;
 import dev.hiore.components.platform.ITextMeasurer;
 import dev.hiore.components.platform.ITextSource;
 import dev.hiore.components.platform.ITimeSource;
+import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.geom.Insets;
 import dev.hiore.core.geom.Rect2f;
@@ -224,6 +227,128 @@ class GarageLayoutTest {
     }
 
     @Test
+    void glassHasConcentricHiOreFillsAndIsolatedHighlights() {
+        GarageWidget widget = new GarageWidget(garageContext()) { };
+        List<Float> radii = new ArrayList<>();
+        List<Rect2f> shapes = new ArrayList<>();
+        List<Rect2f> highlights = new ArrayList<>();
+        List<int[]> pixels = new ArrayList<>();
+        IRenderContext render = (IRenderContext) Proxy.newProxyInstance(IRenderContext.class.getClassLoader(),
+                new Class<?>[] {IRenderContext.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "submitSdfRect" -> {
+                            Rect2f bounds = (Rect2f) args[0];
+                            shapes.add(new Rect2f(bounds.x(), bounds.y(), bounds.width(), bounds.height()));
+                            radii.add((float) args[2]);
+                            assertEquals(0f, (float) args[3], "the rim must not darken the glass");
+                        }
+                        case "submitSvg" -> {
+                            Rect2f b = (Rect2f) args[1];
+                            highlights.add(new Rect2f(b.x(), b.y(), b.width(), b.height()));
+                            pixels.add(((SvgDocument) args[0]).rasterize(128, 128, (int) args[2]));
+                        }
+                        default -> throw new AssertionError("unexpected glass drawing " + method.getName());
+                    }
+                    return null;
+                });
+        widget.floatingPanel(render, 0f, 0f, 248f, 368f, 16f, ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
+        assertTrue(shapes.size() >= 2);
+        for (int i = 0; i < shapes.size(); i++) {
+            Rect2f b = shapes.get(i);
+            float r = radii.get(i);
+            assertEquals(16f, b.x() + r);
+            assertEquals(248f - 16f, b.right() - r);
+            assertTrue(b.height() >= 2f * r);
+        }
+        assertEquals(16f, radii.get(radii.size() - 2));
+        assertEquals(15f, radii.getLast());
+        assertEquals(2, highlights.size());
+        for (Rect2f light : highlights) {
+            assertTrue(light.x() >= 16f && light.right() <= 248f - 16f);
+            assertTrue(light.y() >= 0f && light.bottom() <= 368f);
+        }
+        int[] top = pixels.getFirst();
+        int[] bottom = pixels.getLast();
+        assertEquals(0, top[0] >>> 24);
+        assertEquals(0, top[127] >>> 24);
+        assertTrue((top[64] >>> 24) > (top[16 * 128 + 64] >>> 24));
+        assertEquals(0, top[64 * 128 + 64] >>> 24);
+        int bounce = bottom[127 * 128 + 64] >>> 24;
+        assertTrue(bounce > 0 && bounce < (top[64] >>> 24));
+
+        widget.floatingPanel(render, 0f, 0f, 32f, 32f, 16f, ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
+        assertEquals(3, highlights.size());
+        int[] circle = pixels.getLast();
+        int lit = 0;
+        for (int i = 0; i < circle.length; i++) {
+            if ((circle[i] >>> 24) != 0) {
+                assertTrue(Math.hypot(i % 128 - 63.5, i / 128 - 63.5) <= 64);
+                lit++;
+            }
+        }
+        assertTrue(lit > 0);
+    }
+
+    @Test
+    void presetListIsFlushWithTheSummaryForBothActualWorkshopHeights() {
+        for (boolean tuning : List.of(true, false)) {
+            ComponentContext ctx = garageContext();
+            OreBox official = new OreBox(ctx);
+            OreBox grid = new OreBox(ctx);
+            OreBox custom = new OreBox(ctx);
+            OreTextField name = new OreTextField(ctx, InputValidation.TEXT, 24);
+            List<Integer> saved = new ArrayList<>();
+            List<WorkshopPresetWidgets.CustomSlotItem> items = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                items.add(new WorkshopPresetWidgets.CustomSlotItem(i, false, "", "", false, null));
+            }
+            OreWidget slots = new WorkshopPresetWidgets.CustomSlotListWidget(ctx, items,
+                    new WorkshopPresetWidgets.SlotActionHandler() {
+                        @Override
+                        public void onLoad(int i) {
+                            throw new AssertionError("empty slot loaded");
+                        }
+
+                        @Override
+                        public void onSave(int i) {
+                            saved.add(i);
+                        }
+
+                        @Override
+                        public void onClear(int i) {
+                            throw new AssertionError("empty slot cleared");
+                        }
+                    });
+            float h = tuning ? VehicleTuningModal.SCROLL_HEIGHT : VehicleAppearanceModal.BODY_HEIGHT;
+            float y = tuning ? VehicleTuningModal.SCROLL_TOP : VehicleAppearanceModal.BODY_TOP;
+            OreWidget pane = WorkshopPresetWidgets.layout(ctx, h, official, grid, custom, name, slots);
+            ComponentTree tree = new ComponentTree(pane);
+            tree.layout(new Rect2f(0f, 0f, WorkshopLayout.LEFT_WIDTH, h));
+            assertTrue(tree.failures().isEmpty(), () -> tree.failures().toString());
+            assertEquals(0f, official.bounds().y());
+            assertEquals(4f, grid.bounds().y() - official.bounds().bottom());
+            assertTrue(grid.bounds().bottom() < custom.bounds().y());
+            assertEquals(4f, name.bounds().y() - custom.bounds().bottom());
+            assertTrue(name.bounds().bottom() < slots.bounds().y());
+            assertEquals(WorkshopLayout.LEFT_WIDTH, slots.bounds().width());
+            assertEquals(120f, slots.bounds().height());
+            assertEquals(WorkshopLayout.TOP + WorkshopLayout.PANEL_HEIGHT, y + slots.bounds().bottom());
+            assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_DOWN,
+                    name.bounds().x() + 8f, name.bounds().y() + 9f, 0, 0, 0)));
+            assertTrue(name.isFocused());
+            tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_UP,
+                    name.bounds().x() + 8f, name.bounds().y() + 9f, 0, 0, 0));
+            float buttonX = slots.bounds().right() - 40f;
+            assertFalse(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_DOWN,
+                    buttonX, slots.bounds().bottom() - 29f, 0, 0, 0)), "gap above slot four");
+            assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_DOWN,
+                    buttonX, slots.bounds().bottom() - 13f, 0, 0, 0)));
+            assertEquals(List.of(3), saved);
+            assertTrue(tree.failures().isEmpty(), () -> tree.failures().toString());
+        }
+    }
+
+    @Test
     void workshopVueSlotsAlignWithTheFooterAndLeaveAnOpenGutter() {
         ComponentContext ctx = garageContext();
         for (boolean tuning : List.of(true, false)) {
@@ -379,20 +504,6 @@ class GarageLayoutTest {
         assertEquals(8.0f, VehicleAppearanceModal.normToCycle(2f));
         assertEquals(0f, VehicleAppearanceModal.cycleToNorm(2.0f));
         assertEquals(1f, VehicleAppearanceModal.cycleToNorm(8.0f));
-
-        // Shared workshop preset tab layout fits inside both 342x286 / 342x288 columns without scroll.
-        assertTrue(WorkshopPresetWidgets.OFFICIAL_GRID_Y + WorkshopPresetWidgets.OFFICIAL_GRID_H
-                        < WorkshopPresetWidgets.CUSTOM_HEADER_Y,
-                "official preset 2x2 grid must clear the custom slot section header");
-        assertTrue(WorkshopPresetWidgets.NAME_ROW_Y + WorkshopPresetWidgets.NAME_ROW_H
-                        < WorkshopPresetWidgets.CUSTOM_LIST_Y,
-                "slot name input row must clear the custom slot list");
-        assertTrue(WorkshopPresetWidgets.CUSTOM_LIST_Y + WorkshopPresetWidgets.CUSTOM_LIST_H
-                        <= VehicleAppearanceModal.BODY_HEIGHT,
-                "four custom slot rows must fit inside Appearance modal body");
-        assertTrue(WorkshopPresetWidgets.CUSTOM_LIST_Y + WorkshopPresetWidgets.CUSTOM_LIST_H
-                        <= VehicleTuningModal.SCROLL_HEIGHT,
-                "four custom slot rows must fit inside Tuning modal left column");
 
         TuningStockView groundStock = new TuningStockView(
                 28f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);

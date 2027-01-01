@@ -6,6 +6,7 @@ import dev.hiore.components.IconKey;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.anim.Spring;
 import dev.hiore.layout.LayoutStyle;
+import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 import java.util.function.IntConsumer;
 
@@ -197,7 +198,7 @@ final class GarageTopBar extends GarageWidget {
         float nameW = textWidth(BRAND_NAME, TypeRole.BODY);
         float brandW = 10f + 18f + 7f + nameW + 14f;
         floatingPanel(ctx, bx + MARGIN_X, by, brandW, PILL_H, PILL_RADIUS,
-                MoonlightTheme.BG_GLASS, MoonlightTheme.BORDER_GLASS);
+                ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
         GarageBrandLogo.draw(ctx, bx + MARGIN_X + 10f, by + 8f, 18f);
         text(ctx, BRAND_NAME, bx + MARGIN_X + 35f,
                 by + (PILL_H - TypeRole.BODY.lineHeight()) * 0.5f,
@@ -205,7 +206,7 @@ final class GarageTopBar extends GarageWidget {
 
         // 2) Center tab pill strip — spring-animated Titanium White capsule (single border=0 pass).
         floatingPanel(ctx, bx + TABS_X, by, TABS_W, PILL_H, PILL_RADIUS,
-                MoonlightTheme.BG_GLASS, MoonlightTheme.BORDER_GLASS);
+                ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
 
         float pillPos = Math.max(-0.15f, Math.min(2.15f, pillSpring.value()));
         float stretch = Math.min(10f, Math.abs(pillSpring.velocity()) * 1.4f);
@@ -269,12 +270,12 @@ final class GarageTopBar extends GarageWidget {
 
     private void drawCircleButton(IRenderContext ctx, float x, float y, boolean hovered,
                                   boolean closeStyle) {
-        int bg = hovered
-                ? (closeStyle ? 0xE0DC2626 : 0xCC32323E)
-                : MoonlightTheme.BG_GLASS;
-        int border = hovered
-                ? (closeStyle ? 0xFFF87171 : MoonlightTheme.BORDER_HOVER)
-                : MoonlightTheme.BORDER_GLASS;
+        ColorRole bg = hovered
+                ? (closeStyle ? ColorRole.DANGER_DEFAULT : ColorRole.SURFACE_RAISED_HOVER)
+                : ColorRole.SURFACE_BASE;
+        ColorRole border = hovered
+                ? (closeStyle ? ColorRole.DANGER_HIGHLIGHT : ColorRole.FOCUS_RING)
+                : ColorRole.BORDER_OUTER;
         floatingPanel(ctx, x, y, UTIL_SIZE, UTIL_SIZE, UTIL_SIZE * 0.5f, bg, border);
     }
 

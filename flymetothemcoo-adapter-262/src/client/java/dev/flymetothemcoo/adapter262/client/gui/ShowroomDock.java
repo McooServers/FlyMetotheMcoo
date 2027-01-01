@@ -5,6 +5,7 @@ import dev.hiore.components.ComponentContext;
 import dev.hiore.components.IconKey;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
+import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 
 /**
@@ -167,7 +168,7 @@ final class ShowroomDock extends GarageWidget {
         float bx = bounds().x();
         float by = bounds().y();
         floatingPanel(ctx, bx, by, DOCK_W, DOCK_H, DOCK_RADIUS,
-                MoonlightTheme.BG_GLASS, MoonlightTheme.BORDER_GLASS);
+                ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
 
         drawIconPill(ctx, bx, by, INDEX_CATALOG, GarageIcons.CATALOG, MoonlightTheme.TEXT_PRIMARY);
         drawIconPill(ctx, bx, by, INDEX_FAVORITES, GarageIcons.STAR_FILLED,

@@ -4,6 +4,7 @@ import dev.hiore.components.ComponentContext;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutStyle;
+import dev.hiore.theme.ColorRole;
 
 /** First, non-interactive slot of a Vue group. Use the actual flex frame, including its padding. */
 final class StudioBackdrop extends GarageWidget {
@@ -35,12 +36,12 @@ final class StudioBackdrop extends GarageWidget {
             return;
         }
         if (inset) {
-            roundedPanel(ctx, b.x(), b.y(), b.width(), b.height(),
+            glassPanel(ctx, b.x(), b.y(), b.width(), b.height(),
                     MoonlightTheme.RADIUS_LG - parent().parent().style().padding().bottom(),
-                    MoonlightTheme.BG_SUNKEN, MoonlightTheme.BORDER_SUBTLE);
+                    ColorRole.SURFACE_SUNKEN, ColorRole.DIVIDER_DARK);
         } else {
             floatingPanel(ctx, b.x(), b.y(), b.width(), b.height(), MoonlightTheme.RADIUS_LG,
-                    MoonlightTheme.BG_GLASS, MoonlightTheme.BORDER_GLASS);
+                    ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
         }
     }
 }

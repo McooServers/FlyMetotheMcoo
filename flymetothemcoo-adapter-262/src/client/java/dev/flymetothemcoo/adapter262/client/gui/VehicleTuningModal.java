@@ -142,7 +142,7 @@ final class VehicleTuningModal {
     private final CategoryStrip categoryStrip;
     private final GarageScrollViewport viewport;
     private final OreBox presetPane;
-    private final List<OreWidget> presetChildren = new ArrayList<>();
+    private OreWidget presetContent;
     private final TuningTelemetryPanel telemetryPanel;
     private final OreButton resetButton;
     private final OreButton importButton;
@@ -357,16 +357,11 @@ final class VehicleTuningModal {
         if (presetNameField != null) {
             presetNameField.setFocused(false);
         }
-        for (OreWidget child : presetChildren) {
-            presetPane.removeChild(child);
+        if (presetContent != null) {
+            presetPane.removeChild(presetContent);
+            presetContent = null;
         }
-        presetChildren.clear();
         presetNameField = null;
-    }
-
-    private void addPresetChild(OreWidget widget) {
-        presetChildren.add(widget);
-        presetPane.addChild(widget);
     }
 
     private void buildPresetPane() {
@@ -387,9 +382,6 @@ final class VehicleTuningModal {
                         : GarageTexts.tr("flymetothemcoo.gui.preset.badge_official", "预设"),
                 "",
                 packPresets ? 0xFF38BDF8 : 0xFF4ADE80);
-        GaragePlacement.place(officialHeader, 0f, WorkshopPresetWidgets.OFFICIAL_HEADER_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.OFFICIAL_HEADER_H);
-        addPresetChild(officialHeader);
 
         List<WorkshopPresetWidgets.PresetCardItem> cardItems = new ArrayList<>(official.size());
         for (TuningPreset preset : official) {
@@ -410,9 +402,6 @@ final class VehicleTuningModal {
                         rebuild();
                     }
                 }, packPresets ? 0xFF38BDF8 : 0xFF4ADE80);
-        GaragePlacement.place(grid, 0f, WorkshopPresetWidgets.OFFICIAL_GRID_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.OFFICIAL_GRID_H);
-        addPresetChild(grid);
 
         WorkshopPresetWidgets.SectionHeader customHeader = new WorkshopPresetWidgets.SectionHeader(
                 context,
@@ -420,24 +409,9 @@ final class VehicleTuningModal {
                 "",
                 GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint", "本地保存，可跨存档生效"),
                 0xFF38BDF8);
-        GaragePlacement.place(customHeader, 0f, WorkshopPresetWidgets.CUSTOM_HEADER_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.CUSTOM_HEADER_H);
-        addPresetChild(customHeader);
-
-        WorkshopPresetWidgets.NameRowBackdrop nameRow = new WorkshopPresetWidgets.NameRowBackdrop(
-                context,
-                GarageTexts.tr("flymetothemcoo.gui.preset.name_label", "方案命名"),
-                GarageTexts.tr("flymetothemcoo.gui.preset.name_hint", "存入时生效"));
-        GaragePlacement.place(nameRow, 0f, WorkshopPresetWidgets.NAME_ROW_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.NAME_ROW_H);
-        addPresetChild(nameRow);
 
         presetNameField = GarageContext.newTextField(context, InputValidation.TEXT,
                 ClientPresetSlotStore.MAX_NAME_CHARS);
-        GaragePlacement.place(presetNameField, WorkshopPresetWidgets.NAME_FIELD_X,
-                WorkshopPresetWidgets.NAME_ROW_Y, WorkshopPresetWidgets.NAME_FIELD_W,
-                WorkshopPresetWidgets.NAME_ROW_H);
-        addPresetChild(presetNameField);
 
         TuningSlot[] loaded = ClientPresetSlotStore.loadTuningSlots(def.id());
         List<WorkshopPresetWidgets.CustomSlotItem> slotItems = new ArrayList<>(
@@ -480,9 +454,9 @@ final class VehicleTuningModal {
                                 clearTuningCustomSlot(slotIndex);
                             }
                         });
-        GaragePlacement.place(slotList, 0f, WorkshopPresetWidgets.CUSTOM_LIST_Y,
-                LEFT_WIDTH, WorkshopPresetWidgets.CUSTOM_LIST_H);
-        addPresetChild(slotList);
+        presetContent = WorkshopPresetWidgets.layout(context, SCROLL_HEIGHT,
+                officialHeader, grid, customHeader, presetNameField, slotList);
+        presetPane.addChild(presetContent);
     }
 
     private void loadTuningCustomSlot(int slotIndex) {
