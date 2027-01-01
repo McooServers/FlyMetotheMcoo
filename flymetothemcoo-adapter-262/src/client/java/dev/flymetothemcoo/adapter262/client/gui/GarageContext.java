@@ -13,9 +13,7 @@ import dev.hiore.components.ComponentContext;
 import dev.hiore.components.InputValidation;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.platform.ITextInputHost;
-import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.OreTheme;
-import dev.hiore.theme.OreTokens;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -28,9 +26,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  * follow the live fit/scroll pose instead of a manually reconstructed transform.</p>
  */
 final class GarageContext {
-    private static final OreTheme THEME = OreTokens.DARK.derive()
-            .override(ColorRole.TEXT_DISABLED, 0xFFC8C9CC)
-            .build();
+    private static final OreTheme THEME = MoonlightTheme.THEME;
 
     private final Fabric26TextSource textSource = new Fabric26TextSource();
     private final Fabric26TextMeasurer measurer = new Fabric26TextMeasurer(textSource, THEME);

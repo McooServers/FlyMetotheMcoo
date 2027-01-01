@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.client.gui.vue.StatsModalAotScene;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.core.gui.GarageViewLogic;
@@ -12,34 +13,40 @@ import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.Metrics;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.LiteralText;
-import dev.hiore.components.OreBox;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.platform.IRenderContext;
-import dev.hiore.layout.LayoutStyle;
+import dev.hiore.core.geom.Insets;
 import dev.hiore.theme.TypeRole;
 import java.util.Locale;
 
 /**
- * 480×248 per-instance telemetry & statistics modal.
+ * 480×248 per-instance telemetry &amp; statistics modal powered by HiOre 2.0 Vue 3 AOT
+ * ({@code StatsModal.vue}).
  *
- * <p>Combines a 2×3 rounded KPI metric grid on the left with a 5-axis anti-aliased stock-vs-tuned
- * capability radar chart (powered by HiOre {@code 26.74.100+26.2} SDF polylines/polygons/circles)
- * on the right, with interactive hover axis readouts and zero per-frame simulation work.</p>
+ * <p>Combines a Vue-laid-out 2×3 rounded KPI metric grid on the left with a 5-axis anti-aliased
+ * stock-vs-tuned capability radar chart slot on the right.</p>
  */
 final class VehicleStatsModal {
     static final float WIDTH = 480f;
     static final float HEIGHT = 248f;
     static final float CONTENT_HEIGHT = HEIGHT - 20f;
+    private static final float RADAR_W = 204f;
+    private static final float RADAR_H = 180f;
 
     private final VehicleGarageScreen screen;
     private final OreModal modal;
-    private final OreBox content;
-    private final StatsDashboard dashboard;
+    private final StatsModalAotScene aotScene;
+    private final VuePageBridge.Mounted mounted;
+    private final TypeBadge typeBadge;
+    private final RadarPanel radarPanel;
     private final String instanceId;
     private String defId;
     private DefView def;
     private InstView instance;
+    private String vehicleName = "";
+    private final String[] kpiTitles = new String[6];
+    private final String[] kpiValues = new String[6];
 
     VehicleStatsModal(VehicleGarageScreen screen, ComponentContext context, DefView def,
                       InstView instance) {
@@ -48,15 +55,88 @@ final class VehicleStatsModal {
         this.instance = instance;
         this.defId = def == null ? "" : def.id();
         this.instanceId = instance == null ? "" : instance.instanceId();
-        this.content = new OreBox(context);
-        this.dashboard = new StatsDashboard(context);
-        content.addChild(dashboard);
+        this.typeBadge = new TypeBadge(context);
+        this.radarPanel = new RadarPanel(context);
+        refreshSnapshot();
+
+        StatsModalAotScene.StatsHost host = new StatsModalAotScene.StatsHost() {
+            @Override
+            public String vehicleName() {
+                return vehicleName;
+            }
+
+            @Override
+            public String kpi1Title() {
+                return kpiTitles[0];
+            }
+
+            @Override
+            public String kpi1Value() {
+                return kpiValues[0];
+            }
+
+            @Override
+            public String kpi2Title() {
+                return kpiTitles[1];
+            }
+
+            @Override
+            public String kpi2Value() {
+                return kpiValues[1];
+            }
+
+            @Override
+            public String kpi3Title() {
+                return kpiTitles[2];
+            }
+
+            @Override
+            public String kpi3Value() {
+                return kpiValues[2];
+            }
+
+            @Override
+            public String kpi4Title() {
+                return kpiTitles[3];
+            }
+
+            @Override
+            public String kpi4Value() {
+                return kpiValues[3];
+            }
+
+            @Override
+            public String kpi5Title() {
+                return kpiTitles[4];
+            }
+
+            @Override
+            public String kpi5Value() {
+                return kpiValues[4];
+            }
+
+            @Override
+            public String kpi6Title() {
+                return kpiTitles[5];
+            }
+
+            @Override
+            public String kpi6Value() {
+                return kpiValues[5];
+            }
+        };
+
+        this.aotScene = new StatsModalAotScene(host)
+                .slot("type-badge", ctx -> typeBadge)
+                .slot("radar-panel", ctx -> radarPanel);
+        this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, CONTENT_HEIGHT,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        this.aotScene.sync(mounted.tree());
         this.modal = new OreModal(context,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.stats.title", "载具统计")),
-                content, WIDTH, HEIGHT);
+                mounted.root(), WIDTH, HEIGHT);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(screen::onModalClosed);
-        dashboard.setData(def, instance);
     }
 
     OreModal modal() {
@@ -76,32 +156,58 @@ final class VehicleStatsModal {
     void update(GuiStatePayload state) {
         refreshDef(state);
         if (def == null) {
-            dashboard.setData(null, null);
-            return;
-        }
-        if (instanceId.isBlank()) {
-            dashboard.setData(def, null);
-            return;
-        }
-        InstView next = GarageViewLogic.findInstance(state.instances(), instanceId);
-        if (next == null) {
-            // Keep the modal open with zeroed stats instead of snapping it shut on a refresh.
             instance = null;
-            dashboard.setData(def, null);
-            return;
+        } else if (instanceId.isBlank()) {
+            instance = null;
+        } else {
+            InstView next = GarageViewLogic.findInstance(state.instances(), instanceId);
+            if (next == null) {
+                // Keep the modal open with zeroed stats instead of snapping it shut on a refresh.
+                instance = null;
+            } else {
+                instance = next;
+                def = GarageViewLogic.findDef(state.defs(), next.defId());
+                if (def == null) {
+                    refreshDef(state);
+                }
+            }
         }
-        instance = next;
-        def = GarageViewLogic.findDef(state.defs(), next.defId());
-        if (def == null) {
-            refreshDef(state);
-        }
-        dashboard.setData(def == null ? null : def, instance);
+        refreshSnapshot();
+        aotScene.sync(mounted.tree());
     }
 
     private void refreshDef(GuiStatePayload state) {
         if (def == null && !defId.isBlank()) {
             def = GarageViewLogic.findDef(state.defs(), defId);
         }
+    }
+
+    private void refreshSnapshot() {
+        vehicleName = def == null
+                ? GarageTexts.tr("flymetothemcoo.gui.stats.no_vehicle", "暂无载具")
+                : ClientPackLangOverlay.resolve(def.nameKey(), def.name());
+        StatsView stats = instance == null
+                ? new StatsView(0.0, 0.0, 0L, 0, 0, 0) : instance.stats();
+        kpiTitles[0] = GarageTexts.tr("flymetothemcoo.gui.stats.distance", "累计行驶里程");
+        kpiValues[0] = String.format(Locale.ROOT, "%.1f ", stats.distanceTraveled())
+                + GarageTexts.tr("flymetothemcoo.gui.stats.blocks", "格");
+        kpiTitles[1] = GarageTexts.tr("flymetothemcoo.gui.stats.fuel", "累计消耗燃料");
+        kpiValues[1] = String.format(Locale.ROOT, "%.1f ", stats.fuelConsumed())
+                + GarageTexts.tr("flymetothemcoo.gui.stats.points", "点");
+        kpiTitles[2] = GarageTexts.tr("flymetothemcoo.gui.stats.repair_materials", "累计维修材料");
+        kpiValues[2] = stats.repairMaterialsUsed() + " "
+                + GarageTexts.tr("flymetothemcoo.gui.stats.items", "件");
+        kpiTitles[3] = GarageTexts.tr("flymetothemcoo.gui.stats.refuels", "加注次数");
+        kpiValues[3] = stats.refuelCount() + " "
+                + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次");
+        kpiTitles[4] = GarageTexts.tr("flymetothemcoo.gui.stats.summons", "召唤次数");
+        kpiValues[4] = stats.summonCount() + " "
+                + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次");
+        kpiTitles[5] = GarageTexts.tr("flymetothemcoo.gui.stats.repairs", "维修次数");
+        kpiValues[5] = stats.repairCount() + " "
+                + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次");
+        typeBadge.setDef(def);
+        radarPanel.setData(def, instance);
     }
 
     /**
@@ -242,24 +348,49 @@ final class VehicleStatsModal {
         return Math.max(0.18f, Math.min(1.0f, value));
     }
 
-    private static final class StatsDashboard extends GarageWidget {
-        private static final int CARD_BG = 0xFF26282C;
-        private static final int CARD_BORDER = 0xFF3C4047;
-        private static final int RADAR_BG = 0xFF1F2126;
-        private static final int GRID_COLOR = 0xFF343943;
-        private static final int SPOKE_COLOR = 0xFF3A404B;
+    private static final class TypeBadge extends GarageWidget {
+        private DefView def;
+
+        private TypeBadge(ComponentContext context) {
+            super(context);
+            style().width(64f).height(16f).flexShrink(0f);
+        }
+
+        private void setDef(DefView def) {
+            this.def = def;
+        }
+
+        @Override
+        public boolean contains(float x, float y) {
+            return false;
+        }
+
+        @Override
+        public void renderBackground(IRenderContext ctx) {
+            if (def == null) {
+                return;
+            }
+            boolean ground = "GROUND".equals(def.type());
+            String badge = ground
+                    ? GarageTexts.tr("flymetothemcoo.gui.filter.ground", "地面载具")
+                    : GarageTexts.tr("flymetothemcoo.gui.filter.air", "飞行载具");
+            int color = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.ACCENT_CYAN;
+            float bw = Math.min(bounds().width(), textWidth(badge, TypeRole.CAPTION) + 12f);
+            float bx = bounds().right() - bw;
+            float by = bounds().y() + (bounds().height() - 14f) * 0.5f;
+            ctx.submitSdfRect(rect(bx, by, bw, 14f), 0x26000000 | (color & 0xFFFFFF), 7f, 0f);
+            ctx.submitSdfRect(rect(bx, by, bw, 14f), color, 7f, 1f);
+            textCentered(ctx, badge, bx + bw * 0.5f, by + 3f, TypeRole.CAPTION, color);
+        }
+    }
+
+    private static final class RadarPanel extends GarageWidget {
+        private static final int GRID_COLOR = 0x2ABBCFE5;
+        private static final int SPOKE_COLOR = 0x33BBCFE5;
         private static final int STOCK_COLOR = 0xE0CBD5E1;
-        private static final int TUNED_COLOR = 0xFF4ADE80;
+        private static final int TUNED_COLOR = MoonlightTheme.TELEMETRY_GREEN;
         private static final int TUNED_FILL = 0x364ADE80;
         private static final int TUNED_GLOW = 0x364ADE80;
-        private static final int ACCENT_SKY = 0xFF38BDF8;
-        private static final int ACCENT_AMBER = 0xFFF5B041;
-        private static final int ACCENT_VIOLET = 0xFFA78BFA;
-
-        private static final float RADAR_X = 264f;
-        private static final float RADAR_Y = 38f;
-        private static final float RADAR_W = 204f;
-        private static final float RADAR_H = 180f;
         private static final int AXES = 5;
 
         private final float[] polyX = new float[AXES + 1];
@@ -267,20 +398,15 @@ final class VehicleStatsModal {
         private final float[] spokeX = new float[2];
         private final float[] spokeY = new float[2];
 
-        private DefView def;
-        private InstView instance;
-        private RadarProfile radar;
+        private RadarProfile radar = computeRadarProfile(null, null);
         private int hoveredAxis = -1;
 
-        private StatsDashboard(ComponentContext context) {
+        private RadarPanel(ComponentContext context) {
             super(context);
-            style().position(LayoutStyle.Position.ABSOLUTE)
-                    .left(0f).top(0f).width(WIDTH).height(CONTENT_HEIGHT);
+            style().width(RADAR_W).height(RADAR_H).flexShrink(0f);
         }
 
         private void setData(DefView def, InstView instance) {
-            this.def = def;
-            this.instance = instance;
             if (def == null) {
                 this.radar = computeRadarProfile(null, null);
             } else {
@@ -304,12 +430,11 @@ final class VehicleStatsModal {
                 hoveredAxis = -1;
                 return false;
             }
-            float cx = bounds().x() + RADAR_X + RADAR_W * 0.5f;
-            float cy = bounds().y() + RADAR_Y + 86f;
+            float cx = bounds().x() + bounds().width() * 0.5f;
+            float cy = bounds().y() + 86f;
             float dx = x - cx;
             float dy = y - cy;
-            float dist = (float) Math.hypot(dx, dy);
-            if (dist > 68f) {
+            if (Math.hypot(dx, dy) > 68f) {
                 hoveredAxis = -1;
                 return false;
             }
@@ -326,109 +451,18 @@ final class VehicleStatsModal {
         public void renderBackground(IRenderContext ctx) {
             float x = bounds().x();
             float y = bounds().y();
-            String name = def == null
-                    ? GarageTexts.tr("flymetothemcoo.gui.stats.no_vehicle", "暂无载具")
-                    : ClientPackLangOverlay.resolve(def.nameKey(), def.name());
-            title(ctx, name, x + 12f, y + 8f, TEXT_PRIMARY);
-
-            // Type pill badge aligned right of header
-            if (def != null) {
-                boolean ground = "GROUND".equals(def.type());
-                String badge = ground
-                        ? GarageTexts.tr("flymetothemcoo.gui.filter.ground", "地面载具")
-                        : GarageTexts.tr("flymetothemcoo.gui.filter.air", "飞行载具");
-                int badgeColor = ground ? TUNED_COLOR : ACCENT_SKY;
-                float bw = textWidth(badge, TypeRole.CAPTION) + 12f;
-                float bx = x + WIDTH - 12f - bw;
-                ctx.submitSdfRect(rect(bx, y + 10f, bw, 14f), 0x26000000 | (badgeColor & 0xFFFFFF),
-                        3f, 0f);
-                ctx.submitSdfRect(rect(bx, y + 10f, bw, 14f), badgeColor, 3f, 1f);
-                textCentered(ctx, badge, bx + bw * 0.5f, y + 13.5f, TypeRole.CAPTION, badgeColor);
-            }
-
-            rect(ctx, x + 12f, y + 30f, WIDTH - 24f, 1f, 0xFF2D3036);
-
-            // Left 2×3 KPI metric cards
-            StatsView stats = instance == null
-                    ? new StatsView(0.0, 0.0, 0L, 0, 0, 0) : instance.stats();
-            float leftX = x + 12f;
-            float topY = y + 38f;
-            float cardW = 116f;
-            float cardH = 56f;
-            float gapX = 8f;
-            float gapY = 6f;
-
-            String distMain = formatDistance(stats.distanceTraveled());
-            String distSub = stats.distanceTraveled() >= 1000.0
-                    ? String.format(Locale.ROOT, "%.2f km", stats.distanceTraveled() / 1000.0)
-                    : GarageTexts.tr("flymetothemcoo.gui.stats.sub.odometer", "累计里程");
-            kpiCard(ctx, leftX, topY, cardW, cardH,
-                    GarageTexts.tr("flymetothemcoo.gui.stats.distance", "累计行驶里程"),
-                    distMain, distSub, TUNED_COLOR);
-
-            kpiCard(ctx, leftX + cardW + gapX, topY, cardW, cardH,
-                    GarageTexts.tr("flymetothemcoo.gui.stats.fuel", "累计消耗燃料"),
-                    formatNumber(stats.fuelConsumed()) + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.points", "点"),
-                    GarageTexts.tr("flymetothemcoo.gui.stats.sub.fuel", "燃料消耗"),
-                    ACCENT_AMBER);
-
-            float row2Y = topY + cardH + gapY;
-            kpiCard(ctx, leftX, row2Y, cardW, cardH,
-                    GarageTexts.tr("flymetothemcoo.gui.stats.repair_materials", "累计维修材料"),
-                    stats.repairMaterialsUsed() + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.items", "件"),
-                    GarageTexts.tr("flymetothemcoo.gui.stats.sub.materials", "维护耗材"),
-                    ACCENT_SKY);
-
-            kpiCard(ctx, leftX + cardW + gapX, row2Y, cardW, cardH,
-                    GarageTexts.tr("flymetothemcoo.gui.stats.refuels", "加注次数"),
-                    stats.refuelCount() + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"),
-                    GarageTexts.tr("flymetothemcoo.gui.stats.sub.refuel", "补给记录"),
-                    ACCENT_AMBER);
-
-            float row3Y = row2Y + cardH + gapY;
-            kpiCard(ctx, leftX, row3Y, cardW, cardH,
-                    GarageTexts.tr("flymetothemcoo.gui.stats.summons", "召唤次数"),
-                    stats.summonCount() + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"),
-                    GarageTexts.tr("flymetothemcoo.gui.stats.sub.summon", "出勤频次"),
-                    ACCENT_VIOLET);
-
-            kpiCard(ctx, leftX + cardW + gapX, row3Y, cardW, cardH,
-                    GarageTexts.tr("flymetothemcoo.gui.stats.repairs", "维修次数"),
-                    stats.repairCount() + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"),
-                    GarageTexts.tr("flymetothemcoo.gui.stats.sub.repair", "整备记录"),
-                    ACCENT_SKY);
-
-            // Right 5-axis anti-aliased capability radar card
-            renderRadarCard(ctx, x + RADAR_X, y + RADAR_Y, RADAR_W, RADAR_H);
-        }
-
-        private void kpiCard(IRenderContext ctx, float x, float y, float w, float h,
-                             String label, String value, String sub, int accent) {
-            ctx.submitSdfRect(rect(x, y, w, h), CARD_BG, 3f, 0f);
-            ctx.submitSdfRect(rect(x, y, w, h), CARD_BORDER, 3f, 1f);
-            ctx.submitSdfRect(rect(x + 1f, y + 8f, 2f, h - 16f), accent, 1f, 0f);
-            text(ctx, label, x + 8f, y + 6f, TypeRole.CAPTION, MUTED);
-            text(ctx, value, x + 8f, y + 22f, TypeRole.LABEL, TEXT_PRIMARY);
-            text(ctx, sub, x + 8f, y + 39f, TypeRole.CAPTION, 0xFF7D8592);
-        }
-
-        private void renderRadarCard(IRenderContext ctx, float x, float y, float w, float h) {
-            ctx.submitSdfRect(rect(x, y, w, h), RADAR_BG, 3f, 0f);
-            ctx.submitSdfRect(rect(x, y, w, h), CARD_BORDER, 3f, 1f);
+            float w = bounds().width();
+            float h = bounds().height();
+            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BG_SUNKEN, 8f, 0f);
+            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BORDER_GLASS, 8f, 1f);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.radar.title", "性能轮廓"),
-                    x + 8f, y + 6f, TypeRole.CAPTION, TEXT_PRIMARY);
+                    x + 10f, y + 6f, TypeRole.CAPTION, MoonlightTheme.TEXT_PRIMARY);
 
-            // Mini legend top-right
             String tunedLegend = GarageTexts.tr("flymetothemcoo.gui.tuning.legend.tuned", "当前");
             String stockLegend = GarageTexts.tr("flymetothemcoo.gui.tuning.legend.stock", "原厂");
             float tunedW = textWidth(tunedLegend, TypeRole.CAPTION);
             float stockW = textWidth(stockLegend, TypeRole.CAPTION);
-            float rx = x + w - 8f;
+            float rx = x + w - 10f;
             text(ctx, tunedLegend, rx - tunedW, y + 6f, TypeRole.CAPTION, TUNED_COLOR);
             ctx.submitSdfRect(rect(rx - tunedW - 10f, y + 10.5f, 7f, 2f), TUNED_COLOR, 1f, 0f);
             float stockRight = rx - tunedW - 16f;
@@ -438,16 +472,15 @@ final class VehicleStatsModal {
 
             float cx = x + w * 0.5f;
             float cy = y + 88f;
-            float radius = 50f;
+            float radius = Math.min(50f, Math.min(w, h) * 0.28f);
 
-            // 4 concentric anti-aliased pentagon grids
             for (int level = 1; level <= 4; level++) {
                 float r = radius * level / 4f;
                 fillPolygonRing(cx, cy, r, null);
-                ctx.submitPolygon(polyX, polyY, AXES, 0, level == 4 ? 0xFF454C58 : GRID_COLOR, 1f);
+                ctx.submitPolygon(polyX, polyY, AXES, 0,
+                        level == 4 ? 0x44BBCFE5 : GRID_COLOR, 1f);
             }
 
-            // 5 anti-aliased radial spokes (submitPolyline avoids bounding-box rect artifacts)
             for (int i = 0; i < AXES; i++) {
                 double angle = axisAngle(i);
                 spokeX[0] = cx;
@@ -459,7 +492,6 @@ final class VehicleStatsModal {
                         hot ? 1.5f : 1f, 0f, 0f);
             }
 
-            // 1) Tuned translucent emerald fill + glowing green outline
             RadarProfile profile = radar != null ? radar : computeRadarProfile(null, null);
             fillPolygonRing(cx, cy, radius, profile.tunedNorm());
             ctx.submitPolygon(polyX, polyY, AXES, TUNED_FILL, 0, 0f);
@@ -468,14 +500,11 @@ final class VehicleStatsModal {
             ctx.submitPolyline(polyX, polyY, AXES + 1, TUNED_GLOW, 3.6f, 0f, 0f);
             ctx.submitPolyline(polyX, polyY, AXES + 1, TUNED_COLOR, 1.8f, 0f, 0f);
 
-            // 2) Crisp silver-white dashed Stock baseline pentagon drawn ON TOP so it is never
-            // hidden beneath the emerald fill or glow even when axes coincide.
             fillPolygonRing(cx, cy, radius, profile.stockNorm());
             polyX[AXES] = polyX[0];
             polyY[AXES] = polyY[0];
             ctx.submitPolyline(polyX, polyY, AXES + 1, STOCK_COLOR, 1.4f, 4.5f, 3.0f);
 
-            // 3) Anti-aliased tuned vertex dots
             fillPolygonRing(cx, cy, radius, profile.tunedNorm());
             for (int i = 0; i < AXES; i++) {
                 boolean hot = i == hoveredAxis;
@@ -483,14 +512,14 @@ final class VehicleStatsModal {
                         TUNED_COLOR, 0xFFFFFFFF, hot ? 1.2f : 0.8f);
             }
 
-            // Properly aligned 5-axis labels around outer pentagon
             for (int i = 0; i < AXES; i++) {
                 double angle = axisAngle(i);
                 float lx = cx + (float) Math.cos(angle) * (radius + 11f);
                 float ly = cy + (float) Math.sin(angle) * (radius + 11f);
                 String label = profile.labels()[i];
                 float lw = textWidth(label, TypeRole.CAPTION);
-                int col = i == hoveredAxis ? TEXT_PRIMARY : TEXT_SECONDARY;
+                int col = i == hoveredAxis
+                        ? MoonlightTheme.TEXT_PRIMARY : MoonlightTheme.TEXT_SECONDARY;
                 if (i == 0) {
                     text(ctx, label, lx - lw * 0.5f, ly - 5f, TypeRole.CAPTION, col);
                 } else if (i == 1 || i == 2) {
@@ -500,9 +529,8 @@ final class VehicleStatsModal {
                 }
             }
 
-            // Bottom interactive status / readout strip
             float footY = y + h - 22f;
-            rect(ctx, x + 8f, footY, w - 16f, 1f, 0xFF2E333C);
+            rect(ctx, x + 8f, footY, w - 16f, 1f, MoonlightTheme.BORDER_SUBTLE);
             if (hoveredAxis >= 0 && hoveredAxis < AXES) {
                 String label = profile.labels()[hoveredAxis];
                 String sVal = profile.stockReadouts()[hoveredAxis];
@@ -513,10 +541,12 @@ final class VehicleStatsModal {
                 textCentered(ctx, readout, cx, footY + 5f, TypeRole.CAPTION, TUNED_COLOR);
             } else if (!profile.modified()) {
                 textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.radar.stock_hint",
-                        "当前为原厂调校 · 悬停查看各项数值"), cx, footY + 5f, TypeRole.CAPTION, MUTED);
+                        "当前为原厂调校 · 悬停查看各项数值"), cx, footY + 5f, TypeRole.CAPTION,
+                        MoonlightTheme.TEXT_MUTED);
             } else {
                 textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.radar.hover_hint",
-                        "虚线为原厂基准 · 悬停查看调校对比"), cx, footY + 5f, TypeRole.CAPTION, MUTED);
+                        "虚线为原厂基准 · 悬停查看调校对比"), cx, footY + 5f, TypeRole.CAPTION,
+                        MoonlightTheme.TEXT_MUTED);
             }
         }
 
@@ -531,15 +561,6 @@ final class VehicleStatsModal {
 
         private static double axisAngle(int index) {
             return -Math.PI * 0.5 + (Math.PI * 2.0) * index / AXES;
-        }
-
-        private static String formatDistance(double value) {
-            return String.format(Locale.ROOT, "%.1f ", value)
-                    + GarageTexts.tr("flymetothemcoo.gui.stats.blocks", "格");
-        }
-
-        private static String formatNumber(double value) {
-            return String.format(Locale.ROOT, "%.1f", value);
         }
     }
 }

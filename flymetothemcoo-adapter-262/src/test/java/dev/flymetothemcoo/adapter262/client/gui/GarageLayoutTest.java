@@ -4,18 +4,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.adapter262.client.gui.vue.AboutPageAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.MaintenanceModalAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.StatsModalAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.UnlockModalAotScene;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.IconKey;
+import dev.hiore.components.SvgDocument;
 import dev.hiore.components.platform.IClipboard;
 import dev.hiore.components.platform.IKeybindBridge;
 import dev.hiore.components.platform.ISoundPlayer;
 import dev.hiore.components.platform.ITextMeasurer;
 import dev.hiore.components.platform.ITextSource;
 import dev.hiore.components.platform.ITimeSource;
+import dev.hiore.components.platform.TextMetrics;
+import dev.hiore.core.geom.Insets;
+import dev.hiore.theme.ButtonAppearance;
+import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
+import dev.hiore.theme.ToggleAppearance;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -112,33 +123,24 @@ class GarageLayoutTest {
     @Test
     void tenUnlockMaterialSlotsStayOnOneRowAboveTheUnlockButton() {
         assertEquals(10, VehicleUnlockModal.MAX_SINGLE_ROW_MATERIALS);
-        assertTrue(VehicleUnlockModal.materialSlotRightEdge(10) <= MODAL_INNER_RIGHT,
-                "the 10th slot must stay inside the unlock modal");
-        assertTrue(VehicleUnlockModal.materialSlotBottomEdge() < VehicleUnlockModal.UNLOCK_BUTTON_TOP,
-                "material slots must not be covered by the unlock button");
+        assertTrue(VehicleUnlockModal.WIDTH < 800f && VehicleUnlockModal.HEIGHT < 450f,
+                "unlock modal must fit inside the 800x450 design canvas");
+        assertTrue(VehicleUnlockModal.materialSlotRightEdge(10) <= VehicleUnlockModal.MATERIAL_TRAY_WIDTH,
+                "the 10th slot must stay inside the unlock material tray");
+        assertTrue(VehicleUnlockModal.MATERIAL_TRAY_WIDTH <= VehicleUnlockModal.WIDTH - 24f,
+                "material tray must fit cleanly inside the unlock modal");
     }
 
     @Test
     void maintenanceModalRestoresOriginalSizeAndUsesAnIconEntry() {
-        assertEquals(320f, VehicleMaintenanceModal.WIDTH);
-        assertEquals(224f, VehicleMaintenanceModal.HEIGHT);
-        assertEquals(204f, VehicleMaintenanceModal.contentBottom());
+        assertEquals(400f, VehicleMaintenanceModal.WIDTH);
+        assertEquals(268f, VehicleMaintenanceModal.HEIGHT);
+        assertEquals(248f, VehicleMaintenanceModal.contentBottom());
         assertEquals(10, VehicleMaintenanceModal.MAX_SINGLE_ROW_MATERIALS);
-        float tenthSlotRight = VehicleMaintenanceModal.SLOT_LEFT
-                + 9 * VehicleMaintenanceModal.SLOT_PITCH + VehicleMaintenanceModal.SLOT_SIZE;
-        assertTrue(tenthSlotRight <= MODAL_INNER_RIGHT,
-                "the 10th maintenance slot must stay inside the modal");
-        assertTrue(VehicleMaintenanceModal.REPAIR_SLOT_TOP
-                        + VehicleMaintenanceModal.SLOT_SIZE
-                        < VehicleMaintenanceModal.REPAIR_BUTTON_TOP,
-                "repair materials must not be covered by the repair button");
-        assertTrue(VehicleMaintenanceModal.FUEL_SLOT_TOP
-                        + VehicleMaintenanceModal.SLOT_SIZE
-                        < VehicleMaintenanceModal.REFUEL_BUTTON_TOP,
-                "fuel slots must not be covered by the refuel button");
-        assertTrue(VehicleMaintenanceModal.REFUEL_BUTTON_TOP + 20f
-                        <= VehicleMaintenanceModal.contentBottom(),
-                "refuel button must stay inside the restored 320x224 modal");
+        assertTrue(VehicleMaintenanceModal.WIDTH < 800f && VehicleMaintenanceModal.HEIGHT < 450f,
+                "maintenance modal must fit inside the 800x450 design canvas");
+        assertTrue(VehicleMaintenanceModal.slotRightEdge(10) <= VehicleMaintenanceModal.SLOT_TRAY_WIDTH,
+                "the 10th maintenance slot must stay inside the right-hand slot tray");
         for (Field field : VehicleMaintenanceModal.class.getDeclaredFields()) {
             assertFalse(field.getName().equals("tuningButton"),
                     "the temporary third tuning button must be removed");
@@ -322,7 +324,9 @@ class GarageLayoutTest {
         Path guiDir = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/gui");
         for (String file : List.of("AppearancePreviewPanel.java", "WorkshopPresetWidgets.java",
                 "VehicleAppearanceModal.java", "VehicleTuningModal.java",
-                "TuningTelemetryPanel.java", "VehicleStatsModal.java")) {
+                "TuningTelemetryPanel.java", "VehicleStatsModal.java",
+                "VehicleMaintenanceModal.java", "VehicleUnlockModal.java",
+                "MoonlightArcGauge.java")) {
             for (String line : Files.readAllLines(guiDir.resolve(file))) {
                 String trimmed = line.trim();
                 if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
@@ -466,9 +470,71 @@ class GarageLayoutTest {
         return viewport;
     }
 
+    @Test
+    void moonlightThemeGarageIconsAndVueAotScenesInitializeCleanly() {
+        assertEquals(FormAppearance.ROUNDED, MoonlightTheme.THEME.formAppearance());
+        assertEquals(ButtonAppearance.ROUNDED, MoonlightTheme.THEME.buttonAppearance());
+        assertEquals(ToggleAppearance.ROUNDED, MoonlightTheme.THEME.toggleAppearance());
+
+        assertEquals(15, GarageIcons.allKeys().size());
+        for (IconKey key : GarageIcons.allKeys()) {
+            SvgDocument doc = GarageIcons.document(key);
+            assertTrue(doc != null, "SVG icon must register and parse cleanly: " + key);
+            assertTrue(doc.usesCurrentColor(), "icon must support dynamic tinting: " + key);
+        }
+
+        ComponentContext ctx = new ComponentContext(MoonlightTheme.THEME,
+                stub(ITextSource.class), stub(ITextMeasurer.class), stub(IClipboard.class),
+                stub(ISoundPlayer.class), stub(IKeybindBridge.class), stub(ITimeSource.class), null);
+
+        AboutPageAotScene about = new AboutPageAotScene(stub(AboutPageAotScene.AboutHost.class));
+        VuePageBridge.Mounted aboutM = VuePageBridge.mount(about.scene(), ctx,
+                AboutTabBuilder.PAGE_WIDTH, AboutTabBuilder.PAGE_HEIGHT,
+                new Insets(18f, 36f, 18f, 36f), 12f);
+        about.sync(aboutM.tree());
+
+        StatsModalAotScene stats = new StatsModalAotScene(stub(StatsModalAotScene.StatsHost.class));
+        VuePageBridge.Mounted statsM = VuePageBridge.mount(stats.scene(), ctx,
+                VehicleStatsModal.WIDTH, VehicleStatsModal.CONTENT_HEIGHT,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        stats.sync(statsM.tree());
+
+        MaintenanceModalAotScene maint = new MaintenanceModalAotScene(
+                stub(MaintenanceModalAotScene.MaintenanceHost.class));
+        VuePageBridge.Mounted maintM = VuePageBridge.mount(maint.scene(), ctx,
+                VehicleMaintenanceModal.WIDTH, VehicleMaintenanceModal.contentBottom(),
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        maint.sync(maintM.tree());
+
+        UnlockModalAotScene unlock = new UnlockModalAotScene(
+                stub(UnlockModalAotScene.UnlockHost.class));
+        VuePageBridge.Mounted unlockM = VuePageBridge.mount(unlock.scene(), ctx,
+                VehicleUnlockModal.WIDTH, VehicleUnlockModal.CONTENT_HEIGHT,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        unlock.sync(unlockM.tree());
+    }
+
     @SuppressWarnings("unchecked")
     private static <T> T stub(Class<T> type) {
         return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
-                (proxy, method, args) -> null);
+                (proxy, method, args) -> {
+                    Class<?> ret = method.getReturnType();
+                    if (ret == String.class) {
+                        return "";
+                    }
+                    if (ret == boolean.class) {
+                        return false;
+                    }
+                    if (ret == int.class) {
+                        return 0;
+                    }
+                    if (ret == float.class) {
+                        return 0f;
+                    }
+                    if (ret == TextMetrics.class) {
+                        return new TextMetrics(0, 10, 10, 0, 10, List.of());
+                    }
+                    return null;
+                });
     }
 }

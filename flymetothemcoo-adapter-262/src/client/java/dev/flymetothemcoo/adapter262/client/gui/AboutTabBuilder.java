@@ -1,44 +1,96 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
+import dev.flymetothemcoo.adapter262.client.gui.vue.AboutPageAotScene;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.hiore.components.ComponentContext;
-import dev.hiore.components.OreBox;
+import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.geom.Insets;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
 
-/** About tab: centred 343-wide notice with licence, acknowledgements and author credits. */
+/**
+ * Moonlight About tab powered by HiOre 2.0 Vue 3 AOT ({@code AboutPage.vue}).
+ *
+ * <p>Centers the Moonlight SVG emblem, Minecraft Ten display title and version pill above dual
+ * frosted-glass cards containing platform highlights, GPL-3.0 licence terms and credits.</p>
+ */
 final class AboutTabBuilder {
-    private static final float PANEL_WIDTH = 343f;
-    private static final float PANEL_HEIGHT = 296f;
+    static final float PAGE_WIDTH = 800f;
+    static final float PAGE_HEIGHT = 409f;
     private static final float LOGO_SIZE = 52f;
     private static final float LOGO_GAP = 8f;
+    private static final float HERO_WIDTH = 420f;
+    private static final float HERO_HEIGHT = 108f;
+    private static final float CARD_TEXT_WIDTH = 316f;
     static final float TITLE_SCALE = 1.9f;
     static final float TITLE_BLOCK_HEIGHT = 25f;
 
-    private final OreBox page;
+    private final OreWidget page;
+    private final AboutPageAotScene aotScene;
+    private final VuePageBridge.Mounted mounted;
 
     AboutTabBuilder(ComponentContext context) {
-        page = new OreBox(context);
-        page.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(0f).top(41f).width(800f).height(409f);
-        AboutPanel panel = new AboutPanel(context);
-        panel.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(229f).top(46f).width(PANEL_WIDTH).height(PANEL_HEIGHT);
-        page.addChild(panel);
+        String intro = GarageTexts.tr("flymetothemcoo.gui.about.intro",
+                "Fly Me to the Mcoo 是一个服务端权威、载具包驱动的通用载具平台。\n"
+                        + "驾驶、HUD 与世界渲染在未安装 HiOre 时依然可用。\n"
+                        + "所有界面交互均由服务端裁决。");
+        String license = GarageTexts.tr("flymetothemcoo.gui.about.license",
+                "本项目以 GPL-3.0-only 许可发布。\n发布的二进制必须附带对应源码与声明。");
+        String credits = GarageTexts.tr("flymetothemcoo.gui.about.credits",
+                "感谢 ImmersiveAircraft 提供成熟的飞行物理、动画与相机实现。\n"
+                        + "感谢 HiOre 提供跨 Mod 的 GUI 框架与 3D 预览接口。\n"
+                        + "感谢 Mcoo 社区的测试与反馈。");
+        String authors = GarageTexts.tr("flymetothemcoo.gui.about.authors",
+                "作者：DoubleSpirit121 & McooServers · Copyright © McooServers").replace('\n', ' ');
+
+        AboutPageAotScene.AboutHost host = new AboutPageAotScene.AboutHost() {
+            @Override
+            public String introHeading() {
+                return GarageTexts.tr("flymetothemcoo.gui.about.heading.platform", "平台特性");
+            }
+
+            @Override
+            public String licenseHeading() {
+                return GarageTexts.tr("flymetothemcoo.gui.about.heading.license", "开源许可");
+            }
+
+            @Override
+            public String creditsHeading() {
+                return GarageTexts.tr("flymetothemcoo.gui.about.heading.credits", "致谢");
+            }
+
+            @Override
+            public String authorsLine() {
+                return authors;
+            }
+        };
+
+        this.aotScene = new AboutPageAotScene(host)
+                .slot("brand-hero", BrandHero::new)
+                .slot("intro-body", ctx -> new WrappedParagraph(ctx, intro, CARD_TEXT_WIDTH))
+                .slot("license-body", ctx -> new WrappedParagraph(ctx, license, CARD_TEXT_WIDTH))
+                .slot("credits-body", ctx -> new WrappedParagraph(ctx, credits, CARD_TEXT_WIDTH));
+        this.mounted = VuePageBridge.mount(aotScene.scene(), context, PAGE_WIDTH, PAGE_HEIGHT,
+                new Insets(18f, 36f, 18f, 36f), 12f);
+        this.mounted.root().style().position(LayoutStyle.Position.ABSOLUTE)
+                .left(0f).top(41f).width(PAGE_WIDTH).height(PAGE_HEIGHT);
+        this.aotScene.sync(mounted.tree());
+        this.page = mounted.root();
     }
 
-    OreBox page() {
+    OreWidget page() {
         return page;
     }
 
-    private static final class AboutPanel extends GarageWidget {
-        private AboutPanel(ComponentContext context) {
+    private static final class BrandHero extends GarageWidget {
+        private BrandHero(ComponentContext context) {
             super(context);
+            style().width(HERO_WIDTH).height(HERO_HEIGHT);
         }
 
         @Override
@@ -48,111 +100,128 @@ final class AboutTabBuilder {
 
         @Override
         public void renderBackground(IRenderContext ctx) {
-            List<String> intro = wrap(paragraph("flymetothemcoo.gui.about.intro",
-                    "Fly Me to the Mcoo 是一个服务端权威、载具包驱动的通用载具平台。\n"
-                            + "驾驶、HUD 与世界渲染在未安装 HiOre 时依然可用。\n"
-                            + "所有界面交互均由服务端裁决。"));
-            List<String> license = wrap(paragraph("flymetothemcoo.gui.about.license",
-                    "本项目以 GPL-3.0-only 许可发布。\n发布的二进制必须附带对应源码与声明。"));
-            List<String> credits = wrap(paragraph("flymetothemcoo.gui.about.credits",
-                    "感谢 ImmersiveAircraft 提供成熟的飞行物理、动画与相机实现。\n"
-                            + "感谢 HiOre 提供跨 Mod 的 GUI 框架与 3D 预览接口。\n"
-                            + "感谢 Mcoo 社区的测试与反馈。"));
-            List<String> authors = wrap(paragraph("flymetothemcoo.gui.about.authors",
-                    "作者：DoubleSpirit121 & McooServers\nCopyright © McooServers"));
+            float centerX = bounds().x() + bounds().width() * 0.5f;
+            float y = bounds().y() + 2f;
 
-            float lineHeight = TypeRole.BODY.lineHeight();
-            float total = LOGO_SIZE + LOGO_GAP + TITLE_BLOCK_HEIGHT + 11f + 8f
-                    + intro.size() * lineHeight + 8f
-                    + license.size() * lineHeight + 8f + credits.size() * lineHeight + 8f
-                    + authors.size() * lineHeight;
-            float centerX = bounds().x() + PANEL_WIDTH * 0.5f;
-            float y = bounds().y() + Math.max(0f, (PANEL_HEIGHT - total) * 0.5f);
-
+            // Soft moonlight radial aura behind the brand emblem.
+            ctx.submitCircle(centerX, y + LOGO_SIZE * 0.5f, LOGO_SIZE * 0.72f,
+                    0x1438BDF8, 0, 0f);
             GarageBrandLogo.draw(ctx, centerX - LOGO_SIZE * 0.5f, y, LOGO_SIZE);
             y += LOGO_SIZE + LOGO_GAP;
 
             boolean drewMinecraftTen = context.gameObjectRenderer()
                     instanceof GarageGameObjectRenderer renderer
                     && renderer.submitDisplayTitleCentered("FLY ME TO THE MCOO!", centerX, y,
-                            TITLE_SCALE, TEXT_PRIMARY);
+                            TITLE_SCALE, MoonlightTheme.TEXT_PRIMARY);
             if (!drewMinecraftTen) {
-                titleCentered(ctx, "FLY ME TO THE MCOO!", centerX, y, TEXT_PRIMARY);
+                titleCentered(ctx, "FLY ME TO THE MCOO!", centerX, y, MoonlightTheme.TEXT_PRIMARY);
             }
             y += TITLE_BLOCK_HEIGHT;
-            String version = FabricLoader.getInstance().getModContainer(FlyMeToTheMcoo.MOD_ID)
-                    .map(container -> "v" + container.getMetadata().getVersion().getFriendlyString())
-                    .orElse("");
+
+            String version = FabricLoader.getInstance() != null
+                    ? FabricLoader.getInstance().getModContainer(FlyMeToTheMcoo.MOD_ID)
+                            .map(c -> "v" + c.getMetadata().getVersion().getFriendlyString())
+                            .orElse("")
+                    : "";
             if (!version.isEmpty()) {
-                textCentered(ctx, version, centerX, y, TypeRole.CAPTION, 0xFFA8ACB2);
+                float pw = textWidth(version, TypeRole.CAPTION) + 16f;
+                float px = centerX - pw * 0.5f;
+                float ph = 15f;
+                ctx.submitSdfRect(rect(px, y, pw, ph), 0x2638BDF8, 7.5f, 0f);
+                ctx.submitSdfRect(rect(px, y, pw, ph), 0x6638BDF8, 7.5f, 1f);
+                textCentered(ctx, version, centerX, y + 3f, TypeRole.CAPTION,
+                        MoonlightTheme.ACCENT_CYAN_SOFT);
             }
-            y += 11f + 8f;
-            y = drawLines(ctx, intro, centerX, y, lineHeight);
-            y += 8f;
-            y = drawLines(ctx, license, centerX, y, lineHeight);
-            y += 8f;
-            y = drawLines(ctx, credits, centerX, y, lineHeight);
-            y += 8f;
-            drawLines(ctx, authors, centerX, y, lineHeight);
+        }
+    }
+
+    private static final class WrappedParagraph extends GarageWidget {
+        private final String raw;
+        private final float targetWidth;
+        private List<String> cachedLines = List.of();
+        private float measuredWidth = -1f;
+        private int measuredGen = -1;
+
+        private WrappedParagraph(ComponentContext context, String raw, float targetWidth) {
+            super(context);
+            this.raw = raw == null ? "" : raw;
+            this.targetWidth = targetWidth;
+            List<String> lines = wrap(this.raw, targetWidth);
+            this.cachedLines = lines;
+            this.measuredWidth = targetWidth;
+            this.measuredGen = context.textSource().generation();
+            float height = Math.max(TypeRole.BODY.lineHeight(),
+                    lines.size() * (TypeRole.BODY.lineHeight() + 2f));
+            style().width(targetWidth).height(height).flexShrink(1f);
         }
 
-        private float drawLines(IRenderContext ctx, List<String> lines, float centerX, float top,
-                                float lineHeight) {
-            float y = top;
-            for (String line : lines) {
-                textCentered(ctx, line, centerX, y, TypeRole.BODY, TEXT_SECONDARY);
-                y += lineHeight;
+        @Override
+        public boolean contains(float x, float y) {
+            return false;
+        }
+
+        @Override
+        public void renderBackground(IRenderContext ctx) {
+            float w = Math.max(60f, bounds().width() > 1f ? bounds().width() : targetWidth);
+            int gen = context.textSource().generation();
+            if (Math.abs(w - measuredWidth) > 1f || gen != measuredGen) {
+                cachedLines = wrap(raw, w);
+                measuredWidth = w;
+                measuredGen = gen;
             }
-            return y;
+            float y = bounds().y();
+            float step = TypeRole.BODY.lineHeight() + 2f;
+            for (String line : cachedLines) {
+                if (y + TypeRole.BODY.lineHeight() > bounds().bottom() + 2f) {
+                    break;
+                }
+                text(ctx, line, bounds().x(), y, TypeRole.BODY, MoonlightTheme.TEXT_SECONDARY);
+                y += step;
+            }
         }
 
-        private String paragraph(String key, String fallback) {
-            return GarageTexts.tr(key, fallback);
-        }
-
-        /** Word-wrap for Latin text and character-wrap for CJK, measured at the 343px panel width. */
-        private List<String> wrap(String text) {
+        private List<String> wrap(String value, float maxWidth) {
             List<String> result = new ArrayList<>();
-            if (text == null || text.isEmpty()) {
+            if (value == null || value.isEmpty()) {
                 return result;
             }
-            for (String paragraph : text.split("\\n", -1)) {
+            for (String paragraph : value.split("\\n", -1)) {
                 if (paragraph.isEmpty()) {
                     result.add("");
                     continue;
                 }
                 if (paragraph.indexOf(' ') < 0) {
-                    wrapCharacters(paragraph, result);
+                    wrapCharacters(paragraph, maxWidth, result);
                 } else {
-                    wrapWords(paragraph, result);
+                    wrapWords(paragraph, maxWidth, result);
                 }
             }
             return result;
         }
 
-        private void wrapCharacters(String paragraph, List<String> result) {
+        private void wrapCharacters(String paragraph, float maxWidth, List<String> result) {
             StringBuilder line = new StringBuilder();
             for (int i = 0; i < paragraph.length(); ) {
-                int codePoint = paragraph.codePointAt(i);
-                String glyph = new String(Character.toChars(codePoint));
+                int cp = paragraph.codePointAt(i);
+                String glyph = new String(Character.toChars(cp));
                 String candidate = line + glyph;
-                if (!line.isEmpty() && textWidth(candidate, TypeRole.BODY) > PANEL_WIDTH) {
+                if (!line.isEmpty() && textWidth(candidate, TypeRole.BODY) > maxWidth) {
                     result.add(line.toString());
                     line.setLength(0);
                 }
                 line.append(glyph);
-                i += Character.charCount(codePoint);
+                i += Character.charCount(cp);
             }
             if (!line.isEmpty()) {
                 result.add(line.toString());
             }
         }
 
-        private void wrapWords(String paragraph, List<String> result) {
+        private void wrapWords(String paragraph, float maxWidth, List<String> result) {
             StringBuilder line = new StringBuilder();
             for (String word : paragraph.split(" ")) {
                 String candidate = line.isEmpty() ? word : line + " " + word;
-                if (!line.isEmpty() && textWidth(candidate, TypeRole.BODY) > PANEL_WIDTH) {
+                if (!line.isEmpty() && textWidth(candidate, TypeRole.BODY) > maxWidth) {
                     result.add(line.toString());
                     line.setLength(0);
                     line.append(word);

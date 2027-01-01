@@ -1,8 +1,9 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.client.gui.vue.MaintenanceModalAotScene;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
-import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
+import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.FuelView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
@@ -17,33 +18,37 @@ import dev.hiore.components.OreModal;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.SlotStyle;
-import dev.hiore.components.platform.IRenderContext;
+import dev.hiore.core.geom.Insets;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
 import dev.hiore.theme.ControlState;
-import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
-/** 320×224 maintenance modal: repair the hull, then refuel with the pack's accepted fuels. */
+/**
+ * 400×268 Moonlight maintenance modal powered by HiOre 2.0 Vue 3 AOT
+ * ({@code MaintenanceModal.vue}).
+ *
+ * <p>Pairs dual 240° anti-aliased {@link MoonlightArcGauge} dials for hull integrity and remaining
+ * fuel with single-row repair/fuel item trays preserving native tooltips and hold-to-refuel.</p>
+ */
 final class VehicleMaintenanceModal {
-    static final float WIDTH = 320f;
-    static final float HEIGHT = 224f;
-    static final float SLOT_LEFT = 8f;
-    static final float SLOT_PITCH = 29f;
+    static final float WIDTH = 400f;
+    static final float HEIGHT = 268f;
     static final float SLOT_SIZE = 22f;
+    static final float SLOT_PITCH = 26f;
+    static final float SLOT_TRAY_WIDTH = 268f;
     static final int MAX_SINGLE_ROW_MATERIALS = 10;
-    static final float REPAIR_SLOT_TOP = 67f;
-    static final float REPAIR_BUTTON_TOP = 95f;
-    static final float FUEL_SLOT_TOP = 154f;
-    static final float REFUEL_BUTTON_TOP = 182f;
+    private static final float GAUGE_W = 76f;
+    private static final float GAUGE_H = 76f;
 
     static float contentBottom() {
         return HEIGHT - 20f;
     }
+
     /** 0.4 s hold before repeating; a quick click keeps the original single-refuel behavior. */
     private static final int HOLD_THRESHOLD_TICKS = 8;
     private static final int HOLD_REPEAT_INTERVAL_TICKS = 2;
@@ -51,12 +56,15 @@ final class VehicleMaintenanceModal {
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
     private final OreModal modal;
-    private final OreBox content;
-    private final MaintenanceChrome chrome;
+    private final MaintenanceModalAotScene aotScene;
+    private final VuePageBridge.Mounted mounted;
+    private final MoonlightArcGauge hullGauge;
+    private final MoonlightArcGauge fuelGauge;
+    private final OreBox repairTray;
+    private final OreBox fuelTray;
+    private final OreButton refuelButton;
     private final List<OreItemSlot> slots = new ArrayList<>();
     private final List<ItemStack> slotStacks = new ArrayList<>();
-    private final OreButton repairButton;
-    private final OreButton refuelButton;
     private final String instanceId;
     private String defId;
     private DefView def;
@@ -73,26 +81,95 @@ final class VehicleMaintenanceModal {
         this.instance = instance;
         this.defId = def == null ? "" : def.id();
         this.instanceId = instance == null ? "" : instance.instanceId();
-        this.content = new OreBox(context);
-        this.chrome = new MaintenanceChrome(context);
-        content.addChild(chrome);
-        this.modal = new OreModal(context,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.title", "载具维护")),
-                content, WIDTH, HEIGHT);
-        modal.setCloseOnBackdropClick(true);
-        modal.setOnClose(screen::onModalClosed);
-        // Persistent widgets: every server refresh only updates their enabled state and slots.
-        // Recreating them would destroy the PRESSED state and break hold-to-refuel mid-hold.
-        repairButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.repair", "修复载具")),
-                this::onRepairClick);
-        GaragePlacement.button(repairButton, 8f, REPAIR_BUTTON_TOP, 305f, 20f);
-        content.addChild(repairButton);
-        refuelButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
+
+        this.hullGauge = new MoonlightArcGauge(context, MoonlightArcGauge.Kind.HULL,
+                GarageTexts.tr("flymetothemcoo.gui.maintenance.hull_label", "耐久"));
+        this.hullGauge.style().width(GAUGE_W).height(GAUGE_H).flexShrink(0f);
+
+        this.fuelGauge = new MoonlightArcGauge(context, MoonlightArcGauge.Kind.FUEL,
+                GarageTexts.tr("flymetothemcoo.gui.maintenance.fuel_label", "燃料"));
+        this.fuelGauge.style().width(GAUGE_W).height(GAUGE_H).flexShrink(0f);
+
+        this.repairTray = new OreBox(context);
+        this.repairTray.style().width(SLOT_TRAY_WIDTH).height(SLOT_SIZE).flexShrink(0f);
+        this.fuelTray = new OreBox(context);
+        this.fuelTray.style().width(SLOT_TRAY_WIDTH).height(SLOT_SIZE).flexShrink(0f);
+
+        // Persistent widget: server refreshes only update enabled state so hold-to-refuel survives.
+        this.refuelButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.refuel", "加注燃料")),
                 this::onRefuelClick);
-        GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
-        content.addChild(refuelButton);
+        this.refuelButton.style().height(20f);
+
+        MaintenanceModalAotScene.MaintenanceHost host =
+                new MaintenanceModalAotScene.MaintenanceHost() {
+                    @Override
+                    public String vehicleName() {
+                        return VehicleMaintenanceModal.this.def == null
+                                ? GarageTexts.tr("flymetothemcoo.gui.stats.no_vehicle", "暂无载具")
+                                : ClientPackLangOverlay.resolve(
+                                        VehicleMaintenanceModal.this.def.nameKey(),
+                                        VehicleMaintenanceModal.this.def.name());
+                    }
+
+                    @Override
+                    public String statusSummary() {
+                        if (VehicleMaintenanceModal.this.def == null) {
+                            return "";
+                        }
+                        if (VehicleMaintenanceModal.this.instance == null) {
+                            return GarageTexts.tr("flymetothemcoo.gui.maintenance.standby", "整备待命");
+                        }
+                        return VehicleMaintenanceModal.this.instance.health()
+                                < VehicleMaintenanceModal.this.instance.maxHealth()
+                                ? GarageTexts.tr("flymetothemcoo.gui.maintenance.needs_repair", "建议维修")
+                                : GarageTexts.tr("flymetothemcoo.gui.maintenance.ready", "状态良好");
+                    }
+
+                    @Override
+                    public String repairMatLabel() {
+                        return GarageTexts.tr("flymetothemcoo.gui.maintenance.required_materials",
+                                "所需材料：");
+                    }
+
+                    @Override
+                    public String repairButtonLabel() {
+                        return GarageTexts.tr("flymetothemcoo.gui.maintenance.repair", "修复载具");
+                    }
+
+                    @Override
+                    public boolean repairDisabled() {
+                        return VehicleMaintenanceModal.this.def == null
+                                || !GarageViewLogic.canRepair(
+                                        VehicleMaintenanceModal.this.instance,
+                                        VehicleMaintenanceModal.this.def);
+                    }
+
+                    @Override
+                    public void onRepair() {
+                        onRepairClick();
+                    }
+
+                    @Override
+                    public String fuelMatLabel() {
+                        return GarageTexts.tr("flymetothemcoo.gui.maintenance.required_fuel",
+                                "所需燃料：");
+                    }
+                };
+
+        this.aotScene = new MaintenanceModalAotScene(host)
+                .slot("hull-gauge", ctx -> hullGauge)
+                .slot("repair-slots", ctx -> repairTray)
+                .slot("fuel-gauge", ctx -> fuelGauge)
+                .slot("fuel-slots", ctx -> fuelTray)
+                .slot("refuel-action", ctx -> refuelButton);
+        this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, contentBottom(),
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        this.modal = new OreModal(context,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.title", "载具维护")),
+                mounted.root(), WIDTH, HEIGHT);
+        modal.setCloseOnBackdropClick(true);
+        modal.setOnClose(screen::onModalClosed);
         rebuild();
     }
 
@@ -154,7 +231,6 @@ final class VehicleMaintenanceModal {
         boolean repeated = repeatedDuringHold;
         repeatedDuringHold = false;
         stopRefuelHold();
-        // A held button already sent its repeats; releasing must not add a redundant request.
         if (repeated) {
             return;
         }
@@ -194,71 +270,79 @@ final class VehicleMaintenanceModal {
         }
         InstView next = GarageViewLogic.findInstance(state.instances(), instanceId);
         if (next == null) {
-            // Keep the modal open; a transient store refresh must not snap maintenance shut.
             instance = null;
             rebuild();
             return;
         }
         instance = next;
         def = GarageViewLogic.findDef(state.defs(), next.defId());
-        if (def == null) {
-            defId = next.defId();
-        } else {
-            defId = def.id();
-        }
+        defId = def == null ? next.defId() : def.id();
         rebuild();
     }
 
     private void rebuild() {
-        for (OreWidget slot : slots) {
-            content.removeChild(slot);
+        for (OreWidget child : new ArrayList<>(repairTray.children())) {
+            repairTray.removeChild(child);
+        }
+        for (OreWidget child : new ArrayList<>(fuelTray.children())) {
+            fuelTray.removeChild(child);
         }
         slots.clear();
         slotStacks.clear();
+
         if (def == null) {
-            chrome.setData(null, null);
-            repairButton.setEnabled(false);
+            hullGauge.setData(0f, 100f,
+                    GarageTexts.tr("flymetothemcoo.gui.maintenance.hull_label", "耐久"));
+            fuelGauge.setData(0f, 100f,
+                    GarageTexts.tr("flymetothemcoo.gui.maintenance.fuel_label", "燃料"));
             refuelButton.setEnabled(false);
-            GaragePlacement.button(repairButton, 8f, REPAIR_BUTTON_TOP, 305f, 20f);
-            GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
+            aotScene.sync(mounted.tree());
             return;
         }
-        chrome.setData(def, instance);
+
+        float health = instance == null ? 0f : instance.health();
+        float maxHealth = instance == null ? def.maxHealth() : instance.maxHealth();
+        float fuel = instance == null ? 0f : instance.fuel();
+        float maxFuel = instance == null ? def.fuelCapacity() : instance.maxFuel();
+        hullGauge.setData(health, maxHealth,
+                GarageTexts.tr("flymetothemcoo.gui.maintenance.hull_label", "耐久"));
+        fuelGauge.setData(fuel, maxFuel,
+                GarageTexts.tr("flymetothemcoo.gui.maintenance.fuel_label", "燃料"));
 
         int repairCount = Math.min(def.repairMaterials().size(), MAX_SINGLE_ROW_MATERIALS);
         for (int index = 0; index < repairCount; index++) {
-            addSlot(def.repairMaterials().get(index), SLOT_LEFT + index * SLOT_PITCH,
-                    REPAIR_SLOT_TOP);
+            addSlot(repairTray, def.repairMaterials().get(index), index * SLOT_PITCH);
         }
-        repairButton.setEnabled(GarageViewLogic.canRepair(instance, def));
-        GaragePlacement.button(repairButton, 8f, REPAIR_BUTTON_TOP, 305f, 20f);
 
         int fuelCount = Math.min(def.fuels().size(), MAX_SINGLE_ROW_MATERIALS);
         for (int index = 0; index < fuelCount; index++) {
-            addFuelSlot(def.fuels().get(index), SLOT_LEFT + index * SLOT_PITCH, FUEL_SLOT_TOP);
+            addFuelSlot(fuelTray, def.fuels().get(index), index * SLOT_PITCH);
         }
+
         refuelButton.setEnabled(GarageViewLogic.canRefuel(instance, def));
-        GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
+        aotScene.sync(mounted.tree());
     }
 
-    private void addSlot(MatView material, float x, float y) {
+    private void addSlot(OreBox tray, MatView material, float x) {
         OreItemSlot slot = new OreItemSlot(context, SlotStyle.STANDARD_18);
         slot.setItem(GuiItemHelper.handleFor(material.itemOrTag(), material.required()));
         slot.setShowSingleCount(true);
         slot.setCountArgb(GarageViewLogic.slotCountColor(material));
-        place(slot, x, y, 22f, 22f);
-        content.addChild(slot);
+        slot.style().position(LayoutStyle.Position.ABSOLUTE)
+                .left(x).top(0f).width(SLOT_SIZE).height(SLOT_SIZE);
+        tray.addChild(slot);
         slots.add(slot);
         slotStacks.add(GuiItemHelper.stackFor(material.itemOrTag()));
     }
 
-    private void addFuelSlot(FuelView fuel, float x, float y) {
+    private void addFuelSlot(OreBox tray, FuelView fuel, float x) {
         OreItemSlot slot = new OreItemSlot(context, SlotStyle.STANDARD_18);
         slot.setItem(GuiItemHelper.handleFor(fuel.itemOrTag(), fuel.required()));
         slot.setShowSingleCount(true);
         slot.setCountArgb(GarageViewLogic.slotCountColor(fuel));
-        place(slot, x, y, 22f, 22f);
-        content.addChild(slot);
+        slot.style().position(LayoutStyle.Position.ABSOLUTE)
+                .left(x).top(0f).width(SLOT_SIZE).height(SLOT_SIZE);
+        tray.addChild(slot);
         slots.add(slot);
         slotStacks.add(GuiItemHelper.stackFor(fuel.itemOrTag()));
     }
@@ -273,72 +357,7 @@ final class VehicleMaintenanceModal {
         return null;
     }
 
-    private static void place(OreWidget widget, float x, float y, float w, float h) {
-        widget.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(x).top(y).width(w).height(h);
-    }
-
-    private static final class MaintenanceChrome extends GarageWidget {
-        private DefView def;
-        private InstView instance;
-        private final GarageBarWidget healthBar;
-        private final GarageBarWidget fuelBar;
-
-        private MaintenanceChrome(ComponentContext context) {
-            super(context);
-            style().position(LayoutStyle.Position.ABSOLUTE)
-                    .left(0f).top(0f).width(WIDTH).height(HEIGHT - 20f);
-            healthBar = new GarageBarWidget(context, 0xFF3C8527);
-            place(healthBar, 59f, 36f, 200f, 5f);
-            addChild(healthBar);
-            fuelBar = new GarageBarWidget(context, 0xFFE0A020);
-            place(fuelBar, 59f, 123f, 200f, 5f);
-            addChild(fuelBar);
-        }
-
-        private void setData(DefView def, InstView instance) {
-            this.def = def;
-            this.instance = instance;
-            healthBar.setRatio(instance == null ? 0f
-                    : GarageViewLogic.ratio(instance.health(), instance.maxHealth()));
-            fuelBar.setRatio(instance == null ? 0f
-                    : GarageViewLogic.ratio(instance.fuel(), instance.maxFuel()));
-        }
-
-        @Override
-        public boolean contains(float x, float y) {
-            return false;
-        }
-
-        @Override
-        public void renderBackground(IRenderContext ctx) {
-            float x = bounds().x();
-            float y = bounds().y();
-            if (def == null) {
-                title(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.no_vehicle", "暂无载具"),
-                        x + 8f, y + 8f, TEXT_PRIMARY);
-                return;
-            }
-            title(ctx, ClientPackLangOverlay.resolve(def.nameKey(), def.name()), x + 8f, y + 8f,
-                    TEXT_PRIMARY);
-            float health = instance == null ? 0f : instance.health();
-            float maxHealth = instance == null ? def.maxHealth() : instance.maxHealth();
-            String healthText = Math.round(health) + " / " + Math.round(maxHealth);
-            text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.remaining_health",
-                    "剩余耐久："), x + 8f, y + 34f, TypeRole.LABEL, TEXT_SECONDARY);
-            text(ctx, healthText, x + 313f - textWidth(healthText, TypeRole.CAPTION), y + 34f,
-                    TypeRole.CAPTION, TEXT_SECONDARY);
-            text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.required_materials",
-                    "所需材料："), x + 8f, y + 49f, TypeRole.LABEL, TEXT_SECONDARY);
-            float fuel = instance == null ? 0f : instance.fuel();
-            float maxFuel = instance == null ? def.fuelCapacity() : instance.maxFuel();
-            String fuelText = Math.round(fuel) + " / " + Math.round(maxFuel);
-            text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.remaining_fuel",
-                    "剩余燃料："), x + 8f, y + 121f, TypeRole.LABEL, TEXT_SECONDARY);
-            text(ctx, fuelText, x + 313f - textWidth(fuelText, TypeRole.CAPTION), y + 121f,
-                    TypeRole.CAPTION, TEXT_SECONDARY);
-            text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.required_fuel",
-                    "所需燃料："), x + 8f, y + 136f, TypeRole.LABEL, TEXT_SECONDARY);
-        }
+    static float slotRightEdge(int count) {
+        return Math.max(0, count - 1) * SLOT_PITCH + SLOT_SIZE;
     }
 }

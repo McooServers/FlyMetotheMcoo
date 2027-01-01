@@ -1,5 +1,12 @@
 plugins {
     id 'net.fabricmc.fabric-loom'
+    id 'dev.hiore.vue' version '26.74.106+26.2'
+}
+
+hioreVue {
+    sourceDir = file('src/client/vue')
+    basePackage = 'dev.flymetothemcoo.adapter262.client.gui.vue'
+    sourceSet = 'client'
 }
 
 loom {
