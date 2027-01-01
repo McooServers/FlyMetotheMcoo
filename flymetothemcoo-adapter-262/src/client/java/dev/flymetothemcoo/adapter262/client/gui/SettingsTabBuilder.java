@@ -2,7 +2,7 @@ package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import dev.flymetothemcoo.adapter262.client.gui.vue.SettingsTabAotScene;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
@@ -11,10 +11,8 @@ import dev.hiore.components.ControlSize;
 import dev.hiore.components.KeyConflictPolicy;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
-import dev.hiore.components.Orientation;
 import dev.hiore.components.OreBox;
 import dev.hiore.components.OreButton;
-import dev.hiore.components.OreDivider;
 import dev.hiore.components.OreKeybind;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreSlider;
@@ -22,6 +20,7 @@ import dev.hiore.components.OreToggle;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.SliderMode;
 import dev.hiore.components.TextAlign;
+import dev.hiore.core.geom.Insets;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
 import dev.hiore.theme.TypeRole;
@@ -31,35 +30,30 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.KeyMapping;
 
 /**
- * Settings tab: three 178-wide columns. Column A holds display/experience/feedback, column B
- * holds the controls and the model diagnostics, and column C is dedicated to the 2×9 key-binding
- * grid (17 bindings) plus the reset button.
+ * Frameless 3-card Moonlight Settings tab powered by HiOre 2.0 Vue 3 AOT ({@code SettingsTab.vue}).
+ *
+ * <p>Three floating frosted-glass cards hover directly over the GPU-blurred world:
+ * Display &amp; Experience, Controls &amp; Models, and the full 2×9 17-keybinding grid with
+ * real-time conflict highlighting.</p>
  */
 final class SettingsTabBuilder {
-    private static final float LEFT_X = 44f;
-    private static final float MID_X = 313f;
-    private static final float RIGHT_X = 581f;
-    private static final float COL_W = 178f;
-    private static final float KEYBIND_GAP = 6f;
+    static final float PAGE_WIDTH = 880f;
+    static final float PAGE_HEIGHT = 435f;
+    private static final float COL_W = 242f;
+    private static final float KEYBIND_GAP = 8f;
     private static final float KEYBIND_CELL_W = (COL_W - KEYBIND_GAP) * 0.5f;
-    private static final float KEYBIND_GRID_Y = 62f;
-    private static final float KEYBIND_ROW_HEIGHT = 31f;
+    private static final float KEYBIND_ROW_HEIGHT = 32f;
     private static final float KEYBIND_CAPTION_TO_CONTROL = 11f;
     private static final float KEYBIND_HEIGHT = 18f;
-    private static final float RESET_BUTTON_Y = 349f;
-    /** "摄像机高级设置..." button below the first-person attitude sync toggle. */
-    private static final float CAMERA_BUTTON_Y = 272f;
-    private static final float FEEDBACK_HEADING_Y = 298f;
-    private static final float FEEDBACK_TOGGLE_Y = 322f;
-    private static final float HIDE_OTHER_LIGHTS_TOGGLE_Y = 348f;
-    private static final float DIVIDER_TOP = 36f;
-    private static final float DIVIDER_HEIGHT = 342f;
-    /** Bottom of the last controls slider; the model block starts below it with a clear gap. */
-    private static final float CONTROLS_LAST_BOTTOM = 206f;
-    private static final float MODEL_HEADING_Y = 220f;
+    private static final float CAMERA_BUTTON_Y = 236f;
+    private static final float FEEDBACK_HEADING_Y = 264f;
+    private static final float CONTROLS_LAST_BOTTOM = 178f;
+    private static final float MODEL_HEADING_Y = 192f;
+
     private static final String[] KEYBIND_FALLBACKS = {
             "Pitch Down / Forward", "Pitch Up / Backward", "Steer Left", "Steer Right",
             "Throttle Up", "Throttle Down / Brake", "Strafe Left", "Strafe Right",
@@ -76,23 +70,61 @@ final class SettingsTabBuilder {
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
-    private final OreBox page;
+    private final OreWidget page;
     private final List<KeybindBinding> keybindBindings = new ArrayList<>();
 
     SettingsTabBuilder(VehicleGarageScreen screen, ComponentContext context) {
         this.screen = screen;
         this.context = context;
-        this.page = new OreBox(context);
-        page.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(0f).top(41f).width(800f).height(409f);
-        build();
+
+        OreBox col1 = buildDisplayCard();
+        OreBox col2 = buildControlsCard();
+        OreBox col3 = buildKeybindsCard();
+
+        SettingsTabAotScene.SettingsHost host = new SettingsTabAotScene.SettingsHost() {
+            @Override
+            public String col1Title() {
+                return GarageTexts.tr("flymetothemcoo.gui.settings.card_display", "显示与体验");
+            }
+
+            @Override
+            public String col2Title() {
+                return GarageTexts.tr("flymetothemcoo.gui.settings.card_controls", "操控与模型");
+            }
+
+            @Override
+            public String col3Title() {
+                return GarageTexts.tr("flymetothemcoo.gui.settings.keybinds", "按键绑定");
+            }
+
+            @Override
+            public String resetKeysLabel() {
+                return GarageTexts.tr("flymetothemcoo.gui.settings.reset_keys", "恢复默认按键");
+            }
+
+            @Override
+            public void onResetKeys() {
+                VehicleKeyBindings.resetToDefaults();
+                screen.refreshCurrentPage();
+            }
+        };
+
+        SettingsTabAotScene aotScene = new SettingsTabAotScene(host)
+                .slot("col1-body", ctx -> col1)
+                .slot("col2-body", ctx -> col2)
+                .slot("col3-body", ctx -> col3);
+        VuePageBridge.Mounted mounted = VuePageBridge.mount(aotScene.scene(), context,
+                PAGE_WIDTH, PAGE_HEIGHT, new Insets(4f, 16f, 10f, 16f), 0f);
+        mounted.root().style().position(LayoutStyle.Position.ABSOLUTE)
+                .left(0f).top(52f).width(PAGE_WIDTH).height(PAGE_HEIGHT);
+        aotScene.sync(mounted.tree());
+        this.page = mounted.root();
     }
 
-    OreBox page() {
+    OreWidget page() {
         return page;
     }
 
-    /** True while any key-binding box is capturing input; ESC must cancel instead of closing. */
     boolean isCapturingKeybind() {
         for (KeybindBinding binding : keybindBindings) {
             if (binding.widget().isCapturing()) {
@@ -102,22 +134,23 @@ final class SettingsTabBuilder {
         return false;
     }
 
-    /** Top edge of key-binding cell {@code index} (two cells per row, 17 cells = 9 rows). */
-    static float keybindCellTop(int index) {
-        return KEYBIND_GRID_Y + (index / 2) * KEYBIND_ROW_HEIGHT;
+    void poll() {
     }
 
-    /** Bottom edge (caption + control) of key-binding cell {@code index}. */
+    static float keybindCellTop(int index) {
+        return (index / 2) * KEYBIND_ROW_HEIGHT;
+    }
+
     static float keybindCellBottom(int index) {
         return keybindCellTop(index) + KEYBIND_CAPTION_TO_CONTROL + KEYBIND_HEIGHT;
     }
 
     static float resetButtonTop() {
-        return RESET_BUTTON_Y;
+        return 304f;
     }
 
     static float resetButtonBottom() {
-        return RESET_BUTTON_Y + KEYBIND_HEIGHT;
+        return resetButtonTop() + 20f;
     }
 
     static float modelHeadingTop() {
@@ -129,17 +162,11 @@ final class SettingsTabBuilder {
     }
 
     static int keybindCount() {
-        // Kept independent of VehicleKeyBindings static init: the layout test runs without a
-        // Minecraft client and the grid is a fixed 2×9 contract.
         return KEYBIND_FALLBACKS.length;
     }
 
-    static float cameraButtonTop() {
-        return CAMERA_BUTTON_Y;
-    }
-
     static float cameraButtonBottom() {
-        return CAMERA_BUTTON_Y + KEYBIND_HEIGHT;
+        return CAMERA_BUTTON_Y + 20f;
     }
 
     static float feedbackHeadingTop() {
@@ -147,73 +174,86 @@ final class SettingsTabBuilder {
     }
 
     static float leftColumnLastBottom() {
-        return HIDE_OTHER_LIGHTS_TOGGLE_Y + 15f;
+        return 328f;
     }
 
     static float dividerBottom() {
-        return DIVIDER_TOP + DIVIDER_HEIGHT;
+        return 360f;
     }
 
     static float pageBottom() {
-        return 450f;
+        return VehicleGarageScreen.SCENE_HEIGHT;
     }
 
-    /** Kept for the screen tick contract; the 2×2 buttons update immediately. */
-    void poll() {
-    }
+    private OreBox buildDisplayCard() {
+        OreBox box = new OreBox(context);
+        box.style().width(COL_W).height(338f).flexShrink(0f);
 
-    private void build() {
-        addVerticalDivider(266f);
-        addVerticalDivider(533f);
-
-        // Column A --------------------------------------------------------------------------
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_a", "显示"), LEFT_X, 40f);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.hud", "HUD 显示"), LEFT_X, 64f,
+        toggleRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.hud", "HUD 显示"), 8f,
                 ClientSettings.get().hudEnabled(), ClientSettings.get()::setHudEnabled);
-        label(GarageTexts.tr("flymetothemcoo.gui.settings.hud_corner", "HUD 四角位置"),
-                LEFT_X, 92f, COL_W);
-        buildCornerButtons();
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_b", "体验"), LEFT_X, 168f);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.alert_sound",
-                "低燃料/低耐久告警音效"), LEFT_X, 192f, ClientSettings.get().alertSoundEnabled(),
+        label(box, GarageTexts.tr("flymetothemcoo.gui.settings.hud_corner", "HUD 四角位置"),
+                0f, 34f, COL_W);
+        VehicleHudState.Corner current = ClientSettings.get().hudCorner();
+        float bw = (COL_W - 8f) * 0.5f;
+        for (int i = 0; i < CORNERS.length; i++) {
+            VehicleHudState.Corner corner = CORNERS[i];
+            ButtonVariant variant = corner == current ? ButtonVariant.PRIMARY
+                    : ButtonVariant.SECONDARY;
+            OreButton button = new OreButton(context, variant, ControlSize.MD,
+                    new LiteralText(GarageTexts.tr(CORNER_KEYS[i], CORNER_FALLBACKS[i])),
+                    () -> {
+                        ClientSettings.get().setHudCorner(corner);
+                        screen.refreshCurrentPage();
+                    });
+            GaragePlacement.button(button, (i % 2) * (bw + 8f), 50f + (i / 2) * 26f, bw, 20f);
+            box.addChild(button);
+        }
+
+        sectionLabel(box, GarageTexts.tr("flymetothemcoo.gui.settings.group_b", "体验"), 116f);
+        toggleRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.alert_sound",
+                "低燃料/低耐久告警音效"), 142f, ClientSettings.get().alertSoundEnabled(),
                 ClientSettings.get()::setAlertSoundEnabled);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.first_person_model",
-                "第一人称显示载具模型"), LEFT_X, 220f,
+        toggleRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.first_person_model",
+                "第一人称显示载具模型"), 172f,
                 ClientSettings.get().firstPersonModelVisible(),
                 ClientSettings.get()::setFirstPersonModelVisible);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.camera_attitude_sync",
-                "载具视角姿态同步"), LEFT_X, 248f,
+        toggleRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.camera_attitude_sync",
+                "载具视角姿态同步"), 202f,
                 ClientSettings.get().cameraAttitudeSync(),
                 ClientSettings.get()::setCameraAttitudeSync);
         OreButton camera = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.camera_advanced",
                         "摄像机高级设置...")), screen::openCameraSettings);
-        GaragePlacement.button(camera, LEFT_X, CAMERA_BUTTON_Y, COL_W, KEYBIND_HEIGHT);
-        page.addChild(camera);
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"), LEFT_X,
+        GaragePlacement.button(camera, 0f, CAMERA_BUTTON_Y, COL_W, 20f);
+        box.addChild(camera);
+
+        sectionLabel(box, GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"),
                 FEEDBACK_HEADING_Y);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
-                LEFT_X, FEEDBACK_TOGGLE_Y, ClientSettings.get().actionFeedbackVisible(),
+        toggleRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
+                288f, ClientSettings.get().actionFeedbackVisible(),
                 ClientSettings.get()::setActionFeedbackVisible);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.hide_other_custom_lights",
-                        "屏蔽他人自定义灯光"),
-                LEFT_X, HIDE_OTHER_LIGHTS_TOGGLE_Y,
+        toggleRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.hide_other_custom_lights",
+                "屏蔽他人自定义灯光"), 313f,
                 ClientSettings.get().hideOtherCustomLights(),
                 ClientSettings.get()::setHideOtherCustomLights);
+        return box;
+    }
 
-        // Column B --------------------------------------------------------------------------
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_c", "操作"),
-                MID_X, 40f);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.mouse_control",
-                "鼠标控制模式"), MID_X, 64f, ClientSettings.get().mouseFlightDefault(),
+    private OreBox buildControlsCard() {
+        OreBox box = new OreBox(context);
+        box.style().width(COL_W).height(338f).flexShrink(0f);
+
+        toggleRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.mouse_control",
+                "鼠标控制模式"), 8f, ClientSettings.get().mouseFlightDefault(),
                 ClientSettings.get()::setMouseFlightDefault);
         boolean supported = ClientPlayNetworking.canSend(VehicleNetworking.WheelSteeringPayload.TYPE);
         String wheels = supported ? GarageTexts.tr("flymetothemcoo.gui.settings.wheels", "轮式转向")
                 : GarageTexts.tr("flymetothemcoo.gui.settings.wheels_unavailable", "轮式转向需更新服务端");
-        toggleRow(wheels, MID_X, 88f, supported && ClientSettings.get().wheelSteering(),
+        toggleRow(box, wheels, 36f, supported && ClientSettings.get().wheelSteering(),
                 ClientSettings.get()::setWheelSteering).setEnabled(supported);
-        sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.sensitivity", "鼠标飞行灵敏度"),
-                MID_X, 114f, 126f,
+
+        sliderRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.sensitivity", "鼠标飞行灵敏度"),
+                70f, 84f,
                 (ClientSettings.get().mouseFlightSensitivity() - ClientSettings.SENSITIVITY_MIN)
                         / (ClientSettings.SENSITIVITY_MAX - ClientSettings.SENSITIVITY_MIN),
                 value -> ClientSettings.get().setMouseFlightSensitivity(
@@ -221,66 +261,57 @@ final class SettingsTabBuilder {
                                 + value * (ClientSettings.SENSITIVITY_MAX
                                 - ClientSettings.SENSITIVITY_MIN)),
                 () -> format(ClientSettings.get().mouseFlightSensitivity()));
-        sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.third_person", "第三人称距离倍率"),
-                MID_X, 148f, 160f,
+        sliderRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.third_person", "第三人称距离倍率"),
+                108f, 122f,
                 (ClientSettings.get().thirdPersonDistanceScale() - ClientSettings.SCALE_MIN)
                         / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
                 value -> ClientSettings.get().setThirdPersonDistanceScale(
                         ClientSettings.SCALE_MIN + value * (ClientSettings.SCALE_MAX
                                 - ClientSettings.SCALE_MIN)),
                 () -> format(ClientSettings.get().thirdPersonDistanceScale()));
-        sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.lod_rate", "LOD 距离倍率"),
-                MID_X, 182f, 194f,
+        sliderRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.lod_rate", "LOD 距离倍率"),
+                146f, 160f,
                 (ClientSettings.get().lodDistanceScale() - ClientSettings.SCALE_MIN)
                         / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
                 value -> ClientSettings.get().setLodDistanceScale(
                         ClientSettings.SCALE_MIN + value * (ClientSettings.SCALE_MAX
                                 - ClientSettings.SCALE_MIN)),
                 () -> format(ClientSettings.get().lodDistanceScale()));
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "模型"),
-                MID_X, MODEL_HEADING_Y);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.preview_rotate", "预览自动旋转"),
-                MID_X, 244f, ClientSettings.get().previewAutoRotate(),
+
+        sectionLabel(box, GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "模型"),
+                MODEL_HEADING_Y);
+        toggleRow(box, GarageTexts.tr("flymetothemcoo.gui.settings.preview_rotate", "预览自动旋转"),
+                216f, ClientSettings.get().previewAutoRotate(),
                 ClientSettings.get()::setPreviewAutoRotate);
         OreButton sync = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.sync",
                         "同步服务端模型")), ClientModelCache::requestManualSync);
-        GaragePlacement.button(sync, MID_X, 270f, COL_W, 20f);
-        page.addChild(sync);
-        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.version", "定义版本：%s",
-                ClientModelCache.version()), MID_X, 302f);
-        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.definitions", "定义条目：%s",
-                ClientModelCache.size()), MID_X, 320f);
-        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.models", "已缓存模型：%s",
-                ClientModelCache.modelCount()), MID_X, 338f);
-        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.textures", "已缓存纹理：%s",
-                ClientModelCache.textureCount()), MID_X, 356f);
+        GaragePlacement.button(sync, 0f, 242f, COL_W, 20f);
+        box.addChild(sync);
 
-        // Column C: the whole column is the 2×9 key-binding grid plus reset -----------------
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.keybinds", "按键绑定"),
-                RIGHT_X, 40f);
-        buildKeybinds();
-        OreButton reset = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.reset_keys",
-                        "恢复默认按键")),
-                () -> {
-                    VehicleKeyBindings.resetToDefaults();
-                    screen.refreshCurrentPage();
-                });
-        GaragePlacement.button(reset, RIGHT_X, RESET_BUTTON_Y, COL_W, KEYBIND_HEIGHT);
-        page.addChild(reset);
+        diagnostic(box, GarageTexts.tr("flymetothemcoo.gui.settings.version", "定义版本：%s",
+                ClientModelCache.version()), 272f);
+        diagnostic(box, GarageTexts.tr("flymetothemcoo.gui.settings.definitions", "定义条目：%s",
+                ClientModelCache.size()), 289f);
+        diagnostic(box, GarageTexts.tr("flymetothemcoo.gui.settings.models", "已缓存模型：%s",
+                ClientModelCache.modelCount()), 306f);
+        diagnostic(box, GarageTexts.tr("flymetothemcoo.gui.settings.textures", "已缓存纹理：%s",
+                ClientModelCache.textureCount()), 323f);
+        return box;
     }
 
-    private void buildKeybinds() {
+    private OreBox buildKeybindsCard() {
+        OreBox box = new OreBox(context);
+        box.style().width(COL_W).height(296f).flexShrink(0f);
+
         List<KeyMapping> mappings = VehicleKeyBindings.SETTINGS_GRID_KEYS;
         for (int index = 0; index < mappings.size(); index++) {
             KeyMapping mapping = mappings.get(index);
-            int column = index % 2;
-            float x = RIGHT_X + column * (KEYBIND_CELL_W + KEYBIND_GAP);
+            float x = (index % 2) * (KEYBIND_CELL_W + KEYBIND_GAP);
             float y = keybindCellTop(index);
             String fallback = index < KEYBIND_FALLBACKS.length
                     ? KEYBIND_FALLBACKS[index] : mapping.getName();
-            label(GarageTexts.tr(mapping.getName(), fallback), x, y, KEYBIND_CELL_W);
+            label(box, GarageTexts.tr(mapping.getName(), fallback), x, y, KEYBIND_CELL_W);
             OreKeybind widget = new OreKeybind(context, KeyConflictPolicy.WARN);
             widget.setKeyCode(VehicleKeyBindings.boundKeyCode(mapping));
             widget.setOnChanged(code -> {
@@ -289,17 +320,13 @@ final class SettingsTabBuilder {
             });
             GaragePlacement.place(widget, x, y + KEYBIND_CAPTION_TO_CONTROL, KEYBIND_CELL_W,
                     KEYBIND_HEIGHT);
-            page.addChild(widget);
+            box.addChild(widget);
             keybindBindings.add(new KeybindBinding(widget, mapping));
         }
         refreshKeybindConflicts();
+        return box;
     }
 
-    /**
-     * Recomputes real duplicates among all FlyMe bindings after every capture. HiOre's WARN
-     * policy flags self-represses of the old key; this overwrite clears that false positive while
-     * keeping the authentic red {@code !} for actual duplicate bindings.
-     */
     private void refreshKeybindConflicts() {
         Map<Integer, Integer> counts = new HashMap<>();
         for (KeyMapping mapping : VehicleKeyBindings.ALL) {
@@ -314,78 +341,55 @@ final class SettingsTabBuilder {
         }
     }
 
-    private void buildCornerButtons() {
-        VehicleHudState.Corner current = ClientSettings.get().hudCorner();
-        for (int i = 0; i < CORNERS.length; i++) {
-            VehicleHudState.Corner corner = CORNERS[i];
-            ButtonVariant variant = corner == current ? ButtonVariant.PRIMARY
-                    : ButtonVariant.SECONDARY;
-            OreButton button = new OreButton(context, variant, ControlSize.MD,
-                    new LiteralText(GarageTexts.tr(CORNER_KEYS[i], CORNER_FALLBACKS[i])),
-                    () -> {
-                        ClientSettings.get().setHudCorner(corner);
-                        screen.refreshCurrentPage();
-                    });
-            float x = LEFT_X + (i % 2) * 92f;
-            float y = 108f + (i / 2) * 26f;
-            GaragePlacement.button(button, x, y, 86f, 20f);
-            page.addChild(button);
-        }
+    private void sectionLabel(OreBox parent, String text, float y) {
+        OreLabel lbl = new OreLabel(context, new LiteralText(text), TypeRole.LABEL,
+                LabelOverflow.ELLIPSIS, Math.round(COL_W));
+        lbl.setColorOverride(dev.hiore.theme.ColorRole.ACCENT_HIGHLIGHT);
+        GaragePlacement.place(lbl, 0f, y, COL_W, TypeRole.LABEL.lineHeight());
+        parent.addChild(lbl);
     }
 
-    private void addVerticalDivider(float x) {
-        OreDivider divider = new OreDivider(context, Orientation.VERTICAL);
-        GaragePlacement.place(divider, x, DIVIDER_TOP, 2f, DIVIDER_HEIGHT);
-        page.addChild(divider);
-    }
-
-    private void heading(String text, float x, float y) {
-        GarageHeading heading = new GarageHeading(context, text, 0xFFFFFFFF);
-        GaragePlacement.place(heading, x, y, COL_W, 20f);
-        page.addChild(heading);
-    }
-
-    private OreLabel label(String text, float x, float y, float width) {
+    private OreLabel label(OreBox parent, String text, float x, float y, float width) {
         OreLabel label = new OreLabel(context, new LiteralText(text), TypeRole.BODY,
                 LabelOverflow.ELLIPSIS, Math.max(1, Math.round(width)));
         GaragePlacement.place(label, x, y, width, TypeRole.BODY.lineHeight());
-        page.addChild(label);
+        parent.addChild(label);
         return label;
     }
 
-    private void diagnostic(String text, float x, float y) {
+    private void diagnostic(OreBox parent, String text, float y) {
         OreLabel label = new OreLabel(context, new LiteralText(text), TypeRole.CAPTION,
-                LabelOverflow.ELLIPSIS, Math.max(1, Math.round(COL_W)));
-        GaragePlacement.place(label, x, y, COL_W, TypeRole.CAPTION.lineHeight());
-        page.addChild(label);
+                LabelOverflow.ELLIPSIS, Math.round(COL_W));
+        GaragePlacement.place(label, 0f, y, COL_W, TypeRole.CAPTION.lineHeight());
+        parent.addChild(label);
     }
 
-    private OreToggle toggleRow(String text, float x, float y, boolean on, Consumer<Boolean> onChanged) {
-        label(text, x, y + 1f, COL_W - 36f);
+    private OreToggle toggleRow(OreBox parent, String text, float y, boolean on,
+                                Consumer<Boolean> onChanged) {
+        label(parent, text, 0f, y + 1f, COL_W - 36f);
         OreToggle toggle = new OreToggle(context);
         toggle.setOn(on);
         toggle.setOnChanged(onChanged);
-        GaragePlacement.place(toggle, x + COL_W - 28f, y, 28f, 15f);
-        page.addChild(toggle);
+        GaragePlacement.place(toggle, COL_W - 28f, y, 28f, 15f);
+        parent.addChild(toggle);
         return toggle;
     }
 
-    private void sliderRow(String text, float x, float labelY, float sliderY, float initial,
+    private void sliderRow(OreBox parent, String text, float labelY, float sliderY, float initial,
                            Consumer<Float> onChange, Supplier<String> valueText) {
-        label(text, x, labelY, COL_W - 80f);
+        label(parent, text, 0f, labelY, COL_W - 64f);
         OreLabel value = new OreLabel(context, new LiteralText(valueText.get()),
-                TypeRole.CAPTION, LabelOverflow.ELLIPSIS, 80, 1, TextAlign.END);
-        GaragePlacement.place(value, x + COL_W - 80f, labelY, 80f,
-                TypeRole.CAPTION.lineHeight());
-        page.addChild(value);
+                TypeRole.CAPTION, LabelOverflow.ELLIPSIS, 64, 1, TextAlign.END);
+        GaragePlacement.place(value, COL_W - 64f, labelY, 64f, TypeRole.CAPTION.lineHeight());
+        parent.addChild(value);
         OreSlider slider = new OreSlider(context, SliderMode.CONTINUOUS);
         slider.setValue(Math.max(0f, Math.min(1f, initial)));
         slider.setOnChanged(next -> {
             onChange.accept(next);
             value.setText(new LiteralText(valueText.get()));
         });
-        GaragePlacement.place(slider, x, sliderY, COL_W, 12f);
-        page.addChild(slider);
+        GaragePlacement.place(slider, 0f, sliderY, COL_W, 12f);
+        parent.addChild(slider);
     }
 
     private static String format(float value) {

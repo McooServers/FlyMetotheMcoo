@@ -22,11 +22,11 @@ final class TuningTelemetryPanel extends GarageWidget {
     static final float WIDTH = 304f;
     static final float HEIGHT = 312f;
 
-    private static final int CARD_BG = 0xFF26282C;
-    private static final int CARD_BORDER = 0xFF3C4047;
-    private static final int CHART_BG = 0xFF1F2126;
-    private static final int GRID_COLOR = 0xFF2D3139;
-    private static final int AXIS_COLOR = 0xFF4C515C;
+    private static final int CARD_BG = MoonlightTheme.BG_CARD;
+    private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int CHART_BG = MoonlightTheme.BG_SUNKEN;
+    private static final int GRID_COLOR = 0x22BBCFE5;
+    private static final int AXIS_COLOR = 0x48BBCFE5;
     private static final int STOCK_LINE = 0xFF8C93A1;
     private static final int TUNED_LINE = 0xFF4ADE80;
     private static final int TUNED_GLOW = 0x384ADE80;
@@ -38,10 +38,10 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final int ACCENT_SKY = 0xFF38BDF8;
     private static final int DELTA_GOOD = 0xFF4ADE80;
     private static final int DELTA_BAD = 0xFFF87171;
-    private static final int TAB_ACTIVE_BG = 0xFF32363E;
-    private static final int TAB_HOVER_BG = 0xFF2C2F36;
-    private static final int TOOLTIP_BG = 0xEE14161B;
-    private static final int TOOLTIP_BORDER = 0xFF4B5563;
+    private static final int TAB_ACTIVE_BG = 0x3638BDF8;
+    private static final int TAB_HOVER_BG = 0x1FBBCFE5;
+    private static final int TOOLTIP_BG = 0xF00B0F1A;
+    private static final int TOOLTIP_BORDER = 0x60BBCFE5;
 
     private static final float CARD_W = 148f;
     private static final float CARD_H = 34f;

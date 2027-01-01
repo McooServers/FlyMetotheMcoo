@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore;
+import dev.flymetothemcoo.adapter262.client.gui.vue.TuningWorkshopShellAotScene;
 import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore.TuningSlot;
 import dev.flymetothemcoo.adapter262.client.config.ClientTuningFileStore;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
@@ -162,6 +163,7 @@ final class VehicleTuningModal {
     private int activeCategory;
     private boolean viewportMounted = true;
     private OreTextField presetNameField;
+    private OreBox leftColumn;
 
     VehicleTuningModal(VehicleGarageScreen screen, ComponentContext context, DefView def,
                        InstView instance) {
@@ -178,25 +180,25 @@ final class VehicleTuningModal {
         GaragePlacement.place(chrome, 0f, 0f, WIDTH, CONTENT_HEIGHT);
         content.addChild(chrome);
 
+        this.leftColumn = new OreBox(context);
+        leftColumn.style().width(LEFT_WIDTH).height(RIGHT_HEIGHT).flexShrink(0f);
+
         this.categoryStrip = new CategoryStrip(context, this::selectCategory);
-        GaragePlacement.place(categoryStrip, LEFT_X, CATEGORY_TOP, LEFT_WIDTH, CATEGORY_HEIGHT);
-        content.addChild(categoryStrip);
+        GaragePlacement.place(categoryStrip, 0f, 0f, LEFT_WIDTH, CATEGORY_HEIGHT);
+        leftColumn.addChild(categoryStrip);
 
         this.viewport = new GarageScrollViewport(context);
-        GaragePlacement.place(viewport, LEFT_X, SCROLL_TOP, LEFT_WIDTH, SCROLL_HEIGHT);
-        content.addChild(viewport);
+        GaragePlacement.place(viewport, 0f, SCROLL_TOP - CATEGORY_TOP, LEFT_WIDTH, SCROLL_HEIGHT);
+        leftColumn.addChild(viewport);
 
         this.presetPane = new OreBox(context);
-        GaragePlacement.place(presetPane, LEFT_X, SCROLL_TOP, LEFT_WIDTH, SCROLL_HEIGHT);
+        GaragePlacement.place(presetPane, 0f, SCROLL_TOP - CATEGORY_TOP, LEFT_WIDTH, SCROLL_HEIGHT);
 
         this.telemetryPanel = new TuningTelemetryPanel(context);
-        GaragePlacement.place(telemetryPanel, RIGHT_X, RIGHT_TOP, RIGHT_WIDTH, RIGHT_HEIGHT);
-        content.addChild(telemetryPanel);
+        this.telemetryPanel.style().width(RIGHT_WIDTH).height(RIGHT_HEIGHT).flexShrink(0f);
 
-        this.modal = new OreModal(context, new LiteralText(buildModalTitle(def)),
-                content, WIDTH, HEIGHT);
-        modal.setCloseOnBackdropClick(true);
-        modal.setOnClose(screen::onModalClosed);
+        OreBox footerBar = new OreBox(context);
+        footerBar.style().width(WIDTH - 16f).height(ACTION_BUTTON_HEIGHT + 4f).flexShrink(0f);
 
         resetButton = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.tuning.reset", "恢复原厂")),
@@ -215,6 +217,22 @@ final class VehicleTuningModal {
         content.addChild(importButton);
         content.addChild(exportButton);
         content.addChild(applyButton);
+
+        TuningWorkshopShellAotScene shell = new TuningWorkshopShellAotScene(
+                () -> buildModalTitle(def))
+                .slot("left-column", ctx -> leftColumn)
+                .slot("right-panel", ctx -> telemetryPanel)
+                .slot("footer-bar", ctx -> footerBar);
+        VuePageBridge.Mounted shellMounted = VuePageBridge.mount(shell.scene(), context,
+                WIDTH, CONTENT_HEIGHT, new dev.hiore.core.geom.Insets(0f, 0f, 0f, 0f), 0f);
+        GaragePlacement.place(shellMounted.root(), 0f, 0f, WIDTH, CONTENT_HEIGHT);
+        content.addChild(shellMounted.root());
+        shell.sync(shellMounted.tree());
+
+        this.modal = new OreModal(context, new LiteralText(buildModalTitle(def)),
+                content, WIDTH, HEIGHT);
+        modal.setCloseOnBackdropClick(true);
+        modal.setOnClose(screen::onModalClosed);
 
         rebuild();
         refreshTelemetry();
@@ -292,12 +310,12 @@ final class VehicleTuningModal {
 
     private void setLeftPaneMode(boolean showPresets) {
         if (showPresets && viewportMounted) {
-            content.removeChild(viewport);
-            content.addChild(presetPane);
+            leftColumn.removeChild(viewport);
+            leftColumn.addChild(presetPane);
             viewportMounted = false;
         } else if (!showPresets && !viewportMounted) {
-            content.removeChild(presetPane);
-            content.addChild(viewport);
+            leftColumn.removeChild(presetPane);
+            leftColumn.addChild(viewport);
             viewportMounted = true;
         }
     }
@@ -1261,9 +1279,9 @@ final class VehicleTuningModal {
         public void renderBackground(IRenderContext ctx) {
             float x = bounds().x();
             float y = bounds().y();
-            // Subtle architectural dividers
-            rect(ctx, x + DIVIDER_X, y + 8f, 1f, 310f, 0xFF3A3D44);
-            rect(ctx, x + LEFT_X, y + FOOTER_LINE_Y, WIDTH - 20f, 1f, 0xFF3A3D44);
+            // Subtle Moonlight glass dividers
+            rect(ctx, x + DIVIDER_X, y + 8f, 1f, 310f, MoonlightTheme.BORDER_SUBTLE);
+            rect(ctx, x + LEFT_X, y + FOOTER_LINE_Y, WIDTH - 20f, 1f, MoonlightTheme.BORDER_SUBTLE);
 
             // Right-aligned live draft status next to Apply button
             String statusText;
@@ -1409,14 +1427,12 @@ final class VehicleTuningModal {
             for (int i = 0; i < count; i++) {
                 float tx = x + i * (tabW + gap);
                 boolean active = i == activeIdx;
-                int bg = active ? 0xFF32363E : (i == hovered ? 0xFF2B2E35 : 0xFF26282C);
-                rect(ctx, tx, y, tabW, h, bg);
-                outline(ctx, tx, y, tabW, h, 1f, active ? 0xFF4D5460 : 0xFF3A3D44);
-                if (active) {
-                    rect(ctx, tx, y + h - 2f, tabW, 2f, 0xFF4ADE80);
-                }
+                int bg = active ? 0x3638BDF8 : (i == hovered ? 0x22BBCFE5 : MoonlightTheme.BG_SUNKEN);
+                int border = active ? 0x9938BDF8 : MoonlightTheme.BORDER_SUBTLE;
+                ctx.submitSdfRect(rect(tx, y, tabW, h), bg, 6f, 0f);
+                ctx.submitSdfRect(rect(tx, y, tabW, h), border, 6f, 1f);
                 textCentered(ctx, labels[i], tx + tabW * 0.5f, y + 4f, TypeRole.CAPTION,
-                        active ? TEXT_PRIMARY : TEXT_SECONDARY);
+                        active ? MoonlightTheme.ACCENT_CYAN_SOFT : MoonlightTheme.TEXT_SECONDARY);
             }
         }
     }

@@ -5,8 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.adapter262.client.gui.vue.AboutPageAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.AppearanceWorkshopShellAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.CameraSettingsModalAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.CatalogModalAotScene;
 import dev.flymetothemcoo.adapter262.client.gui.vue.MaintenanceModalAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.SettingsTabAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.ShowroomCardAotScene;
 import dev.flymetothemcoo.adapter262.client.gui.vue.StatsModalAotScene;
+import dev.flymetothemcoo.adapter262.client.gui.vue.TuningWorkshopShellAotScene;
 import dev.flymetothemcoo.adapter262.client.gui.vue.UnlockModalAotScene;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
@@ -177,13 +183,17 @@ class GarageLayoutTest {
         assertNoOreScrollPane(VehicleTuningModal.class);
         assertNoOreScrollPane(VehicleTuningImportModal.class);
 
-        // Floating toolbar spacing rule: maintenance wrench stays at the bottom with one 23px gap above.
-        assertEquals(80f, WarehouseTabBuilder.FLOATING_TUNING_Y);
-        assertEquals(103f, WarehouseTabBuilder.FLOATING_APPEARANCE_Y);
-        assertEquals(149f, WarehouseTabBuilder.FLOATING_MAINTENANCE_Y);
-        assertEquals(46f, WarehouseTabBuilder.FLOATING_MAINTENANCE_Y
-                - WarehouseTabBuilder.FLOATING_APPEARANCE_Y,
-                "maintenance wrench must keep one empty 23px slot above it");
+        // Frameless showroom geometry: dock sits cleanly below stage and card inside 880x495.
+        assertTrue(ShowroomDock.DOCK_X >= 0f
+                        && ShowroomDock.DOCK_X + ShowroomDock.DOCK_W <= WarehouseTabBuilder.PAGE_WIDTH,
+                "floating action dock must stay horizontally inside the showroom canvas");
+        assertTrue(ShowroomDock.DOCK_Y + ShowroomDock.DOCK_H <= WarehouseTabBuilder.PAGE_HEIGHT,
+                "floating action dock must stay inside the showroom page height");
+        assertTrue(WarehouseTabBuilder.STAGE_X + WarehouseTabBuilder.STAGE_W
+                        < WarehouseTabBuilder.CARD_X,
+                "open 3D stage must not overlap the right floating telemetry card");
+        assertTrue(WarehouseTabBuilder.CARD_Y + WarehouseTabBuilder.CARD_H <= ShowroomDock.DOCK_Y,
+                "right telemetry card must clear the bottom floating action dock");
 
         // Sister 680x380 appearance workshop invariants.
         assertEquals(680f, VehicleAppearanceModal.WIDTH);
@@ -276,8 +286,8 @@ class GarageLayoutTest {
                 "the shortcut box must not overlap the dynamic hints");
         assertTrue(CameraSettingsModal.hintBottom() < CameraSettingsModal.CONTENT_HEIGHT,
                 "hints must stay inside the modal content");
-        assertTrue(CameraSettingsModal.HEIGHT < 450f,
-                "the modal must fit inside the 800x450 design canvas");
+        assertTrue(CameraSettingsModal.HEIGHT < 495f,
+                "the modal must fit inside the 880x495 design canvas");
     }
 
     @Test
@@ -326,7 +336,9 @@ class GarageLayoutTest {
                 "VehicleAppearanceModal.java", "VehicleTuningModal.java",
                 "TuningTelemetryPanel.java", "VehicleStatsModal.java",
                 "VehicleMaintenanceModal.java", "VehicleUnlockModal.java",
-                "MoonlightArcGauge.java")) {
+                "MoonlightArcGauge.java", "GarageTopBar.java",
+                "ShowroomDock.java", "CameraSettingsModal.java",
+                "VehicleCardWidget.java")) {
             for (String line : Files.readAllLines(guiDir.resolve(file))) {
                 String trimmed = line.trim();
                 if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
@@ -351,6 +363,8 @@ class GarageLayoutTest {
                 "garage screen must restore the previous font on removal");
         assertTrue(text.contains("extractor.blurBeforeThisStratum()"),
                 "garage screen must enable MC 26.2 native GPU Gaussian blur background");
+        assertTrue(text.contains(".withTransparentRoot()"),
+                "garage screen must use a frameless transparent scene root");
     }
 
     @Test
@@ -512,6 +526,48 @@ class GarageLayoutTest {
                 VehicleUnlockModal.WIDTH, VehicleUnlockModal.CONTENT_HEIGHT,
                 new Insets(0f, 0f, 0f, 0f), 0f);
         unlock.sync(unlockM.tree());
+
+        ShowroomCardAotScene showroomCard = new ShowroomCardAotScene(
+                stub(ShowroomCardAotScene.ShowroomCardHost.class));
+        VuePageBridge.Mounted showroomM = VuePageBridge.mount(showroomCard.scene(), ctx,
+                WarehouseTabBuilder.CARD_W, WarehouseTabBuilder.CARD_H,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        showroomCard.sync(showroomM.tree());
+
+        CatalogModalAotScene catalog = new CatalogModalAotScene(
+                stub(CatalogModalAotScene.CatalogHost.class));
+        VuePageBridge.Mounted catalogM = VuePageBridge.mount(catalog.scene(), ctx,
+                VehicleListModal.MODAL_W, VehicleListModal.CONTENT_H,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        catalog.sync(catalogM.tree());
+
+        SettingsTabAotScene settings = new SettingsTabAotScene(
+                stub(SettingsTabAotScene.SettingsHost.class));
+        VuePageBridge.Mounted settingsM = VuePageBridge.mount(settings.scene(), ctx,
+                SettingsTabBuilder.PAGE_WIDTH, SettingsTabBuilder.PAGE_HEIGHT,
+                new Insets(4f, 16f, 10f, 16f), 0f);
+        settings.sync(settingsM.tree());
+
+        CameraSettingsModalAotScene camera = new CameraSettingsModalAotScene(
+                stub(CameraSettingsModalAotScene.CameraHost.class));
+        VuePageBridge.Mounted cameraM = VuePageBridge.mount(camera.scene(), ctx,
+                CameraSettingsModal.WIDTH, CameraSettingsModal.CONTENT_HEIGHT,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        camera.sync(cameraM.tree());
+
+        TuningWorkshopShellAotScene tuningShell = new TuningWorkshopShellAotScene(
+                stub(TuningWorkshopShellAotScene.TuningShellHost.class));
+        VuePageBridge.Mounted tuningM = VuePageBridge.mount(tuningShell.scene(), ctx,
+                VehicleTuningModal.WIDTH, VehicleTuningModal.CONTENT_HEIGHT,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        tuningShell.sync(tuningM.tree());
+
+        AppearanceWorkshopShellAotScene appearanceShell = new AppearanceWorkshopShellAotScene(
+                stub(AppearanceWorkshopShellAotScene.AppearanceShellHost.class));
+        VuePageBridge.Mounted appearanceM = VuePageBridge.mount(appearanceShell.scene(), ctx,
+                VehicleAppearanceModal.WIDTH, VehicleAppearanceModal.CONTENT_HEIGHT,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        appearanceShell.sync(appearanceM.tree());
     }
 
     @SuppressWarnings("unchecked")

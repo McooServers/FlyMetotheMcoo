@@ -24,13 +24,13 @@ final class AppearancePreviewPanel extends GarageWidget {
 
     private static final long START_NANOS = System.nanoTime();
 
-    private static final int STAGE_BG = 0xFF1A1C21;
-    private static final int STAGE_BORDER = 0xFF3A3E47;
-    private static final int STAGE_GRID = 0xFF22252C;
-    private static final int CARD_BG = 0xFF26282C;
-    private static final int CARD_BORDER = 0xFF3C4047;
-    private static final int BADGE_BG = 0xFF2B2F37;
-    private static final int BADGE_BORDER = 0xFF454A56;
+    private static final int STAGE_BG = 0xEE090C14;
+    private static final int STAGE_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int STAGE_GRID = 0x18BBCFE5;
+    private static final int CARD_BG = MoonlightTheme.BG_CARD;
+    private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int BADGE_BG = 0xCC182032;
+    private static final int BADGE_BORDER = 0x44BBCFE5;
 
     private static final int FACTORY_GROUND_HEADLIGHT = 0xFFF2D6;
     private static final int FACTORY_GROUND_TAILLIGHT = 0xD81C24;

@@ -181,7 +181,8 @@ final class VehicleUnlockModal {
     }
 
     void open() {
-        modal.setViewport(new Rect2f(0f, 0f, 800f, 450f));
+        modal.setViewport(new Rect2f(0f, 0f, VehicleGarageScreen.SCENE_WIDTH,
+                VehicleGarageScreen.SCENE_HEIGHT));
         modal.setOpen(true);
         modal.layoutContent();
         screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);

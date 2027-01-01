@@ -36,15 +36,15 @@ final class WorkshopPresetWidgets {
     static final float CUSTOM_LIST_Y = 164f;
     static final float CUSTOM_LIST_H = 120f;
 
-    private static final int CARD_BG = 0xFF26282C;
-    private static final int CARD_HOVER_BG = 0xFF2D313A;
-    private static final int CARD_ACTIVE_BG = 0xFF313640;
-    private static final int CARD_BORDER = 0xFF3C4047;
-    private static final int ACCENT_GREEN = 0xFF4ADE80;
-    private static final int ACCENT_CYAN = 0xFF38BDF8;
-    private static final int ACCENT_RED = 0xFFF87171;
-    private static final int PILL_BG = 0xFF202227;
-    private static final int PILL_HOVER_BG = 0xFF343944;
+    private static final int CARD_BG = MoonlightTheme.BG_CARD;
+    private static final int CARD_HOVER_BG = 0xE620283D;
+    private static final int CARD_ACTIVE_BG = 0x3038BDF8;
+    private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int ACCENT_GREEN = MoonlightTheme.TELEMETRY_GREEN;
+    private static final int ACCENT_CYAN = MoonlightTheme.ACCENT_CYAN;
+    private static final int ACCENT_RED = MoonlightTheme.TELEMETRY_RED;
+    private static final int PILL_BG = MoonlightTheme.BG_SUNKEN;
+    private static final int PILL_HOVER_BG = 0xCC243048;
 
     private WorkshopPresetWidgets() {
     }

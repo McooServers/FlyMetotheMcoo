@@ -166,7 +166,7 @@ final class VehicleTuningImportModal {
         public void renderBackground(IRenderContext ctx) {
             if (!text.isEmpty()) {
                 text(ctx, text, bounds().x(), bounds().y(), TypeRole.CAPTION,
-                        error ? 0xFFFF8A8A : TEXT_SECONDARY);
+                        error ? MoonlightTheme.TELEMETRY_RED : MoonlightTheme.TEXT_SECONDARY);
             }
         }
     }

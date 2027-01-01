@@ -1,9 +1,9 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
+import dev.flymetothemcoo.adapter262.client.gui.vue.CameraSettingsModalAotScene;
 import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.hiore.components.ComponentContext;
-import dev.hiore.components.ControlSize;
 import dev.hiore.components.KeyConflictPolicy;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
@@ -13,8 +13,7 @@ import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreToggle;
 import dev.hiore.components.OverlayManager;
-import dev.hiore.components.platform.IRenderContext;
-import dev.hiore.layout.LayoutStyle;
+import dev.hiore.core.geom.Insets;
 import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,91 +24,70 @@ import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
 
 /**
- * 320×280 advanced camera modal opened from the settings tab.
- *
- * <p>All eight camera switches, the free-camera shortcut and the dynamic FA compatibility hint
- * live here, so the left settings column stays uncluttered and the 2×6 key grid keeps its fixed
- * geometry.</p>
+ * {@code 360×316} Moonlight advanced camera modal powered by Vue 3 AOT
+ * ({@code CameraSettingsModal.vue}).
  */
 final class CameraSettingsModal {
-    static final float WIDTH = 320f;
-    static final float HEIGHT = 301f;
+    static final float WIDTH = 360f;
+    static final float HEIGHT = 316f;
     static final float CONTENT_HEIGHT = HEIGHT - 20f;
-    private static final float SIDE_PADDING = 8f;
-    private static final float ROW_START = 12f;
+    private static final float TOGGLES_W = 320f;
     private static final float ROW_STEP = 21f;
     private static final float ROW_HEIGHT = 15f;
-    private static final float LABEL_WIDTH = WIDTH - SIDE_PADDING * 2f - 36f;
-    private static final float KEYBIND_LABEL_Y = 205f;
-    private static final float KEYBIND_WIDGET_Y = 216f;
-    private static final float KEYBIND_WIDTH = 100f;
-    private static final float KEYBIND_HEIGHT = 18f;
-    private static final float SEPARATOR_Y = 198f;
-    private static final float HINT_ONE_Y = 239f;
-    private static final float HINT_TWO_Y = 251f;
 
     private final VehicleGarageScreen screen;
     private final OreModal modal;
-    private final OreBox content;
+    private final CameraSettingsModalAotScene aotScene;
+    private final VuePageBridge.Mounted mounted;
     private final List<OreToggle> masterChildren = new ArrayList<>();
-    private final OreLabel hintOne;
-    private final OreLabel hintTwo;
     private final OreKeybind cameraKeybind;
     private final Map<OreToggle, Supplier<Boolean>> setters = new HashMap<>();
+    private String hintOneText = "";
+    private String hintTwoText = "";
 
     CameraSettingsModal(VehicleGarageScreen screen, ComponentContext context) {
         this.screen = screen;
-        this.content = new OreBox(context);
-        content.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(0f).top(0f).width(WIDTH).height(CONTENT_HEIGHT);
-        content.addChild(new Chrome(context));
-        this.modal = new OreModal(context,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.camera.title",
-                        "摄像机高级设置")),
-                content, WIDTH, HEIGHT);
-        modal.setCloseOnBackdropClick(true);
-        modal.setOnClose(this::onClosed);
 
-        toggle(context, 0,
+        OreBox togglesBox = new OreBox(context);
+        togglesBox.style().width(TOGGLES_W).height(9 * ROW_STEP).flexShrink(0f);
+
+        toggle(context, togglesBox, 0,
                 GarageTexts.tr("flymetothemcoo.gui.camera.three_axis", "三轴自由视角"),
                 ClientSettings.get()::threeAxisFreeCamera,
                 ClientSettings.get()::setThreeAxisFreeCamera);
-        masterChildren.add(toggle(context, 1,
+        masterChildren.add(toggle(context, togglesBox, 1,
                 GarageTexts.tr("flymetothemcoo.gui.camera.first_follow", "第一人称姿态跟随"),
                 ClientSettings.get()::firstPersonAttitudeFollow,
                 ClientSettings.get()::setFirstPersonAttitudeFollow));
-        masterChildren.add(toggle(context, 2,
+        masterChildren.add(toggle(context, togglesBox, 2,
                 GarageTexts.tr("flymetothemcoo.gui.camera.third_follow", "第三人称姿态跟随"),
                 ClientSettings.get()::thirdPersonAttitudeFollow,
                 ClientSettings.get()::setThirdPersonAttitudeFollow));
-        masterChildren.add(toggle(context, 3,
+        masterChildren.add(toggle(context, togglesBox, 3,
                 GarageTexts.tr("flymetothemcoo.gui.camera.follow_yaw", "偏航跟随（Yaw）"),
                 ClientSettings.get()::followYaw, ClientSettings.get()::setFollowYaw));
-        masterChildren.add(toggle(context, 4,
+        masterChildren.add(toggle(context, togglesBox, 4,
                 GarageTexts.tr("flymetothemcoo.gui.camera.follow_pitch", "俯仰跟随（Pitch）"),
                 ClientSettings.get()::followPitch, ClientSettings.get()::setFollowPitch));
-        masterChildren.add(toggle(context, 5,
+        masterChildren.add(toggle(context, togglesBox, 5,
                 GarageTexts.tr("flymetothemcoo.gui.camera.follow_roll", "横滚跟随（Roll）"),
                 ClientSettings.get()::followRoll, ClientSettings.get()::setFollowRoll));
-        toggle(context, 6,
+        toggle(context, togglesBox, 6,
                 GarageTexts.tr("flymetothemcoo.gui.camera.first_roll_sync",
                         "第一人称 Camera Roll 同步（FA 兼容）"),
                 ClientSettings.get()::cameraAttitudeSync,
                 ClientSettings.get()::setCameraAttitudeSync);
-        toggle(context, 7,
+        toggle(context, togglesBox, 7,
                 GarageTexts.tr("flymetothemcoo.gui.camera.third_roll_sync",
                         "第三人称 Camera Roll 同步（FA 兼容）"),
                 ClientSettings.get()::thirdPersonRollSync,
                 ClientSettings.get()::setThirdPersonRollSync);
-        toggle(context, 8,
+        toggle(context, togglesBox, 8,
                 GarageTexts.tr("flymetothemcoo.gui.camera.mouse_flight_sync",
                         "鼠标模式时保持姿态同步"),
                 ClientSettings.get()::mouseFlightAttitudeSync,
                 ClientSettings.get()::setMouseFlightAttitudeSync);
 
-        label(context, GarageTexts.tr("flymetothemcoo.gui.camera.toggle_key",
-                "切换三轴自由视角"), SIDE_PADDING, KEYBIND_LABEL_Y,
-                WIDTH - SIDE_PADDING * 2f - KEYBIND_WIDTH - 8f);
         this.cameraKeybind = new OreKeybind(context, KeyConflictPolicy.WARN);
         cameraKeybind.setKeyCode(VehicleKeyBindings.boundKeyCode(
                 VehicleKeyBindings.TOGGLE_FREE_CAMERA_KEY));
@@ -118,12 +96,36 @@ final class CameraSettingsModal {
             refreshKeybindConflict();
             screen.refreshCurrentPage();
         });
-        GaragePlacement.place(cameraKeybind, WIDTH - SIDE_PADDING - KEYBIND_WIDTH,
-                KEYBIND_WIDGET_Y, KEYBIND_WIDTH, KEYBIND_HEIGHT);
-        content.addChild(cameraKeybind);
+        cameraKeybind.style().width(104f).height(18f).flexShrink(0f);
 
-        this.hintOne = hint(context, HINT_ONE_Y);
-        this.hintTwo = hint(context, HINT_TWO_Y);
+        CameraSettingsModalAotScene.CameraHost host = new CameraSettingsModalAotScene.CameraHost() {
+            @Override
+            public String shortcutLabel() {
+                return GarageTexts.tr("flymetothemcoo.gui.camera.toggle_key",
+                        "切换三轴自由视角");
+            }
+
+            @Override
+            public String hintOne() {
+                return hintOneText;
+            }
+
+            @Override
+            public String hintTwo() {
+                return hintTwoText;
+            }
+        };
+        this.aotScene = new CameraSettingsModalAotScene(host)
+                .slot("camera-toggles", ctx -> togglesBox)
+                .slot("camera-keybind", ctx -> cameraKeybind);
+        this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, CONTENT_HEIGHT,
+                new Insets(0f, 0f, 0f, 0f), 0f);
+        this.modal = new OreModal(context,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.camera.title",
+                        "摄像机高级设置")),
+                mounted.root(), WIDTH, HEIGHT);
+        modal.setCloseOnBackdropClick(true);
+        modal.setOnClose(this::onClosed);
         refresh();
     }
 
@@ -145,29 +147,26 @@ final class CameraSettingsModal {
         screen.overlayManager().remove(modal);
     }
 
-    /** True while the shortcut box captures a key; ESC must cancel instead of closing the screen. */
     boolean isCapturingKeybind() {
         return cameraKeybind.isCapturing();
     }
 
-    /** Re-reads the persisted settings and refreshes disabled states, hints and conflicts. */
     void refresh() {
         ClientSettings settings = ClientSettings.get();
         for (Map.Entry<OreToggle, Supplier<Boolean>> entry : setters.entrySet()) {
             entry.getKey().setOn(entry.getValue().get());
         }
-        // The two FA roll-sync switches stay independent of the master switch; only the
-        // split-axis follow preferences are greyed out while the master is off.
         for (OreToggle toggle : masterChildren) {
             toggle.setEnabled(settings.threeAxisFreeCamera());
         }
-        hintOne.setText(new LiteralText(settings.threeAxisFreeCamera()
+        hintOneText = settings.threeAxisFreeCamera()
                 ? GarageTexts.tr("flymetothemcoo.gui.camera.hint.on",
                         "三轴自由视角已开启，按各轴开关独立跟随。")
                 : GarageTexts.tr("flymetothemcoo.gui.camera.hint.off",
-                        "三轴自由视角已关闭，子开关偏好已保留。")));
-        hintTwo.setText(new LiteralText(faHint(settings)));
+                        "三轴自由视角已关闭，子开关偏好已保留。");
+        hintTwoText = faHint(settings);
         refreshKeybindConflict();
+        aotScene.sync(mounted.tree());
     }
 
     private static String faHint(ClientSettings settings) {
@@ -196,38 +195,23 @@ final class CameraSettingsModal {
         cameraKeybind.setConflict(code != 0 && counts.getOrDefault(code, 0) > 1);
     }
 
-    private OreToggle toggle(ComponentContext context, int row, String text,
-                             Supplier<Boolean> getter,
-                             Consumer<Boolean> setter) {
-        float y = ROW_START + row * ROW_STEP;
-        label(context, text, SIDE_PADDING, y + 1f, LABEL_WIDTH);
+    private OreToggle toggle(ComponentContext context, OreBox parent, int row, String text,
+                             Supplier<Boolean> getter, Consumer<Boolean> setter) {
+        float y = row * ROW_STEP + 2f;
+        OreLabel label = new OreLabel(context, new LiteralText(text), TypeRole.BODY,
+                LabelOverflow.ELLIPSIS, Math.round(TOGGLES_W - 36f));
+        GaragePlacement.place(label, 0f, y + 1f, TOGGLES_W - 36f, TypeRole.BODY.lineHeight());
+        parent.addChild(label);
         OreToggle toggle = new OreToggle(context);
         toggle.setOn(getter.get());
         toggle.setOnChanged(value -> {
             setter.accept(value);
             refresh();
         });
-        GaragePlacement.place(toggle, WIDTH - SIDE_PADDING - 28f, y, 28f, ROW_HEIGHT);
-        content.addChild(toggle);
+        GaragePlacement.place(toggle, TOGGLES_W - 28f, y, 28f, ROW_HEIGHT);
+        parent.addChild(toggle);
         setters.put(toggle, getter);
         return toggle;
-    }
-
-    private OreLabel label(ComponentContext context, String text, float x, float y, float width) {
-        OreLabel label = new OreLabel(context, new LiteralText(text), TypeRole.BODY,
-                LabelOverflow.ELLIPSIS, Math.max(1, Math.round(width)));
-        GaragePlacement.place(label, x, y, width, TypeRole.BODY.lineHeight());
-        content.addChild(label);
-        return label;
-    }
-
-    private OreLabel hint(ComponentContext context, float y) {
-        OreLabel label = new OreLabel(context, new LiteralText(""), TypeRole.CAPTION,
-                LabelOverflow.ELLIPSIS, Math.max(1, Math.round(WIDTH - SIDE_PADDING * 2f)));
-        GaragePlacement.place(label, SIDE_PADDING, y, WIDTH - SIDE_PADDING * 2f,
-                TypeRole.CAPTION.lineHeight());
-        content.addChild(label);
-        return label;
     }
 
     private void onClosed() {
@@ -236,37 +220,18 @@ final class CameraSettingsModal {
     }
 
     static float toggleBottom(int index) {
-        return ROW_START + index * ROW_STEP + ROW_HEIGHT;
-    }
-
-    static float keybindBottom() {
-        return KEYBIND_WIDGET_Y + KEYBIND_HEIGHT;
-    }
-
-    static float hintBottom() {
-        return HINT_TWO_Y + TypeRole.CAPTION.lineHeight();
+        return index * ROW_STEP + ROW_HEIGHT + 2f;
     }
 
     static float separatorTop() {
-        return SEPARATOR_Y;
+        return 194f;
     }
 
-    private static final class Chrome extends GarageWidget {
-        private Chrome(ComponentContext context) {
-            super(context);
-            style().position(LayoutStyle.Position.ABSOLUTE)
-                    .left(0f).top(0f).width(WIDTH).height(CONTENT_HEIGHT);
-        }
+    static float keybindBottom() {
+        return 228f;
+    }
 
-        @Override
-        public boolean contains(float x, float y) {
-            return false;
-        }
-
-        @Override
-        public void renderBackground(IRenderContext ctx) {
-            rect(ctx, bounds().x() + SIDE_PADDING, bounds().y() + SEPARATOR_Y,
-                    WIDTH - SIDE_PADDING * 2f, 1f, 0xFF2A2B2C);
-        }
+    static float hintBottom() {
+        return 276f;
     }
 }

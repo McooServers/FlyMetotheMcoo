@@ -20,8 +20,8 @@ import net.fabricmc.loader.api.FabricLoader;
  * frosted-glass cards containing platform highlights, GPL-3.0 licence terms and credits.</p>
  */
 final class AboutTabBuilder {
-    static final float PAGE_WIDTH = 800f;
-    static final float PAGE_HEIGHT = 409f;
+    static final float PAGE_WIDTH = 880f;
+    static final float PAGE_HEIGHT = 435f;
     private static final float LOGO_SIZE = 52f;
     private static final float LOGO_GAP = 8f;
     private static final float HERO_WIDTH = 420f;
@@ -76,9 +76,9 @@ final class AboutTabBuilder {
                 .slot("license-body", ctx -> new WrappedParagraph(ctx, license, CARD_TEXT_WIDTH))
                 .slot("credits-body", ctx -> new WrappedParagraph(ctx, credits, CARD_TEXT_WIDTH));
         this.mounted = VuePageBridge.mount(aotScene.scene(), context, PAGE_WIDTH, PAGE_HEIGHT,
-                new Insets(18f, 36f, 18f, 36f), 12f);
+                new Insets(18f, 44f, 18f, 44f), 12f);
         this.mounted.root().style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(0f).top(41f).width(PAGE_WIDTH).height(PAGE_HEIGHT);
+                .left(0f).top(52f).width(PAGE_WIDTH).height(PAGE_HEIGHT);
         this.aotScene.sync(mounted.tree());
         this.page = mounted.root();
     }

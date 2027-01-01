@@ -4,7 +4,6 @@ import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.core.input.PressGate;
 import dev.hiore.components.ComponentContext;
-import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IModelPreviewHandle;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.geom.Rect2f;
@@ -14,40 +13,51 @@ import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * One 100×116 vehicle card: a 100×100 model preview with a 1px border plus a 14px name row.
- * Unlocked-but-not-owned entries render the lock badge to the left of the name.
+ * Spotlight {@code 172×148} Moonlight frosted-glass vehicle card for the unified catalog.
+ *
+ * <p>Top-left renders an AIR/GROUND capsule; top-right provides an independent clickable favorite
+ * star; center displays the rotating 3D preview with subtle moonlight glow; bottom displays the
+ * vehicle name and live ownership status indicator.</p>
  */
 final class VehicleCardWidget extends GarageWidget {
-    static final float CARD_WIDTH = 100f;
-    static final float CARD_HEIGHT = 116f;
-
-    private static final int FRAME_FILL = 0xFF1E1E1F;
-    private static final int FRAME_BORDER = 0xFF141415;
-    private static final int NAME_BAR = 0xFF3C3D3E;
-    private static final int HOVER = 0x33FFFFFF;
+    static final float CARD_WIDTH = 172f;
+    static final float CARD_HEIGHT = 148f;
+    private static final float STAR_SIZE = 20f;
 
     private final String defId;
     private final String name;
+    private final String type;
     private final boolean locked;
+    private final boolean active;
+    private final boolean owned;
+    private final boolean favorite;
     private final Identifier modelId;
     private final Rect2f previewRect = new Rect2f();
-    private final Rect2f lockRect = new Rect2f();
+    private final Runnable onClick;
+    private final Runnable onToggleFavorite;
 
     private IModelPreviewHandle model;
-    private Runnable onClick;
-    private float yaw = -12f;
+    private float yaw = -18f;
     private boolean hovered;
+    private boolean starHovered;
     private final PressGate pressGate = new PressGate();
+    private int pressedPart = -1;
     private int retryTicks;
 
-    VehicleCardWidget(ComponentContext context, String defId, String name, boolean locked,
-                      @Nullable Identifier modelId, Runnable onClick) {
+    VehicleCardWidget(ComponentContext context, String defId, String name, String type,
+                      boolean locked, boolean owned, boolean active, boolean favorite,
+                      @Nullable Identifier modelId, Runnable onClick, Runnable onToggleFavorite) {
         super(context);
         this.defId = defId;
         this.name = name == null ? defId : name;
+        this.type = type == null ? "AIR" : type;
         this.locked = locked;
+        this.owned = owned;
+        this.active = active;
+        this.favorite = favorite;
         this.modelId = modelId;
         this.onClick = onClick;
+        this.onToggleFavorite = onToggleFavorite;
         this.model = modelId == null ? null : GarageGameObjectRenderer.handleFor(modelId);
         style().position(LayoutStyle.Position.ABSOLUTE)
                 .width(CARD_WIDTH).height(CARD_HEIGHT);
@@ -57,34 +67,58 @@ final class VehicleCardWidget extends GarageWidget {
         style().left(x).top(y);
     }
 
-    void setOnClick(Runnable onClick) {
-        this.onClick = onClick;
-    }
-
     String defId() {
         return defId;
+    }
+
+    private boolean hitStar(float x, float y) {
+        float sx = bounds().right() - STAR_SIZE - 6f;
+        float sy = bounds().y() + 6f;
+        return x >= sx && x <= sx + STAR_SIZE && y >= sy && y <= sy + STAR_SIZE;
     }
 
     @Override
     public void setHovered(boolean hovered) {
         this.hovered = hovered;
+        if (!hovered) {
+            this.starHovered = false;
+        }
+    }
+
+    @Override
+    public boolean pointerMove(float x, float y) {
+        starHovered = hitStar(x, y);
+        return false;
     }
 
     @Override
     public boolean pointerDown(float x, float y) {
-        return pressGate.pointerDown(onClick != null && contains(x, y));
+        if (!contains(x, y)) {
+            pressedPart = -1;
+            return pressGate.pointerDown(false);
+        }
+        pressedPart = hitStar(x, y) && onToggleFavorite != null ? 1 : 0;
+        return pressGate.pointerDown(pressedPart == 1 || onClick != null);
     }
 
     @Override
     public boolean pointerUp(float x, float y) {
-        // Mirror OreInteractive: only a press that started on this card may activate it. Without
-        // this guard the mouse-up of a modal's close (X) button would reach the card under the
-        // now-removed modal and immediately re-open the unlock dialog.
-        if (!pressGate.pointerUp(contains(x, y)) || onClick == null) {
+        int origin = pressedPart;
+        pressedPart = -1;
+        boolean inside = contains(x, y);
+        int currentPart = hitStar(x, y) && onToggleFavorite != null ? 1 : 0;
+        if (!pressGate.pointerUp(inside && origin >= 0 && currentPart == origin)) {
             return false;
         }
-        onClick.run();
-        return true;
+        if (origin == 1 && onToggleFavorite != null) {
+            onToggleFavorite.run();
+            return true;
+        }
+        if (onClick != null) {
+            onClick.run();
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -103,37 +137,88 @@ final class VehicleCardWidget extends GarageWidget {
     public void renderBackground(IRenderContext ctx) {
         float x = bounds().x();
         float y = bounds().y();
-        rect(ctx, x, y, CARD_WIDTH, 100f, FRAME_FILL);
-        outline(ctx, x, y, CARD_WIDTH, 100f, 1f, FRAME_BORDER);
-        previewRect.set(x + 1f, y + 1f, 98f, 98f);
+        float w = CARD_WIDTH;
+        float h = CARD_HEIGHT;
+
+        int bg = hovered ? 0xE61C2438 : MoonlightTheme.BG_CARD;
+        int border = hovered ? 0xAA38BDF8 : MoonlightTheme.BORDER_GLASS;
+        if (hovered) {
+            ctx.submitSdfRect(rect(x - 1f, y - 1f, w + 2f, h + 2f), 0x1E38BDF8, 11f, 0f);
+        }
+        ctx.submitSdfRect(rect(x, y, w, h), bg, 10f, 0f);
+        ctx.submitSdfRect(rect(x, y, w, h), border, 10f, 1f);
+
+        // Subtle spotlight halo behind rotating model.
+        float cx = x + w * 0.5f;
+        float cy = y + 66f;
+        ctx.submitCircle(cx, cy, hovered ? 44f : 38f, hovered ? 0x1C38BDF8 : 0x10BBCFE5, 0, 0f);
+
+        previewRect.set(x + 10f, y + 20f, w - 20f, 92f);
         if (model != null && model.isReady()) {
             context.gameObjectRenderer().submitModel(model, previewRect, yaw, 18f, 1.0f, false);
         } else {
-            textCentered(ctx, "?", x + CARD_WIDTH * 0.5f, y + 40f, TypeRole.TITLE, 0xFF5A5B5C);
+            textCentered(ctx, "?", cx, y + 54f, TypeRole.TITLE, 0xFF64748B);
         }
-        if (hovered) {
-            rect(ctx, x + 1f, y + 1f, 98f, 98f, HOVER);
-        }
-        rect(ctx, x, y + 100f, CARD_WIDTH, 16f, NAME_BAR);
+
+        // Bottom frosted info bar divider
+        ctx.submitSdfRect(rect(x + 8f, y + 114f, w - 16f, 1f), MoonlightTheme.BORDER_SUBTLE, 0f, 0f);
     }
 
     @Override
     public void renderForeground(IRenderContext ctx) {
         float x = bounds().x();
         float y = bounds().y();
-        String display = ellipsize(name, locked ? 80f : 94f);
-        float textWidth = textWidth(display, TypeRole.BODY);
-        float textTop = y + 102f;
-        if (locked) {
-            float total = 12f + 3f + textWidth;
-            float start = x + Math.max(0f, (CARD_WIDTH - total) * 0.5f);
-            lockRect.set(start, y + 102f, 12f, 12f);
-            ctx.submitTexture(GarageTexture.BADGE_LOCKED, lockRect, 0xFFFFFFFF);
-            text(ctx, display, start + 15f, textTop, TypeRole.BODY, TEXT_SECONDARY);
-        } else {
-            text(ctx, display, x + Math.max(0f, (CARD_WIDTH - textWidth) * 0.5f), textTop,
-                    TypeRole.BODY, TEXT_PRIMARY);
+
+        // Top-left AIR / GROUND badge
+        boolean ground = "GROUND".equalsIgnoreCase(type);
+        String typeText = ground
+                ? GarageTexts.tr("flymetothemcoo.gui.catalog.ground_short", "地面")
+                : GarageTexts.tr("flymetothemcoo.gui.catalog.air_short", "飞行");
+        int typeColor = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.ACCENT_CYAN;
+        float bw = textWidth(typeText, TypeRole.CAPTION) + 10f;
+        ctx.submitSdfRect(rect(x + 7f, y + 7f, bw, 14f),
+                0x24000000 | (typeColor & 0xFFFFFF), 7f, 0f);
+        ctx.submitSdfRect(rect(x + 7f, y + 7f, bw, 14f),
+                0x66000000 | (typeColor & 0xFFFFFF), 7f, 1f);
+        textCentered(ctx, typeText, x + 7f + bw * 0.5f, y + 10f, TypeRole.CAPTION, typeColor);
+
+        // Top-right independent favorite star
+        float sx = x + CARD_WIDTH - STAR_SIZE - 6f;
+        float sy = y + 6f;
+        if (starHovered) {
+            ctx.submitSdfRect(rect(sx, sy, STAR_SIZE, STAR_SIZE), 0x33BBCFE5, 10f, 0f);
         }
+        GarageIcons.draw(ctx, favorite ? GarageIcons.STAR_FILLED : GarageIcons.STAR_EMPTY,
+                sx + 3.5f, sy + 3.5f, 13f,
+                favorite ? MoonlightTheme.TELEMETRY_AMBER
+                        : starHovered ? MoonlightTheme.TEXT_PRIMARY : MoonlightTheme.TEXT_MUTED);
+
+        // Bottom vehicle name
+        String display = ellipsize(name, locked ? 136f : 154f);
+        int nameColor = locked ? MoonlightTheme.TEXT_SECONDARY : MoonlightTheme.TEXT_PRIMARY;
+        if (locked) {
+            GarageIcons.draw(ctx, GarageIcons.LOCK, x + 9f, y + 119f, 11f,
+                    MoonlightTheme.TELEMETRY_AMBER);
+            text(ctx, display, x + 23f, y + 119f, TypeRole.BODY, nameColor);
+        } else {
+            text(ctx, display, x + 9f, y + 119f, TypeRole.BODY, nameColor);
+        }
+
+        // Bottom-most live status indicator dot + short caption
+        String stateText;
+        int stateColor;
+        if (active) {
+            stateText = GarageTexts.tr("flymetothemcoo.gui.showroom.status.active", "已召唤");
+            stateColor = MoonlightTheme.TELEMETRY_GREEN;
+        } else if (owned) {
+            stateText = GarageTexts.tr("flymetothemcoo.gui.showroom.status.stored", "停放中");
+            stateColor = MoonlightTheme.ACCENT_CYAN_SOFT;
+        } else {
+            stateText = GarageTexts.tr("flymetothemcoo.gui.showroom.status.locked", "未拥有");
+            stateColor = MoonlightTheme.TELEMETRY_AMBER;
+        }
+        ctx.submitCircle(x + 12f, y + 137f, 2.2f, stateColor, 0, 0f);
+        text(ctx, stateText, x + 18f, y + 133f, TypeRole.CAPTION, stateColor);
     }
 
     private String ellipsize(String value, float maxWidth) {

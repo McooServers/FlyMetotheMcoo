@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore;
+import dev.flymetothemcoo.adapter262.client.gui.vue.AppearanceWorkshopShellAotScene;
 import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore.AppearanceSlot;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
@@ -71,14 +72,14 @@ final class VehicleAppearanceModal {
     private static final int TAB_SMOKE = 2;
     private static final int TAB_PRESETS = 3;
 
-    private static final int CARD_BG = 0xFF26282C;
-    private static final int CARD_BORDER = 0xFF3C4047;
-    private static final int TAB_BG = 0xFF24262B;
-    private static final int TAB_ACTIVE_BG = 0xFF32363E;
-    private static final int TAB_HOVER_BG = 0xFF2C2F36;
-    private static final int ACCENT_GREEN = 0xFF4ADE80;
-    private static final int ACCENT_AMBER = 0xFFF5B041;
-    private static final int ACCENT_CYAN = 0xFF38BDF8;
+    private static final int CARD_BG = MoonlightTheme.BG_CARD;
+    private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int TAB_BG = MoonlightTheme.BG_SUNKEN;
+    private static final int TAB_ACTIVE_BG = 0x3638BDF8;
+    private static final int TAB_HOVER_BG = 0x22BBCFE5;
+    private static final int ACCENT_GREEN = MoonlightTheme.TELEMETRY_GREEN;
+    private static final int ACCENT_AMBER = MoonlightTheme.TELEMETRY_AMBER;
+    private static final int ACCENT_CYAN = MoonlightTheme.ACCENT_CYAN;
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
@@ -140,18 +141,34 @@ final class VehicleAppearanceModal {
         GaragePlacement.place(chrome, 0f, 0f, WIDTH, CONTENT_HEIGHT);
         content.addChild(chrome);
 
+        OreBox leftColumn = new OreBox(context);
+        leftColumn.style().width(LEFT_WIDTH).height(AppearancePreviewPanel.HEIGHT).flexShrink(0f);
+
         this.tabStrip = new TabStrip(context);
-        GaragePlacement.place(tabStrip, LEFT_X, TAB_TOP, LEFT_WIDTH, TAB_HEIGHT);
-        content.addChild(tabStrip);
+        GaragePlacement.place(tabStrip, 0f, 0f, LEFT_WIDTH, TAB_HEIGHT);
+        leftColumn.addChild(tabStrip);
 
         this.tabBody = new OreBox(context);
-        GaragePlacement.place(tabBody, LEFT_X, BODY_TOP, LEFT_WIDTH, BODY_HEIGHT);
-        content.addChild(tabBody);
+        GaragePlacement.place(tabBody, 0f, BODY_TOP - TAB_TOP, LEFT_WIDTH, BODY_HEIGHT);
+        leftColumn.addChild(tabBody);
 
         this.previewPanel = new AppearancePreviewPanel(context);
-        GaragePlacement.place(previewPanel, RIGHT_X, RIGHT_TOP,
-                AppearancePreviewPanel.WIDTH, AppearancePreviewPanel.HEIGHT);
-        content.addChild(previewPanel);
+        this.previewPanel.style().width(AppearancePreviewPanel.WIDTH)
+                .height(AppearancePreviewPanel.HEIGHT).flexShrink(0f);
+
+        OreBox footerBar = new OreBox(context);
+        footerBar.style().width(WIDTH - 16f).height(ACTION_BUTTON_HEIGHT + 4f).flexShrink(0f);
+
+        AppearanceWorkshopShellAotScene shell = new AppearanceWorkshopShellAotScene(
+                () -> buildModalTitle(def))
+                .slot("left-column", ctx -> leftColumn)
+                .slot("right-panel", ctx -> previewPanel)
+                .slot("footer-bar", ctx -> footerBar);
+        VuePageBridge.Mounted shellMounted = VuePageBridge.mount(shell.scene(), context,
+                WIDTH, CONTENT_HEIGHT, new dev.hiore.core.geom.Insets(0f, 0f, 0f, 0f), 0f);
+        GaragePlacement.place(shellMounted.root(), 0f, 0f, WIDTH, CONTENT_HEIGHT);
+        content.addChild(shellMounted.root());
+        shell.sync(shellMounted.tree());
 
         this.modal = new OreModal(context, new LiteralText(buildModalTitle(def)),
                 content, WIDTH, HEIGHT);
@@ -880,9 +897,9 @@ final class VehicleAppearanceModal {
             float x = bounds().x();
             float y = bounds().y();
             // Center vertical divider
-            rect(ctx, x + DIVIDER_X, y + 6f, 1f, 312f, 0xFF3A3E47);
+            rect(ctx, x + DIVIDER_X, y + 6f, 1f, 312f, MoonlightTheme.BORDER_SUBTLE);
             // Footer divider
-            rect(ctx, x + 10f, y + FOOTER_LINE_Y, WIDTH - 20f, 1f, 0xFF3A3E47);
+            rect(ctx, x + 10f, y + FOOTER_LINE_Y, WIDTH - 20f, 1f, MoonlightTheme.BORDER_SUBTLE);
             // Left footer status: anti-aliased HiOre circle indicator avoids missing Unicode glyphs
             // such as U+2713 (CHECK MARK) in HarmonyOS Sans.
             int dotColor = dirty ? ACCENT_AMBER : ACCENT_GREEN;
@@ -958,11 +975,8 @@ final class VehicleAppearanceModal {
                 boolean hover = i == hovered;
                 boolean dim = (i == TAB_SMOKE && !isAir()) || (i == TAB_AMBIENT && isAir());
                 int bg = active ? TAB_ACTIVE_BG : hover ? TAB_HOVER_BG : TAB_BG;
-                rect(ctx, tx, y, w, h, bg);
-                outline(ctx, tx, y, w, h, 1f, active ? 0xFF5A6170 : CARD_BORDER);
-                if (active) {
-                    rect(ctx, tx + 1f, y + h - 2f, w - 2f, 2f, ACCENT_GREEN);
-                }
+                ctx.submitSdfRect(rect(tx, y, w, h), bg, 6f, 0f);
+                ctx.submitSdfRect(rect(tx, y, w, h), active ? 0x9938BDF8 : CARD_BORDER, 6f, 1f);
                 int textColor = dim ? TEXT_DISABLED : active ? TEXT_PRIMARY : TEXT_SECONDARY;
                 textCentered(ctx, labels[i], tx + w * 0.5f, y + 4f, TypeRole.CAPTION, textColor);
             }

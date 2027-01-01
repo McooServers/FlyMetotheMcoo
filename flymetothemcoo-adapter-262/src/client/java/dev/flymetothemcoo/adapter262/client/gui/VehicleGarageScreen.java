@@ -32,15 +32,10 @@ import dev.hiore.adapter262.OreFonts;
 import dev.hiore.adapter262.OreGuiScale;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
-import dev.hiore.components.OreIconButton;
-import dev.hiore.components.OreIcons;
-import dev.hiore.components.OreSurface;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
-import dev.hiore.components.SurfaceVariant;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
-import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Space;
 import java.util.HashMap;
 import java.util.List;
@@ -66,12 +61,12 @@ public final class VehicleGarageScreen extends Screen {
     private static final String MOD_SWITCHER_ID = "flymetothemcoo:garage";
     /** One mouse click is DOWN + UP in the same frame; two ticks cover the whole cycle. */
     private static final int MODAL_CLOSE_GUARD_TICKS = 2;
-    /** HiOre scene canvas and fit policy used to map the feedback banner to screen pixels. */
-    private static final float SCENE_WIDTH = 800f;
-    private static final float SCENE_HEIGHT = 450f;
-    private static final float SCENE_FIT_MARGIN = 16f;
+    /** HiOre frameless scene canvas and fit policy used to map floating islands and banners. */
+    static final float SCENE_WIDTH = 880f;
+    static final float SCENE_HEIGHT = 495f;
+    private static final float SCENE_FIT_MARGIN = 12f;
     private static final int PREFERRED_GUI_SCALE = 2;
-    /** Banner bottom edge stays just above the garage footer; its top grows when text wraps. */
+    /** Banner bottom edge stays just above the bottom dock safe zone; top grows when text wraps. */
     private static final float FEEDBACK_BOTTOM = 420f;
 
     private GuiStatePayload state;
@@ -80,7 +75,7 @@ public final class VehicleGarageScreen extends Screen {
     private OreFonts.Snapshot previousFont;
     private GarageContext garageContext;
     private OreWidget root;
-    private GarageTabBar tabBar;
+    private GarageTopBar topBar;
     private OreWidget activePage;
     private WarehouseTabBuilder warehouseTab;
     private GarageFeedbackBar feedbackBar;
@@ -121,15 +116,16 @@ public final class VehicleGarageScreen extends Screen {
             garageContext.bindExtractor(extractor, tickDelta);
             submitMaterialTooltip(extractor, mouseX, mouseY);
         });
-        SceneModel scene = SceneBuilder.create(800f, 450f)
-                .preferredGuiScale(2)
+        SceneModel scene = SceneBuilder.create(SCENE_WIDTH, SCENE_HEIGHT)
+                .preferredGuiScale(PREFERRED_GUI_SCALE)
                 .padding(Space.NONE)
                 .gap(Space.NONE)
                 .fitPolicy(FitPolicy.CONTAIN)
                 .minFitScale(0.25f)
                 .maxFitScale(1.0f)
-                .fitMargin(16f)
-                .build();
+                .fitMargin(SCENE_FIT_MARGIN)
+                .build()
+                .withTransparentRoot();
         host = HiOreHost.mount(this, scene, garageContext.theme(),
                 new FlyMeModelPreviewRenderer());
         // Runs after HiOre's own afterForeground listener (mounted above), so the transient banner
@@ -138,9 +134,6 @@ public final class VehicleGarageScreen extends Screen {
                 renderFeedbackOverlay(extractor));
         if (!uiBuilt) {
             root = host.scene().root();
-            if (root instanceof OreSurface surface) {
-                surface.setVariant(SurfaceVariant.CARD);
-            }
             root.style().padding(new dev.hiore.core.geom.Insets(0f, 0f, 0f, 0f)).gap(0f);
             buildUi();
             uiBuilt = true;
@@ -148,28 +141,14 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     private void buildUi() {
-        root.addChild(new GarageChrome(garageContext.context(), "Fly Me to the Mcoo!", true));
-
-        tabBar = new GarageTabBar(garageContext.context(), tab);
-        tabBar.setOnSelect(this::switchTab);
-        root.addChild(tabBar);
+        topBar = new GarageTopBar(garageContext.context(), tab);
+        topBar.setOnSelect(this::switchTab);
+        topBar.setOnOpenSwitcher(this::openModSwitcher);
+        topBar.setOnClose(this::onClose);
+        root.addChild(topBar);
 
         activePage = buildPage(tab);
         root.addChild(activePage);
-
-        OreIconButton menu = new OreIconButton(garageContext.context(), OreIcons.MENU, 12,
-                this::openModSwitcher);
-        menu.setHitPadding(2f);
-        menu.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(7f).top(4f).width(12f).height(12f);
-        root.addChild(menu);
-
-        OreIconButton close = new OreIconButton(garageContext.context(), OreIcons.CLOSE, 14,
-                this::onClose);
-        close.setHitPadding(2f);
-        close.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(783f).top(3f).width(14f).height(14f);
-        root.addChild(close);
 
         feedbackBar = new GarageFeedbackBar();
     }
@@ -204,7 +183,7 @@ public final class VehicleGarageScreen extends Screen {
         activePage = buildPage(target);
         root.addChild(activePage);
         tab = target;
-        tabBar.setCurrent(target);
+        topBar.setCurrent(target);
         ClientGuiState.setTab(target);
     }
 
@@ -246,8 +225,8 @@ public final class VehicleGarageScreen extends Screen {
                 warehouseTab.update();
             } else {
                 refreshPage();
-                if (tabBar != null) {
-                    tabBar.setCurrent(tab);
+                if (topBar != null) {
+                    topBar.setCurrent(tab);
                 }
             }
         }
@@ -466,7 +445,7 @@ public final class VehicleGarageScreen extends Screen {
         }
         if (root != null) {
             refreshPage();
-            tabBar.setCurrent(0);
+            topBar.setCurrent(0);
         }
     }
 
@@ -812,13 +791,13 @@ public final class VehicleGarageScreen extends Screen {
                 int top = Math.round(y);
                 int boxWidth = Math.round(width);
                 int boxHeight = Math.round(height);
-                extractor.fill(left, top, left + boxWidth, top + boxHeight, 0xE0141415);
-                int border = error ? 0xFFC33636 : 0xFF3C8527;
+                extractor.fill(left, top, left + boxWidth, top + boxHeight, 0xE80F111A);
+                int border = error ? 0xFFF87171 : 0xFF38BDF8;
                 extractor.fill(left, top, left + boxWidth, top + 1, border);
                 extractor.fill(left, top + boxHeight - 1, left + boxWidth, top + boxHeight, border);
                 extractor.fill(left, top, left + 1, top + boxHeight, border);
                 extractor.fill(left + boxWidth - 1, top, left + boxWidth, top + boxHeight, border);
-                int textColor = error ? 0xFFFF8A8A : 0xFFE6E6E6;
+                int textColor = error ? 0xFFFCA5A5 : 0xFFFFFDF7;
                 for (int index = 0; index < lines.size(); index++) {
                     extractor.centeredText(font, lines.get(index), left + boxWidth / 2,
                             Math.round(y + 5f + index * LINE_HEIGHT), textColor);
