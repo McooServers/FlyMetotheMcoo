@@ -23,6 +23,6 @@ Fly 客户端提供普通飞行、机身模型和尾部效果。独立的 Mcoo A
 
 `schema/vehicle.schema.json` 为 Draft 2020-12 JSON Schema，覆盖 `AIR` 与 `GROUND` 的
 `ground`、`model`、`animation`、`hitbox`、`camera`、`fuel_system`、`research`/`craft`/`repair`/`limits`
-等核心字段。三款本地地面包（`载具包/福特野马65_v1.1.0.zip`、
-`载具包/福特野马65赛道版_v1.1.0.zip`、`载具包/侏罗纪公园吉普_v1.1.0.zip`）可直接放入服务器
-`config/flymetothemcoo/packs/` 试驾；它们属于用户本地资产，不随 Mod JAR 分发。
+等核心字段。要试驾地面示例，请从[发行附件](https://github.com/McooServers/FlyMetotheMcoo/releases)的
+`public-example-packs.zip` 中取出福特野马 65 的独立 ZIP，原样放入服务器
+`config/flymetothemcoo/packs/`。模型、纹理与引擎录音的来源见[公开示例包](../REFERENCE.md#公开示例包)。

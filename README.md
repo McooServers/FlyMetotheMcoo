@@ -165,7 +165,7 @@
 
 ## 开源许可与致谢
 
-- 本项目本体与公开 API 采用 **GPL-3.0-only**，完整条款见 [LICENSE](LICENSE)，第三方署名与来源声明见 [NOTICE](NOTICE)。
+- 本项目本体与公开 API 采用 **GPL-3.0-only**。请参阅 [LICENSE](LICENSE)、[第三方声明](NOTICE)和[参考项目、文档与示例包署名](REFERENCE.md)。
 - 飞行物理、动画、相机与 `.bbmodel` 渲染代码源自 [ImmersiveAircraft](https://github.com/Luke100000/ImmersiveAircraft)（GPL-3.0），感谢原作者 Luke100000 与社区贡献者。
 - [HiOre](https://github.com/McooServers/HiOre) 为独立客户端 GUI 依赖（**LGPL-3.0-only**），不随本项目捆绑分发。
 

@@ -20,6 +20,8 @@ Third-party notices:
 - ImmersiveAircraft (https://github.com/Luke100000/ImmersiveAircraft)
   Copyright (C) Luke100000
   Licensed under GPL-3.0.
+  Reference snapshot (Minecraft 26.2):
+  https://github.com/Luke100000/ImmersiveAircraft/tree/ca215f55562127761b108766e3ddb791aed67756
   Flight physics, animation, camera, trail and .bbmodel rendering code in this project
   are derived from ImmersiveAircraft. Engine audio assets
   (propeller*.ogg, woosh.ogg, warship.ogg, engine_start*.ogg) are also derived
@@ -27,6 +29,9 @@ Third-party notices:
   does not bundle any ImmersiveAircraft vehicle models or textures; vehicle
   models are supplied by server-side vehicle packs. The corresponding source
   is provided with this project.
+  The upstream sounds/sources.txt credits these CC0 recordings:
+  YellowJacketStudios https://freesound.org/people/YellowJacketStudios/sounds/435656/
+  kyles https://freesound.org/people/kyles/sounds/637202/
 
 - Polaris-Vehicle (https://github.com/Flechazo098/Polaris-Vehicle)
   Copyright (c) 2026 Flechazo
@@ -36,13 +41,14 @@ Third-party notices:
   derived from Polaris-Vehicle recordings (MIT License). Each such vehicle pack
   retains its own CREDITS.txt with the full attribution and license text.
 
-- HiOre
+- HiOre (https://github.com/McooServers/HiOre)
   Licensed under LGPL-3.0-only.
   Used as a client-side GUI library. HiOre is distributed as a separate
   dependency; its license and NOTICE are retained with its distribution.
 
 - MathParser.org-mXparser 5.2.1 (https://mathparser.org/)
   Copyright (C) 2010-2023 Mariusz Gromada - All rights reserved
-  Dual-licensed; this project uses it for non-commercial purposes under the
-  BSD 2-Clause License. Bundled via Fabric Loader Jar-in-Jar; the full license
-  text is retained in the bundled jar's META-INF/LICENSE.
+  The main mod bundles this library via Fabric Loader Jar-in-Jar and calls
+  License.iConfirmNonCommercialUse. The full dual license agreement dated
+  2023-01-29 is retained in the nested jar's META-INF/LICENSE.
+  https://github.com/mariuszgromada/MathParser.org-mXparser/blob/v.5.2.1/LICENSE.txt
