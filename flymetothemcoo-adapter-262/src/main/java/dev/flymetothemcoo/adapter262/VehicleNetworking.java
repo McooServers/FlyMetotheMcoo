@@ -92,7 +92,8 @@ public final class VehicleNetworking {
         public static final int ACTION_TOGGLE_GEAR = 3;
         public static final int ACTION_TOGGLE_AMBIENT = 4;
         public static final int ACTION_TOGGLE_SMOKE = 5;
-        public static final int MAX_ACTION = ACTION_TOGGLE_SMOKE;
+        public static final int ACTION_TOGGLE_AFTERBURNER = 6;
+        public static final int MAX_ACTION = ACTION_TOGGLE_AFTERBURNER;
         public static final Type<ActuatorActionPayload> TYPE =
                 new Type<>(VehicleProtocol.v4("actuator_action"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ActuatorActionPayload> CODEC =

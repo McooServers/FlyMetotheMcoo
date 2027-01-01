@@ -27,6 +27,7 @@ import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreBox;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
+import dev.hiore.components.OrePageTurn;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
@@ -79,8 +80,8 @@ class GarageLayoutTest {
     private static final float MODAL_INNER_RIGHT = 320f - 8f;
 
     @Test
-    void seventeenKeybindsFitInTheRightColumnAboveTheResetButton() {
-        assertEquals(17, SettingsTabBuilder.keybindCount());
+    void eighteenKeybindsFitInTheRightColumnAboveTheResetButton() {
+        assertEquals(18, SettingsTabBuilder.keybindCount());
         assertTrue(SettingsTabBuilder.controlsLastBottom() < SettingsTabBuilder.modelHeadingTop(),
                 "controls and model blocks must not overlap in the left column");
         for (int index = 0; index < SettingsTabBuilder.keybindCount(); index++) {
@@ -350,11 +351,11 @@ class GarageLayoutTest {
         while (declaration.find()) {
             declared.add(declaration.group(1));
         }
-        assertEquals(17, declared.size(), "every FlyMe key binding must be declared exactly once");
+        assertEquals(18, declared.size(), "every FlyMe key binding must be declared exactly once");
 
         List<String> gridKeys = keyIdentifiers(blockAfter(text,
                 "public static final List<KeyMapping> SETTINGS_GRID_KEYS = List.of("));
-        assertEquals(17, gridKeys.size(), "the settings grid must list all seventeen bindings");
+        assertEquals(18, gridKeys.size(), "the settings grid must list all eighteen bindings");
         assertEquals(new HashSet<>(declared), new HashSet<>(gridKeys),
                 "SETTINGS_GRID_KEYS must cover every registered KeyMapping without omissions");
         assertEquals(List.of(
@@ -363,7 +364,7 @@ class GarageLayoutTest {
                 "TOGGLE_LIGHTS_KEY", "TOGGLE_LANDING_GEAR_KEY",
                 "TOGGLE_AMBIENT_LIGHT_KEY", "TOGGLE_SMOKE_KEY",
                 "DISMOUNT_KEY", "FREE_LOOK_KEY", "MOUSE_CONTROL_KEY", "TOGGLE_FREE_CAMERA_KEY",
-                "OPEN_GARAGE_KEY"), gridKeys,
+                "OPEN_GARAGE_KEY", "TOGGLE_AFTERBURNER_KEY"), gridKeys,
                 "the grid must keep opposite controls side by side");
         assertTrue(text.contains("public static final List<KeyMapping> ALL = SETTINGS_GRID_KEYS;"),
                 "ALL must alias SETTINGS_GRID_KEYS so new bindings cannot be omitted");
@@ -592,6 +593,74 @@ class GarageLayoutTest {
     }
 
     @Test
+    void catalogScrollKeepsContentFramesAndHitsTheVisibleStarAtFractionalFit() {
+        var context = garageContext();
+        var grid = new VehicleListModal.CardGrid(context);
+        List<Integer> clicks = new ArrayList<>();
+        for (int i = 0; i < 24; i++) {
+            int index = i;
+            var card = new VehicleCardWidget(context, "card-" + i, "Card", "AIR",
+                    false, false, false, false, null, () -> clicks.add(-1), () -> clicks.add(index));
+            card.place(12f + i % 4 * 184f, 4f + i / 4 * 158f);
+            grid.addCard(card);
+        }
+        grid.setRows(6);
+        var root = new OreBox(context);
+        root.addChild(grid.pane);
+        var tree = new ComponentTree(root);
+        var window = new Rect2f(0, 0, 756, 352);
+        tree.layout(window);
+        var second = grid.children().get(5);
+        float originalY = second.bounds().y();
+        assertEquals(162f, originalY);
+        grid.pane.scrollTo(150.75f);
+        tree.layout(window);
+        assertEquals(150.75f, grid.pane.scrollY());
+        assertEquals(originalY, second.bounds().y());
+        float x = second.bounds().right() - 16f;
+        float y = originalY + 16f - grid.pane.scrollY();
+        assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_DOWN, x, y, 0, 0, 0)));
+        assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_UP, x, y, 0, 0, 0)));
+        assertEquals(List.of(5), clicks);
+        grid.clearCards();
+        grid.setRows(0);
+        tree.layout(window);
+        assertEquals(0f, grid.pane.scrollY(), "shrinking favorites must reset the offset");
+    }
+
+    @Test
+    void garageTurnReversesWithoutDuplicatingControlsAndHonorsReducedMotion() {
+        var ctx = garageContext();
+        var motion = new GarageMotion(ctx, transform -> {});
+        var pages = new OrePageTurn(ctx);
+        GaragePlacement.place(pages, 0, 0, 880, 495);
+        motion.addChild(pages);
+        var first = motion.layer(new OreBox(ctx), GarageMotion.MIDDLE, 440, 247.5f);
+        var second = motion.layer(new OreBox(ctx), GarageMotion.MIDDLE, 440, 247.5f);
+        pages.show(first, OrePageTurn.Direction.FORWARD);
+        var tree = new ComponentTree(motion);
+        tree.layout(new Rect2f(0, 0, 880, 495));
+        assertFalse(pages.turning());
+        pages.show(second, OrePageTurn.Direction.FORWARD);
+        motion.update(0.07f);
+        assertTrue(pages.turning());
+        assertEquals(List.of(second), pages.children());
+        assertEquals(pages, pages.hitTest(400, 160), "turning pages do not accept content clicks");
+        float forward = pages.progress();
+        assertTrue(forward > 0 && forward < 1);
+        assertTrue(pages.reverse());
+        assertEquals(1f - forward, pages.progress(), 0.001f);
+        assertEquals(first, pages.current());
+        for (int i = 0; i < 20; i++) motion.update(1f / 60f);
+        assertFalse(pages.turning());
+        assertEquals(List.of(first), pages.children());
+        ctx.setTheme(ctx.theme().derive().reducedMotion(true).build());
+        pages.show(second, OrePageTurn.Direction.BACKWARD);
+        assertFalse(pages.turning());
+        assertEquals(second, pages.current());
+    }
+
+    @Test
     void feedbackCircleAndSvgShareTheLeftCapCenter() {
         GarageNotice notice = new GarageNotice(garageContext());
         List<Float> centers = new ArrayList<>();
@@ -653,6 +722,20 @@ class GarageLayoutTest {
     }
 
     @Test
+    void slowFirstFrameCannotSkipTheStaggeredEntranceOrDelayClosing() {
+        var motion = new GarageMotion(garageContext(), transform -> {});
+        motion.update(0.1f);
+        assertTrue(motion.progress(GarageMotion.BOTTOM) > 0);
+        assertEquals(0, motion.progress(GarageMotion.MIDDLE));
+        motion.update(0.1f);
+        assertTrue(motion.progress(GarageMotion.MIDDLE) > 0);
+        assertEquals(0, motion.progress(GarageMotion.TOP));
+        motion.close();
+        motion.update(0.1f);
+        assertTrue(motion.finished());
+    }
+
+    @Test
     void tiltedEdgesLiftTowardsThePointerAndReturnToIdentity() {
         List<SceneTransform> frames = new ArrayList<>();
         var motion = new GarageMotion(garageContext(), frames::add);
@@ -682,6 +765,10 @@ class GarageLayoutTest {
             motion.pointer(0f, 1f, true);
             motion.update(1f / 60);
         }
+        assertTrue(frames.getLast().x() > 5.9f && frames.getLast().y() < -4.4f);
+        assertTrue(Math.abs(frames.getLast().rotationY()) > 3f);
+        motion.leave();
+        for (int i = 0; i < 90; i++) motion.update(1f / 60);
         assertEquals(SceneTransform.IDENTITY, frames.getLast());
         var reduced = garageContext();
         reduced.setTheme(reduced.theme().derive().reducedMotion(true).build());
@@ -736,11 +823,14 @@ class GarageLayoutTest {
         toggle.update(0.02f);
         float p = toggle.thumbProgress();
         assertTrue(p > 0 && p < 1);
-        GarageMaterials.syncToggle(toggle, true);
+        toggle.setOn(true);
         assertEquals(p, toggle.thumbProgress());
         toggle.renderBackground(render);
-        assertFalse(keys.get(0).equals(keys.get(2)));
-        assertEquals(keys.get(1), keys.get(3));
+        // The native switch blends both rails in the intermediate frame, followed by the thumb.
+        assertEquals(5, keys.size());
+        assertEquals(keys.get(0), keys.get(2));
+        assertFalse(keys.get(0).equals(keys.get(3)));
+        assertEquals(keys.get(1), keys.get(4));
         toggle.setEnabled(false);
         assertFalse(toggle.keyPressed(KeyCodes.SPACE, 0));
         assertEquals(List.of(true), values);
@@ -748,7 +838,7 @@ class GarageLayoutTest {
 
     @Test
     void workshopPillsHandleReversalAndShrinkingCategoriesWithoutGhostClicks() {
-        var pills = new StudioSegmentedPills(garageContext(), List.of("A", "B", "C", "D"), 0);
+        var pills = GarageMaterials.segments(garageContext(), List.of("A", "B", "C", "D"), 0);
         pills.layoutNode().frame().set(0, 0, 244, 22);
         pills.syncFrames();
         List<Integer> changes = new ArrayList<>();
@@ -759,13 +849,16 @@ class GarageLayoutTest {
         pills.pointerDown(82, 11);
         pills.pointerUp(82, 11);
         pills.update(0.025f);
-        pills.pointerDown(212, 11);
-        pills.setOptions(List.of("A", "B"), 0);
-        pills.pointerUp(212, 11);
-        assertEquals(List.of(3, 1), changes);
-        assertEquals(0, pills.selected());
-        pills.setOptions(List.of("A", "B"), 3);
+        float velocity = pills.selectionVelocity();
+        pills.setItems(List.of("A", "B", "C", "D")).select(1);
+        assertEquals(velocity, pills.selectionVelocity());
+        assertTrue(pills.keyPressed(KeyCodes.RIGHT, 0));
+        pills.setItems(List.of("A", "B"));
+        assertEquals(List.of(3, 1, 2), changes);
         assertEquals(1, pills.selected());
+        pills.select(0);
+        assertEquals(0, pills.selected());
+        assertEquals(3, changes.size());
     }
 
     @Test

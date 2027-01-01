@@ -19,8 +19,9 @@ import dev.hiore.theme.ToggleAppearance;
  * their text stays readable over bright scenery and the titanium selection stands out.</p>
  */
 final class MoonlightTheme {
-    // CONTAIN is smaller than the window. Blur the entire backdrop without tinting a canvas-sized box.
-    static final int BG_BACKDROP = 0x00000000;
+    // OreModal paints this outside the projected canvas, across the entire window.
+    static final int BG_BACKDROP = 0x25071220;
+    static final int CONTROL_BLUE = 0xFF96C9F5;
     static final int BG_GLASS = 0x94181E2A;
     static final int BG_CARD = 0x8C232936;
     static final int BG_MODAL = 0xB11A202C;
@@ -88,7 +89,7 @@ final class MoonlightTheme {
                 .override(ColorRole.WELL_SHADOW, 0x12040A1A)
                 .override(ColorRole.DIVIDER_DARK, BORDER_SUBTLE)
                 .override(ColorRole.DIVIDER_LIGHT, BORDER_GLASS)
-                // Toggles & sliders use crisp emerald ON track contrasting strongly with white knob.
+                // Semantic accents (success, gauges) stay separate from control materials.
                 .override(ColorRole.ACCENT_DEFAULT, TELEMETRY_GREEN)
                 .override(ColorRole.ACCENT_HOVER, TELEMETRY_GREEN_HOVER)
                 .override(ColorRole.ACCENT_PRESSED, 0xFF16A34A)
@@ -127,7 +128,7 @@ final class MoonlightTheme {
                 .override(ColorRole.SCROLL_TRACK, 0x22FFFFFF)
                 .override(ColorRole.SCROLL_THUMB, 0x66FFFFFF)
                 .override(ColorRole.SCROLL_THUMB_HOVER, 0x99FFFFFF)
-                .override(ColorRole.SLIDER_FILL, 0xFFE4E4E7)
+                .override(ColorRole.SLIDER_FILL, CONTROL_BLUE)
                 .override(ColorRole.SLIDER_KNOB, 0xFFFFFFFF)
                 .override(ColorRole.SLIDER_KNOB_HOVER, 0xFFFFFFFF)
                 .override(ColorRole.SLIDER_TRACK, 0xAA4E4E5A)

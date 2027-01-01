@@ -69,7 +69,8 @@ public final class ClientHandshake {
         int caps = VehicleProtocol.CAPABILITY_HAS_HUD | VehicleProtocol.CAPABILITY_CONTROL_AXES
                 | VehicleProtocol.CAPABILITY_BODY_AXES | VehicleProtocol.CAPABILITY_ROTOR_AXES
                 | VehicleProtocol.CAPABILITY_SPACESHIP_AXES
-                | VehicleProtocol.CAPABILITY_AERO_TELEMETRY;
+                | VehicleProtocol.CAPABILITY_AERO_TELEMETRY
+                | VehicleProtocol.CAPABILITY_AFTERBURNER_KEY;
         if (HiOreSupport.isAvailable()) {
             caps |= VehicleProtocol.CAPABILITY_HAS_HIORE | VehicleProtocol.CAPABILITY_HAS_GUI;
         }

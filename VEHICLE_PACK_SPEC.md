@@ -1430,7 +1430,7 @@ reload 请求
 | S2C | `v4/aero_status` | `AeroTelemetry` | ≤ 10 Hz；仅 `FLIGHT_PROFILE_AIRPLANE` 的 tracking viewer 与 pilot | `entityId`（VarInt）、`instanceId`（UUID）、1 × `boolean present`；present 时 8 × float（airspeed/aoa/sideslip/yawRate/pitchRate/rollRate/loadFactor/stallFactor）+ 2 × boolean（stalling/aeroActive）；`status=null` 为清除帧 | API 1.12 可选；严格 `canSend` 门禁；tracking 首帧立即补发；接地时保留真实空速但清零角速度/过载且 `aeroActive=false`，切换为非固定翼后发送一次清除帧；解码经 `AeroStatus` 构造器消毒 |
 | S2C | `v4/ship_program` | `ProgramState` | 按遥测频率 ≤ 10 Hz | `entityId`（VarInt）、`instanceId`（UUID）、`program`（phase/progress 各一字节） | 退出起降程序时发送空闲帧；旧端继续使用普通轴帧 |
 | S2C | `v4/ship_throttle_cut` | `ShipThrottleCut` | 事件驱动；水平碰撞切断推进时一次 | `instanceId`（UUID）、`forward`（boolean） | 仅通知支持该通道的驾驶员清除对应方向巡航；原轴帧不变 |
-| C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
+| C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action 0–5 保留原值，6 为加力开关。服务端校验归属、驾驶位或射线距离、限频和 requestId 去重 |
 | S2C | `v4/hud` | `HudPayload` | ≤ 10 Hz（旧客户端驾驶员） | 速度、油量、耐久、动力、加力、告警、旧模拟飞行位、目标功率、高度 | 与旧遥测配对发送 |
 | S2C | `v4/pilot_telemetry` | `PilotTelemetryPayload` | ≤ 10 Hz（支持该通道的驾驶员） | 实例 UUID、代理遥测、HUD | 替代两条旧帧，详见 §9.2 |
 | S2C | `v4/proxy_flight_limits` | `ProxyFlightLimitsPayload` | 随配置 | 实体、实例、飞行包线 | 按通道能力发送，详见 §9.2 |
@@ -1441,7 +1441,9 @@ reload 请求
 | S2C | `v4/proxy_appearance` | `ProxyAppearancePayload` | tracking 建立/重绑时一次；外观/热开关变化时广播 | `entityId`、`ownerId`、`appearance` | 严格 `canSend`，绝不发给未装端玩家；绝不放入 10 Hz `proxy_telemetry`/`proxy_ground_telemetry` |
 | S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`（含 `tuningBounds`：5 轴 min/max + drivetrain 原厂值 + `flightProfile` + `stockValues` + `packTuningPresets` / `packAppearancePresets`，各最多 4 套）、`instances[]`（含持久化 `VehicleTuning`：8 基础轴 + `presetName` + 21 高级轴，以及 `appearance` 外观）、`favoriteDefIds` | 只发玩家本人可见数据；字符串按 §6.2 上限校验；AIR 定义填充 5 轴航空 bounds（`hasDrivetrain=false`），旧定义回退为 `LOCKED`/`STOCK`；`appearance` 缺省为原厂外观；包内预设列表按 `MAX_PRESETS=4` 编解码 |
 
-**位空间约定**：`ClientHelloPayload.capabilities` 使用 `CAPABILITY_*`（bit0 `HAS_HIORE`、bit1 `HAS_FLIGHT_SIM`、bit2 `HAS_GUI`、bit3 `HAS_HUD`、bit4 `CONTROL_AXES`、bit5 `BODY_AXES`、bit6 `ROTOR_AXES`、bit7 `SPACESHIP_AXES`、bit8 `AERO_TELEMETRY`）；`ServerHelloAckPayload.features` 使用 `FEATURE_*`（bit0 `ASSET_SYNC`、bit1 `GUI_OPS`、bit2 `AFTERBURNER`、bit3 `FLIGHT_SIM_HOOK`、bit4 `GROUND_PHYSICS`、bit5 `ACTUATORS`、bit6 `CONTROL_AXES`、bit7 `BODY_AXES`、bit8 `ROTOR_AXES`、bit9 `SPACESHIP_AXES`、bit10 `AERO_TELEMETRY`）。`ProxyGroundTelemetryPayload.flags` 低 13 位已分配（bit0–4：braking/reversing/handbraking/drifting/onGround；bit5–12：量化 `launchCharge`），**高 16 位空闲**，不得占用；所有未定义位接收端必须忽略。
+**驾驶加力快捷键** 使用既有 v4/actuator_action 四个 VarInt，action=6，targetIndex=-1。只有握手协商 AFTERBURNER_KEY 时发送和受理，未协商的旧端沿用机库开关。服务端核对请求序号、频率、实体归属、实际驾驶位及载具包 afterburner.enabled 后，翻转并持久化与机库相同的实例开关。油量、飞行阶段和临时加力继续由原有物理逻辑裁决。协议版本和旧动作不变。
+
+**位空间约定**：`ClientHelloPayload.capabilities` 使用 `CAPABILITY_*`（bit0 `HAS_HIORE`、bit1 `HAS_FLIGHT_SIM`、bit2 `HAS_GUI`、bit3 `HAS_HUD`、bit4 `CONTROL_AXES`、bit5 `BODY_AXES`、bit6 `ROTOR_AXES`、bit7 `SPACESHIP_AXES`、bit8 `AERO_TELEMETRY`、bit9 `AFTERBURNER_KEY`）；`ServerHelloAckPayload.features` 使用 `FEATURE_*`（bit0 `ASSET_SYNC`、bit1 `GUI_OPS`、bit2 `AFTERBURNER`、bit3 `FLIGHT_SIM_HOOK`、bit4 `GROUND_PHYSICS`、bit5 `ACTUATORS`、bit6 `CONTROL_AXES`、bit7 `BODY_AXES`、bit8 `ROTOR_AXES`、bit9 `SPACESHIP_AXES`、bit10 `AERO_TELEMETRY`、bit11 `AFTERBURNER_KEY`）。`ProxyGroundTelemetryPayload.flags` 低 13 位已分配（bit0–4：braking/reversing/handbraking/drifting/onGround；bit5–12：量化 `launchCharge`），**高 16 位空闲**，不得占用；所有未定义位接收端必须忽略。
 
 ### 6.3 握手与协商
 
@@ -1990,7 +1992,7 @@ public interface VehiclePhysicsSolverFactory {
 - [x] MC 26.2 长矛 `LivingEntity.stabAttack` 的强制下马分支仅对 FMM 代理骑手返回 false；玩家 R/原版 Shift 下车、服务端收纳、死亡与断线路径不变。
 - [x] 全部 GUI 弹窗关闭按钮消费当前点击周期；底层卡片必须 `pointerDown` 命中后才可 `pointerUp` 激活，关闭后 2 tick 内禁止叠层重开。
 - [x] 解锁/维护材料单行最多 10 槽；`MAX_CRAFT_MATERIALS = MAX_REPAIR_MATERIALS = 10`，第 11 种以 `MATERIALS_TOO_MANY` 拒绝。
-- [x] 设置页左列“操作 + 模型”、右列 2×9 共 17 键位；17 个键位槽底边 < 恢复默认按钮顶边 < 800×450 面板底边。
+- [x] 设置页左列“操作 + 模型”、右列 2×9 共 18 键位；18 个键位槽底边 < 恢复默认按钮顶边 < 800×450 面板底边。
 - [x] 鼠标转向默认死区 `0.005`；1° 误差输入 `0.05`、20° 满舵；地面滑行由 `ground_taxi_speed` 精确收敛且不受地面摩擦漂移。
 - [x] 7 包名称无括号/涂装名；加力 `speed_multiplier` 实测约 2× 稳态极速（±5%），`fuel_multiplier` 油耗 ≥2×；每包材料种数 ≤10。
 

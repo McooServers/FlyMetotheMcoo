@@ -33,6 +33,9 @@ class PackSyncManagerTest {
                 | VehicleProtocol.FEATURE_AFTERBURNER | VehicleProtocol.FEATURE_ACTUATORS;
 
         assertEquals(base, PackSyncManager.negotiatedFeatures(true, 0));
+        assertEquals(base | VehicleProtocol.FEATURE_AFTERBURNER_KEY,
+                PackSyncManager.negotiatedFeatures(true, VehicleProtocol.CAPABILITY_AFTERBURNER_KEY));
+        assertEquals(0, PackSyncManager.negotiatedFeatures(false, VehicleProtocol.CAPABILITY_AFTERBURNER_KEY));
         assertEquals(base, PackSyncManager.negotiatedFeatures(true, 1 << 20));
         assertEquals(base | VehicleProtocol.FEATURE_CONTROL_AXES,
                 PackSyncManager.negotiatedFeatures(true, VehicleProtocol.CAPABILITY_CONTROL_AXES));

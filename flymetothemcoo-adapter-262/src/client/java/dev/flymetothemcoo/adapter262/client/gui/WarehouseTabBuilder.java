@@ -185,7 +185,7 @@ final class WarehouseTabBuilder {
             buildToggles(def, instance);
         }
         for (ToggleBinding binding : toggleBindings) {
-            GarageMaterials.syncToggle(binding.widget(), readToggle(instance, binding.toggle()));
+            binding.widget().setOn(readToggle(instance, binding.toggle()));
             binding.widget().setEnabled(instance != null);
         }
         refreshGaugesAndDock(def, instance);

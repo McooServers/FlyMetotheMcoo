@@ -65,7 +65,8 @@ class AppearanceProtocolTest {
     void actuatorActionRangeIncludesNewToggles() {
         assertEquals(4, ActuatorActionPayload.ACTION_TOGGLE_AMBIENT);
         assertEquals(5, ActuatorActionPayload.ACTION_TOGGLE_SMOKE);
-        assertEquals(5, ActuatorActionPayload.MAX_ACTION);
+        assertEquals(6, ActuatorActionPayload.ACTION_TOGGLE_AFTERBURNER);
+        assertEquals(6, ActuatorActionPayload.MAX_ACTION);
         assertTrue(ActuatorActionPayload.MAX_ACTION >= ActuatorActionPayload.ACTION_TOGGLE_SMOKE);
     }
 

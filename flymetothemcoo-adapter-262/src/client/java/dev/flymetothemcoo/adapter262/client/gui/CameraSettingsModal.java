@@ -149,7 +149,7 @@ final class CameraSettingsModal {
     void refresh() {
         ClientSettings settings = ClientSettings.get();
         for (Map.Entry<OreToggle, Supplier<Boolean>> entry : setters.entrySet()) {
-            GarageMaterials.syncToggle(entry.getKey(), entry.getValue().get());
+            entry.getKey().setOn(entry.getValue().get());
         }
         for (OreToggle toggle : masterChildren) {
             toggle.setEnabled(settings.threeAxisFreeCamera());

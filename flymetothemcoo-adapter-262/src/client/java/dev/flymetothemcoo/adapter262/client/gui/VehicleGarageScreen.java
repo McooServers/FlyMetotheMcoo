@@ -31,11 +31,11 @@ import dev.hiore.adapter262.Fabric26InputBridge;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.adapter262.HiOreModHubScreen;
 import dev.hiore.adapter262.OreFonts;
-import dev.hiore.adapter262.OreGuiScale;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreModal;
-import dev.hiore.components.KeyCodes;
+import dev.hiore.components.OrePageTurn;
+import dev.hiore.components.OrePageTurn.Direction;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.platform.IInputEvent;
@@ -74,14 +74,12 @@ public final class VehicleGarageScreen extends Screen {
     private int tab;
     private HiOreHost host;
     private Fabric26InputBridge captureBridge;
-    private SettingsTabBuilder settingsTab;
-    private GarageContext garageContext;
+    private ComponentContext garageContext;
     private GarageMotion root;
-    private OreWidget navigation;
 
     private GarageTopBar topBar;
-    private OreWidget activePage;
-    private WarehouseTabBuilder warehouseTab;
+    private OrePageTurn pages;
+    private int departingTab = -1;
     private GarageNotice feedbackBar;
     private String selectedDefId = "";
     private String selectedInstanceId = "";
@@ -108,18 +106,8 @@ public final class VehicleGarageScreen extends Screen {
         ensureSelection();
     }
 
-    @Override
-    protected void init() {
-        garageContext = garageContext == null ? new GarageContext() : garageContext;
-        ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) -> {
-            garageContext.bindExtractor(extractor, tickDelta);
-            if (root != null) {
-                root.pointer(mouseX / (float) Math.max(1, width), mouseY / (float) Math.max(1, height),
-                        minecraft.isWindowActive());
-            }
-            submitMaterialTooltip(extractor, mouseX, mouseY);
-        });
-        SceneModel scene = SceneBuilder.create(SCENE_WIDTH, SCENE_HEIGHT)
+    static SceneBuilder sceneBuilder() {
+        return SceneBuilder.create(SCENE_WIDTH, SCENE_HEIGHT)
                 .preferredGuiScale(PREFERRED_GUI_SCALE)
                 .padding(Space.NONE)
                 .gap(Space.NONE)
@@ -127,6 +115,25 @@ public final class VehicleGarageScreen extends Screen {
                 .minFitScale(0.25f)
                 .maxFitScale(1.0f)
                 .fitMargin(SCENE_FIT_MARGIN)
+                .theme(MoonlightTheme.THEME);
+    }
+
+    @Override
+    protected void init() {
+        ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) -> {
+            if (root != null) {
+                // Use window coordinates even in the letterboxed area outside the CONTAIN canvas.
+                root.pointer(mouseX / (float) Math.max(1, width), mouseY / (float) Math.max(1, height),
+                        minecraft.isWindowActive());
+            }
+            submitMaterialTooltip(extractor, mouseX, mouseY);
+        });
+        SceneModel scene = sceneBuilder()
+                .widget(ctx -> {
+                    garageContext = ctx;
+                    root = new GarageMotion(ctx, transform -> host.setSceneTransform(transform));
+                    return root;
+                })
                 .build()
                 .withTransparentRoot();
         // Bind before the main HiOre tree so an active keybind can take a navigation key.
@@ -135,12 +142,10 @@ public final class VehicleGarageScreen extends Screen {
         }
         captureBridge = new Fabric26InputBridge(this, (IInputSink.Routing) this::routeInput,
                 PREFERRED_GUI_SCALE);
-        host = HiOreHost.mount(this, scene, garageContext.theme(),
+        host = HiOreHost.mount(this, scene,
                 new FlyMeModelPreviewRenderer()).setFontFamily(OreFonts.Family.HARMONY);
         if (!uiBuilt) {
-            root = new GarageMotion(garageContext.context(), host::setSceneTransform);
-            host.setOnPointerLeave(root::leave);
-            host.scene().root().addChild(root);
+            GarageResources.release();
             buildUi();
             uiBuilt = true;
         }
@@ -151,34 +156,49 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     private void buildUi() {
-        topBar = new GarageTopBar(garageContext.context(), tab);
+        topBar = new GarageTopBar(garageContext, tab);
         topBar.setOnSelect(this::switchTab);
         topBar.setOnOpenSwitcher(this::openModSwitcher);
         topBar.setOnClose(this::onClose);
-        navigation = root.layer(topBar, GarageMotion.TOP, SCENE_WIDTH * 0.5f, 25f);
-        root.addChild(navigation);
+        pages = new OrePageTurn(garageContext);
+        GaragePlacement.place(pages, 0f, 0f, SCENE_WIDTH, SCENE_HEIGHT);
+        pages.show(new GaragePage(tab), Direction.FORWARD);
+        root.addChild(pages);
+        root.addChild(root.layer(topBar, GarageMotion.TOP, SCENE_WIDTH * 0.5f, 25f));
 
-        activePage = buildPage(tab);
-        root.addChild(activePage);
-
-        feedbackBar = new GarageNotice(garageContext.context());
+        feedbackBar = new GarageNotice(garageContext);
     }
 
-    private OreWidget buildPage(int index) {
-        ComponentContext context = garageContext.context();
-        settingsTab = null;
-        return switch (index) {
-            case 1 -> {
-                settingsTab = new SettingsTabBuilder(this, context);
-                yield root.layer(settingsTab.page(), GarageMotion.MIDDLE, SCENE_WIDTH / 2, SCENE_HEIGHT / 2);
+    /** Keep each page's bindings with its widget tree so a reversed turn restores the same controls. */
+    private final class GaragePage extends OreWidget {
+        private SettingsTabBuilder settings;
+        private WarehouseTabBuilder warehouse;
+        private OreWidget body;
+
+        GaragePage(int index) {
+            super(VehicleGarageScreen.this.garageContext);
+            GaragePlacement.place(this, 0f, 0f, SCENE_WIDTH, SCENE_HEIGHT);
+            rebuild(index);
+        }
+
+        void rebuild(int index) {
+            if (body != null) removeChild(body);
+            settings = null;
+            warehouse = null;
+            if (index == 0) {
+                warehouse = new WarehouseTabBuilder(VehicleGarageScreen.this, context);
+                body = warehouse.page();
+            } else {
+                settings = index == 1 ? new SettingsTabBuilder(VehicleGarageScreen.this, context) : null;
+                OreWidget page = settings == null ? new AboutTabBuilder(context).page() : settings.page();
+                body = root.layer(page, GarageMotion.MIDDLE, SCENE_WIDTH / 2, SCENE_HEIGHT / 2);
             }
-            case 2 -> root.layer(new AboutTabBuilder(context).page(), GarageMotion.MIDDLE,
-                    SCENE_WIDTH / 2, SCENE_HEIGHT / 2);
-            default -> {
-                warehouseTab = new WarehouseTabBuilder(this, context);
-                yield warehouseTab.page();
-            }
-        };
+            addChild(body);
+        }
+    }
+
+    private GaragePage currentPage() {
+        return (GaragePage) pages.current();
     }
 
     private void switchTab(int next) {
@@ -187,13 +207,11 @@ public final class VehicleGarageScreen extends Screen {
             tab = target;
             return;
         }
-        if (activePage != null) {
-            root.removeChild(activePage);
+        if (tab == target) return;
+        if (target != departingTab || !pages.reverse()) {
+            pages.show(new GaragePage(target), target > tab ? Direction.FORWARD : Direction.BACKWARD);
         }
-        warehouseTab = null;
-        activePage = buildPage(target);
-        root.addChild(activePage);
-        keepTopBarOnTop();
+        departingTab = tab;
         tab = target;
         topBar.setCurrent(target);
         ClientGuiState.setTab(target);
@@ -209,21 +227,7 @@ public final class VehicleGarageScreen extends Screen {
         if (root == null) {
             return;
         }
-        if (activePage != null) {
-            root.removeChild(activePage);
-        }
-        warehouseTab = null;
-        activePage = buildPage(tab);
-        root.addChild(activePage);
-        keepTopBarOnTop();
-    }
-
-    /** Keeps {@code GarageTopBar} and its hover tooltips above page cards after tab rebuilds. */
-    private void keepTopBarOnTop() {
-        if (root != null && topBar != null) {
-            root.removeChild(navigation);
-            root.addChild(navigation);
-        }
+        currentPage().rebuild(tab);
     }
 
     public void updateState(GuiStatePayload payload) {
@@ -236,6 +240,10 @@ public final class VehicleGarageScreen extends Screen {
         ensureSelection();
         boolean selectionChanged = !previousDef.equals(selectedDefId)
                 || !previousInstance.equals(selectedInstanceId);
+        // A detached page can refer to the previous vehicle. Do not revive it on a quick reversal.
+        departingTab = -1;
+        SettingsTabBuilder settingsTab = pages == null ? null : currentPage().settings;
+        WarehouseTabBuilder warehouseTab = pages == null ? null : currentPage().warehouse;
         // A server refresh must not detach the focused keybind between click and key down.
         if (root != null && (settingsTab == null || settingsTab.capturingKeybind() == null)) {
             // A fuel/health delta is not a selection change: update the warehouse in place so the
@@ -305,12 +313,7 @@ public final class VehicleGarageScreen extends Screen {
         }
         feedbackBar.show(text, error ? ColorRole.DANGER_HIGHLIGHT : ColorRole.ACCENT_HOVER, SCENE_WIDTH);
         feedbackTicks = 80;
-        placeFeedback();
-    }
-
-    private void placeFeedback() {
-        if (feedbackTicks <= 0) return;
-        overlayManager().push(feedbackBar, hasOpenModal() ? OverlayManager.Layer.MODAL : OverlayManager.Layer.TOAST);
+        overlayManager().pushPassive(feedbackBar, true);
     }
 
     @Override
@@ -392,11 +395,11 @@ public final class VehicleGarageScreen extends Screen {
             return;
         }
         modal.setPanelStyle(GarageMaterials.MODAL)
+                .setWindowBackdrop(true)
                 .setTransition(LayerTransition.FLOATING)
                 .setBlurProgress(1f);
         modal.setOpen(true);
         overlayManager().push(modal, OverlayManager.Layer.MODAL);
-        placeFeedback();
     }
 
     void closeModal(OreModal modal) {
@@ -409,13 +412,7 @@ public final class VehicleGarageScreen extends Screen {
         if (event.kind() == IInputEvent.Kind.POINTER_DOWN) root.setDragging(true);
         if (event.kind() == IInputEvent.Kind.POINTER_UP) root.setDragging(false);
         if (event.kind() != IInputEvent.Kind.KEY_DOWN) return false;
-        if (StudioKeybind.routeNavigationKey(capturingKeybind(), event)) return true;
-        // A passive feedback banner is visually above the modal. Keep Esc on the actual dialog.
-        if (event.code() == KeyCodes.ESCAPE && feedbackTicks > 0 && hasOpenModal()) {
-            overlayManager().topModal().requestClose();
-            return true;
-        }
-        return false;
+        return StudioKeybind.routeNavigationKey(capturingKeybind(), event);
     }
 
     @Override
@@ -485,7 +482,6 @@ public final class VehicleGarageScreen extends Screen {
         // We additionally refuse to open a stacked modal for two ticks, which covers the case
         // where HiOre has already removed the top modal before its MOUSE_UP finishes.
         modalCloseGuard.onModalClosed(screenTick, MODAL_CLOSE_GUARD_TICKS);
-        placeFeedback();
     }
 
     public void onListClosed() {
@@ -510,7 +506,7 @@ public final class VehicleGarageScreen extends Screen {
         if (isModalCloseGuardActive()) {
             return;
         }
-        listModal = new VehicleListModal(this, garageContext.context(), favoritesOnly);
+        listModal = new VehicleListModal(this, garageContext, favoritesOnly);
         listModal.open();
     }
 
@@ -521,7 +517,7 @@ public final class VehicleGarageScreen extends Screen {
         if (listModal != null) {
             listModal.clearFocus();
         }
-        unlockModal = new VehicleUnlockModal(this, garageContext.context(), def);
+        unlockModal = new VehicleUnlockModal(this, garageContext, def);
         unlockModal.open();
     }
 
@@ -529,7 +525,7 @@ public final class VehicleGarageScreen extends Screen {
         if (isModalCloseGuardActive()) {
             return;
         }
-        maintenanceModal = new VehicleMaintenanceModal(this, garageContext.context(),
+        maintenanceModal = new VehicleMaintenanceModal(this, garageContext,
                 selectedDef(), selectedInstance());
         maintenanceModal.open();
     }
@@ -564,7 +560,7 @@ public final class VehicleGarageScreen extends Screen {
         if (isModalCloseGuardActive() || def == null || instance == null) {
             return;
         }
-        tuningModal = new VehicleTuningModal(this, garageContext.context(), def, instance);
+        tuningModal = new VehicleTuningModal(this, garageContext, def, instance);
         tuningModal.open();
     }
 
@@ -663,7 +659,7 @@ public final class VehicleGarageScreen extends Screen {
         if (tryOpenAppearanceAddon(def, instance)) {
             return;
         }
-        appearanceModal = new VehicleAppearanceModal(this, garageContext.context(), def, instance);
+        appearanceModal = new VehicleAppearanceModal(this, garageContext, def, instance);
         appearanceModal.open();
     }
 
@@ -714,7 +710,7 @@ public final class VehicleGarageScreen extends Screen {
         if (isModalCloseGuardActive()) {
             return;
         }
-        statsModal = new VehicleStatsModal(this, garageContext.context(), selectedDef(),
+        statsModal = new VehicleStatsModal(this, garageContext, selectedDef(),
                 selectedInstance());
         statsModal.open();
     }
@@ -724,7 +720,7 @@ public final class VehicleGarageScreen extends Screen {
         if (isModalCloseGuardActive()) {
             return;
         }
-        cameraSettingsModal = new CameraSettingsModal(this, garageContext.context());
+        cameraSettingsModal = new CameraSettingsModal(this, garageContext);
         cameraSettingsModal.open();
     }
 
@@ -751,9 +747,9 @@ public final class VehicleGarageScreen extends Screen {
                 captureBridge.stop();
                 captureBridge = null;
             }
-            if (garageContext != null) {
-                garageContext.unbindExtractor();
-            }
+            garageContext = null;
+            pages = null;
+            departingTab = -1;
         } finally {
             uiBuilt = false;
             root = null;
@@ -772,7 +768,8 @@ public final class VehicleGarageScreen extends Screen {
             return cameraSettingsModal != null && overlayManager().topModal() == cameraSettingsModal.modal()
                     ? cameraSettingsModal.capturingKeybind() : null;
         }
-        return settingsTab == null ? null : settingsTab.capturingKeybind();
+        var settings = pages == null ? null : currentPage().settings;
+        return settings == null ? null : settings.capturingKeybind();
     }
 
     @Override

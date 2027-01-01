@@ -635,6 +635,8 @@ class ProtocolV3CodecTest {
         assertEquals(ActuatorActionPayload.ACTION_TOGGLE_DOOR, action.action());
         assertEquals(2, action.targetIndex());
         assertEquals(1234, action.requestId());
+        var afterburner = new ActuatorActionPayload(77, ActuatorActionPayload.ACTION_TOGGLE_AFTERBURNER, -1, 1235);
+        assertEquals(afterburner, roundTrip(ActuatorActionPayload.CODEC, afterburner));
 
         int flags = ActuatorFlags.setDoorOpen(ActuatorFlags.DEFAULT_FLAGS, 1, true);
         flags = ActuatorFlags.setLightsOn(flags, true);

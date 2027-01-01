@@ -1,9 +1,9 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
-import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.adapter262.client.gui.vue.AboutPageAotScene;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.geom.Insets;
@@ -88,9 +88,17 @@ final class AboutTabBuilder {
     }
 
     private static final class BrandHero extends GarageWidget {
+        private static final LiteralText TITLE = new LiteralText("FLY ME TO THE MCOO!");
+        private final String version;
+
         private BrandHero(ComponentContext context) {
             super(context);
             style().width(HERO_WIDTH).height(HERO_HEIGHT);
+            version = FabricLoader.getInstance() != null
+                    ? FabricLoader.getInstance().getModContainer(FlyMeToTheMcoo.MOD_ID)
+                            .map(c -> "v" + c.getMetadata().getVersion().getFriendlyString())
+                            .orElse("")
+                    : "";
         }
 
         @Override
@@ -107,20 +115,17 @@ final class AboutTabBuilder {
             GarageBrandLogo.draw(ctx, centerX - LOGO_SIZE * 0.5f, y, LOGO_SIZE);
             y += LOGO_SIZE + LOGO_GAP;
 
-            boolean drewMinecraftTen = context.gameObjectRenderer()
-                    instanceof GarageGameObjectRenderer renderer
-                    && renderer.submitDisplayTitleCentered("FLY ME TO THE MCOO!", centerX, y,
-                            TITLE_SCALE, MoonlightTheme.TEXT_PRIMARY);
-            if (!drewMinecraftTen) {
-                titleCentered(ctx, "FLY ME TO THE MCOO!", centerX, y, MoonlightTheme.TEXT_PRIMARY);
+            ctx.pushTransform(centerX, y, TITLE_SCALE);
+            try {
+                var metrics = context.textMeasurer().measure(TITLE, TypeRole.DISPLAY, 0);
+                float top = (TITLE_BLOCK_HEIGHT / TITLE_SCALE - metrics.inkHeight()) * 0.5f - metrics.inkTop();
+                ctx.submitTextArgb(TITLE, -metrics.width() * 0.5f, top, TypeRole.DISPLAY,
+                        MoonlightTheme.TEXT_PRIMARY);
+            } finally {
+                ctx.popTransform();
             }
             y += TITLE_BLOCK_HEIGHT;
 
-            String version = FabricLoader.getInstance() != null
-                    ? FabricLoader.getInstance().getModContainer(FlyMeToTheMcoo.MOD_ID)
-                            .map(c -> "v" + c.getMetadata().getVersion().getFriendlyString())
-                            .orElse("")
-                    : "";
             if (!version.isEmpty()) {
                 float pw = textWidth(version, TypeRole.CAPTION) + 16f;
                 float px = centerX - pw * 0.5f;

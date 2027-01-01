@@ -24,6 +24,7 @@ import dev.flymetothemcoo.core.physics.TuningReadouts;
 import dev.flymetothemcoo.core.physics.TuningTelemetrySimulator;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.OreSegmentedControl;
 import dev.hiore.components.ControlSize;
 import dev.hiore.components.InputValidation;
 import dev.hiore.components.LiteralText;
@@ -138,7 +139,7 @@ final class VehicleTuningModal {
     private final OreModal modal;
     private final OreBox content;
     private final WorkshopChrome chrome;
-    private final CategoryStrip categoryStrip;
+    private final OreSegmentedControl categoryStrip;
     private final GarageScrollViewport viewport;
     private final OreBox presetPane;
     private OreWidget presetContent;
@@ -179,7 +180,9 @@ final class VehicleTuningModal {
         this.leftColumn = new OreBox(context);
         leftColumn.style().width(LEFT_WIDTH).height(RIGHT_HEIGHT).flexShrink(0f);
 
-        this.categoryStrip = new CategoryStrip(context, this::selectCategory);
+        this.categoryStrip = GarageMaterials.segments(context, List.of(), 0);
+        categoryStrip.setOnSelect(index -> selectCategory(
+                index == categoryStrip.labels().size() - 1 ? CATEGORY_PRESETS : index));
         GaragePlacement.place(categoryStrip, 0f, 0f, LEFT_WIDTH, CATEGORY_HEIGHT);
         leftColumn.addChild(categoryStrip);
 
@@ -316,17 +319,17 @@ final class VehicleTuningModal {
         viewport.clearEntries();
         rows.clear();
         clearPresetChildren();
-        CategoryStrip.TabMode tabMode = !isAir()
-                ? CategoryStrip.TabMode.GROUND
-                : (isFixedWing() ? CategoryStrip.TabMode.FIXED_WING : CategoryStrip.TabMode.SIMPLE_AIR);
-        if (tabMode == CategoryStrip.TabMode.FIXED_WING
+        TabMode tabMode = !isAir()
+                ? TabMode.GROUND
+                : (isFixedWing() ? TabMode.FIXED_WING : TabMode.SIMPLE_AIR);
+        if (tabMode == TabMode.FIXED_WING
                 && activeCategory >= 3 && activeCategory != CATEGORY_PRESETS) {
             activeCategory = 0;
-        } else if (tabMode == CategoryStrip.TabMode.SIMPLE_AIR
+        } else if (tabMode == TabMode.SIMPLE_AIR
                 && activeCategory != 0 && activeCategory != CATEGORY_PRESETS) {
             activeCategory = 0;
         }
-        categoryStrip.setState(tabMode, activeCategory, airSubtitle());
+        updateCategories(tabMode, activeCategory, airSubtitle());
         if (def == null) {
             setLeftPaneMode(false);
             viewport.setContentHeight(SCROLL_HEIGHT);
@@ -409,7 +412,7 @@ final class VehicleTuningModal {
                 GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint", "本地保存，可跨存档生效"),
                 0xFF38BDF8);
 
-        presetNameField = GarageContext.newTextField(context, InputValidation.TEXT,
+        presetNameField = new OreTextField(context, InputValidation.TEXT,
                 ClientPresetSlotStore.MAX_NAME_CHARS);
 
         TuningSlot[] loaded = ClientPresetSlotStore.loadTuningSlots(def.id());
@@ -1271,60 +1274,43 @@ final class VehicleTuningModal {
     }
 
     /** Elastic category tabs: 5 for ground, 4 for fixed-wing airplanes, 2 for rotorcraft/spaceship. */
-    private static final class CategoryStrip extends StudioSegmentedPills {
-        enum TabMode {
-            GROUND,
-            FIXED_WING,
-            SIMPLE_AIR
-        }
+    private enum TabMode { GROUND, FIXED_WING, SIMPLE_AIR }
 
-        private TabMode mode;
-
-        private CategoryStrip(ComponentContext context, java.util.function.IntConsumer onSelect) {
-            super(context, List.of(), 0);
-            setOnSelect(index -> onSelect.accept(index == switch (mode) {
-                case GROUND -> 4;
-                case FIXED_WING -> 3;
-                case SIMPLE_AIR -> 1;
-            } ? CATEGORY_PRESETS : index));
-        }
-
-        private void setState(TabMode mode, int selected, String airSubtitle) {
-            this.mode = mode;
-            String[] labels;
-            int activeIdx;
-            switch (mode) {
-                case SIMPLE_AIR -> {
-                    labels = new String[] {
-                            airSubtitle.isEmpty()
-                                    ? tr("flymetothemcoo.gui.tuning.cat.air_tune", "飞行调校")
-                                    : airSubtitle,
-                            tr("flymetothemcoo.gui.preset.tab", "预设方案")
-                    };
-                    activeIdx = selected == CATEGORY_PRESETS ? 1 : 0;
-                }
-                case FIXED_WING -> {
-                    labels = new String[] {
-                            tr("flymetothemcoo.gui.tuning.cat.air_aero_power", "气动动力"),
-                            tr("flymetothemcoo.gui.tuning.cat.air_flight_ctrl", "三轴飞控"),
-                            tr("flymetothemcoo.gui.tuning.cat.air_assist", "飞控辅助"),
-                            tr("flymetothemcoo.gui.preset.tab", "预设方案")
-                    };
-                    activeIdx = selected == CATEGORY_PRESETS ? 3 : Math.min(2, Math.max(0, selected));
-                }
-                default -> {
-                    labels = new String[] {
-                            tr("flymetothemcoo.gui.tuning.cat.power_tires", "动力轮胎"),
-                            tr("flymetothemcoo.gui.tuning.cat.align_arb", "定位防倾"),
-                            tr("flymetothemcoo.gui.tuning.cat.suspension", "弹簧避震"),
-                            tr("flymetothemcoo.gui.tuning.cat.aero_brake_short", "气动制动"),
-                            tr("flymetothemcoo.gui.preset.tab", "预设方案")
-                    };
-                    activeIdx = selected;
-                }
+    private void updateCategories(TabMode mode, int selected, String airSubtitle) {
+        String[] labels;
+        int activeIdx;
+        switch (mode) {
+            case SIMPLE_AIR -> {
+                labels = new String[] {
+                        airSubtitle.isEmpty()
+                                ? tr("flymetothemcoo.gui.tuning.cat.air_tune", "飞行调校")
+                                : airSubtitle,
+                        tr("flymetothemcoo.gui.preset.tab", "预设方案")
+                };
+                activeIdx = selected == CATEGORY_PRESETS ? 1 : 0;
             }
-            setOptions(List.of(labels), activeIdx);
+            case FIXED_WING -> {
+                labels = new String[] {
+                        tr("flymetothemcoo.gui.tuning.cat.air_aero_power", "气动动力"),
+                        tr("flymetothemcoo.gui.tuning.cat.air_flight_ctrl", "三轴飞控"),
+                        tr("flymetothemcoo.gui.tuning.cat.air_assist", "飞控辅助"),
+                        tr("flymetothemcoo.gui.preset.tab", "预设方案")
+                };
+                activeIdx = selected == CATEGORY_PRESETS ? 3 : Math.min(2, Math.max(0, selected));
+            }
+            default -> {
+                labels = new String[] {
+                        tr("flymetothemcoo.gui.tuning.cat.power_tires", "动力轮胎"),
+                        tr("flymetothemcoo.gui.tuning.cat.align_arb", "定位防倾"),
+                        tr("flymetothemcoo.gui.tuning.cat.suspension", "弹簧避震"),
+                        tr("flymetothemcoo.gui.tuning.cat.aero_brake_short", "气动制动"),
+                        tr("flymetothemcoo.gui.preset.tab", "预设方案")
+                };
+                activeIdx = selected;
+            }
         }
+        categoryStrip.setItems(List.of(labels));
+        categoryStrip.select(activeIdx);
     }
 
     /** Crisp group heading with left emerald accent rule and concise beginner description. */

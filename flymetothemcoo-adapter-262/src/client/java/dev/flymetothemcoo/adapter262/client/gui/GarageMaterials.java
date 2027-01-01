@@ -2,6 +2,8 @@ package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreButton;
+import dev.hiore.components.OreSegmentedControl;
+import dev.hiore.components.Orientation;
 import dev.hiore.components.OreSlider;
 import dev.hiore.components.OreToggle;
 import dev.hiore.components.SliderMode;
@@ -60,17 +62,20 @@ final class GarageMaterials {
     private static final MaterialKey SLATE_PRESSED = new MaterialKey("slate-pressed");
     private static final MaterialKey DISABLED = new MaterialKey("muted");
     private static final MaterialKey RAIL = new MaterialKey("rail");
-    private static final MaterialKey FILL = new MaterialKey("fill");
+    private static final MaterialKey KNOB = new MaterialKey("knob");
+    private static final MaterialKey KNOB_HOVER = new MaterialKey("knob-hover");
     private static final MaterialKey ON = new MaterialKey("switch-on");
     private static final MaterialKey OFF = new MaterialKey("switch-off");
     private static final PanelStyle MUTED = part(DISABLED, INSET, null);
     private static final PanelStates TITANIUM = new PanelStates(SELECTED, part(BRIGHT, BorderKey.GLASS, CONTACT),
             part(PRESSED, INSET, null), MUTED, null);
-    private static final PanelStates SECONDARY = new PanelStates(part(SLATE, BorderKey.GLASS, CONTACT),
+    private static final PanelStates SECONDARY = new PanelStates(part(SLATE, INSET, null),
             part(SLATE_HOVER, BorderKey.GLASS, CONTACT), part(SLATE_PRESSED, INSET, null), MUTED, null);
     private static final PanelStates SLIDER_TRACK = track(RAIL);
-    private static final PanelStates SLIDER_FILL = new PanelStates(part(FILL, null, null),
-            part(ON, null, null), null, MUTED, null);
+    private static final PanelStates SLIDER_FILL = new PanelStates(part(ON, null, null),
+            null, null, MUTED, null);
+    private static final PanelStates SLIDER_KNOB = new PanelStates(part(KNOB, null, CONTACT),
+            part(KNOB_HOVER, null, CONTACT), part(KNOB_HOVER, INSET, null), MUTED, null);
     private static final PanelStates SWITCH_ON = track(ON);
     private static final PanelStates SWITCH_OFF = track(OFF);
 
@@ -96,23 +101,38 @@ final class GarageMaterials {
 
     static OreSlider slider(ComponentContext context) {
         return new OreSlider(context, SliderMode.CONTINUOUS).setTrackStates(SLIDER_TRACK)
-                .setFillStates(SLIDER_FILL).setKnobStates(TITANIUM);
+                .setFillStates(SLIDER_FILL).setKnobStates(SLIDER_KNOB);
     }
 
     static OreToggle toggle(ComponentContext context, boolean on, Consumer<Boolean> change) {
-        OreToggle toggle = new OreToggle(context).setThumbStates(TITANIUM);
-        syncToggle(toggle, on);
-        toggle.setOnChanged(next -> {
-            toggle.setTrackStates(next ? SWITCH_ON : SWITCH_OFF);
-            change.accept(next);
-        });
+        OreToggle toggle = new OreToggle(context).setTrackStates(SWITCH_OFF, SWITCH_ON)
+                .setThumbStates(TITANIUM);
+        toggle.setOn(on);
+        toggle.setOnChanged(change);
         return toggle;
     }
 
-    static void syncToggle(OreToggle toggle, boolean on) {
-        // setOn snaps HiOre's spring. A matching server acknowledgement must leave it running.
-        if (toggle.isOn() != on) toggle.setOn(on);
-        toggle.setTrackStates(on ? SWITCH_ON : SWITCH_OFF);
+    static OreSegmentedControl segments(ComponentContext context, List<String> items, int initial) {
+        var control = new OreSegmentedControl(context, Orientation.HORIZONTAL, List.of())
+                .setBaseStyle(TRACK).setSelectionStyle(SELECTED)
+                .setLabelColors(ColorRole.TEXT_SECONDARY, ColorRole.TEXT_ON_LIGHT,
+                        ColorRole.TEXT_DISABLED, ColorRole.TEXT_DISABLED)
+                .setAnimated(true).setItems(items);
+        control.select(initial);
+        return control;
+    }
+
+    private static PanelMaterial knob(ColorRole center) {
+        return PanelMaterial.of(new Solid(ColorRole.GLASS_LIGHT, 1f),
+                new Radial(0.5f, 0.5f, 0.19f, 0.19f, 1f, 1f, List.of(
+                        new Stop(0f, center, 1f), new Stop(0.72f, center, 1f),
+                        new Stop(1f, center, 0f))));
+    }
+
+    private static PanelMaterial slate(ColorRole base) {
+        return PanelMaterial.of(new Solid(base, 1f), new Linear(180f, List.of(
+                new Stop(0, ColorRole.GLASS_LIGHT, 0.032f),
+                new Stop(1, ColorRole.GLASS_SHADOW, 0.04f))));
     }
 
     private static PanelMaterial satin(ColorRole tone) {
@@ -129,13 +149,16 @@ final class GarageMaterials {
                 .override(ColorRole.GLASS_BASE, 0xFF181E2A)
                 .material(BRIGHT, satin(ColorRole.ACCENT_HIGHLIGHT))
                 .material(PRESSED, satin(ColorRole.SECONDARY_HIGHLIGHT_PRESSED))
-                .material(SLATE, satin(ColorRole.SURFACE_RAISED_DEFAULT))
-                .material(SLATE_HOVER, satin(ColorRole.SURFACE_RAISED_HOVER))
-                .material(SLATE_PRESSED, satin(ColorRole.SURFACE_RAISED_PRESSED))
+                .material(SLATE, slate(ColorRole.SURFACE_RAISED_DEFAULT))
+                .material(SLATE_HOVER, slate(ColorRole.SURFACE_RAISED_HOVER))
+                .material(SLATE_PRESSED, slate(ColorRole.SURFACE_RAISED_PRESSED))
                 .material(DISABLED, PanelMaterial.of(new Solid(ColorRole.SURFACE_RAISED_DISABLED, 1f)))
                 .material(RAIL, satin(ColorRole.SLIDER_TRACK))
-                .material(FILL, satin(ColorRole.ACCENT_DEFAULT))
-                .material(ON, satin(ColorRole.ACCENT_HOVER))
+                .override(ColorRole.SLIDER_THUMB_SHADOW, 0xFF557FA7)
+                .override(ColorRole.SLIDER_THUMB_HIGHLIGHT, 0xFF386289)
+                .material(KNOB, knob(ColorRole.SLIDER_THUMB_SHADOW))
+                .material(KNOB_HOVER, knob(ColorRole.SLIDER_THUMB_HIGHLIGHT))
+                .material(ON, slate(ColorRole.SLIDER_FILL))
                 .material(OFF, satin(ColorRole.SWITCH_TRACK))
                 .material(EMPHASIS, PanelMaterial.of(new Solid(ColorRole.ACCENT_HOVER, 1f)))
                 .material(MaterialKey.GLASS, glass(ColorRole.SURFACE_BASE))

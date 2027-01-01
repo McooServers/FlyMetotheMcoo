@@ -1,7 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
-import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
+import dev.flymetothemcoo.adapter262.client.gui.preview.BbModelPreviewHandle;
 import dev.flymetothemcoo.core.input.PressGate;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.platform.IModelPreviewHandle;
@@ -58,7 +58,7 @@ final class VehicleCardWidget extends GarageWidget {
         this.modelId = modelId;
         this.onClick = onClick;
         this.onToggleFavorite = onToggleFavorite;
-        this.model = modelId == null ? null : GarageGameObjectRenderer.handleFor(modelId);
+        this.model = modelId == null ? null : BbModelPreviewHandle.load(modelId);
         style().position(LayoutStyle.Position.ABSOLUTE)
                 .width(CARD_WIDTH).height(CARD_HEIGHT);
     }
@@ -128,7 +128,7 @@ final class VehicleCardWidget extends GarageWidget {
         }
         retryTicks++;
         if ((model == null || !model.isReady()) && modelId != null && retryTicks % 40 == 0) {
-            model = GarageGameObjectRenderer.handleFor(modelId);
+            model = BbModelPreviewHandle.load(modelId);
         }
         super.update(deltaSeconds);
     }

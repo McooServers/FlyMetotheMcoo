@@ -1,7 +1,8 @@
 package dev.flymetothemcoo.adapter262.client.hiore;
 
-import dev.flymetothemcoo.adapter262.client.gui.GarageBrandLogo;
 import dev.flymetothemcoo.adapter262.client.gui.GarageAlertHud;
+import dev.flymetothemcoo.adapter262.client.gui.GarageBrandLogo;
+import dev.flymetothemcoo.adapter262.client.gui.GarageResources;
 import dev.flymetothemcoo.adapter262.client.gui.VehicleGarageScreen;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHud;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
@@ -38,7 +39,10 @@ final class HiOreScreens {
     }
 
     static void registerModSwitcher() {
-        VehicleHud.installAlerts(new GarageAlertHud()::show);
+        GarageAlertHud alerts = new GarageAlertHud();
+        VehicleHud.installAlerts(alerts::show);
+        alerts.registerConfirmations();
+        GarageResources.register();
         HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry(
                 "flymetothemcoo:garage",
                 new LiteralText("Fly Me to the Mcoo"),

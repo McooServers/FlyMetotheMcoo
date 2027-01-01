@@ -11,7 +11,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.87.161+26.2" src="https://img.shields.io/badge/Version-26.87.161%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.89.165+26.2" src="https://img.shields.io/badge/Version-26.89.165%2B26.2-2F80ED?style=flat-square"/>
   <img alt="API 1.13" src="https://img.shields.io/badge/Public%20API-1.13-6E56CF?style=flat-square"/>
   <img alt="License GPL-3.0-only" src="https://img.shields.io/badge/License-GPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -53,7 +53,7 @@
 
 | 项目 | 类型 | 一句话简介 |
 | :--- | :--- | :--- |
-| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | Minecraft Fabric 下的 Ore 风格 UI 库；用于机库与双工坊界面（需 `>= 26.81.112+26.2`，服务端无需安装） |
+| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | Minecraft Fabric 下的 Ore 风格 UI 库；用于机库与双工坊界面（需 `>= 26.92.117+26.2`，服务端无需安装） |
 | [Mcoo Like Jagger](https://github.com/RSEGordon/Mcoo-Like-Jagger) | 客户端附属 | 面向本平台的特技飞控与地面高级驾驶附属，提供特技轴操纵、辅助回正、悬停、漂移控制与跟踪镜头 |
 | [Mcoo Flight Simulator](https://github.com/RSDPolarbear/Mcoo-Flight-Simulator) | 生态附属 | 提供 Minecraft 模拟飞行相关的插件与扩展支持 |
 | [Clair de Mcoo](https://github.com/RSEGordon/Clair-de-Mcoo) | 客户端光影附属 | 面向 Fabric 与 Iris 的光影视觉增强附属，提供体积光、PBR 反射、折射与飞行尾迹效果 |
@@ -68,7 +68,7 @@
 | Java | **25** | 运行环境 |
 | Fabric Loader | **>= 0.19.3** | 服务端与装 Mod 客户端 |
 | Fabric API | **>= 0.153.0+26.2** | 服务端与装 Mod 客户端 |
-| HiOre（可选） | **>= 26.81.112+26.2** | 仅客户端机库 GUI 需要，独立下载、从不内置 |
+| HiOre（可选） | **>= 26.92.117+26.2** | 仅客户端机库 GUI 需要，独立下载、从不内置 |
 
 > 专用服务器**不需要、也不应安装** HiOre。未安装 HiOre 的客户端仍可正常看见载具模型、驾驶与使用 HUD，仅打开机库时会提示安装。
 
@@ -85,7 +85,7 @@
 4. 启动服务器或在游戏内执行 `/flymetothemcoo reload`。
 
 ### 装了 Mod 的客户端（连接多人服务器）
-1. 安装 Fabric Loader `0.19.3+`、Fabric API `0.153.0+26.2+`、本 Mod 与 HiOre `>= 26.81.112+26.2`。
+1. 安装 Fabric Loader `0.19.3+`、Fabric API `0.153.0+26.2+`、本 Mod 与 HiOre `>= 26.92.117+26.2`。
 2. 直接进服即可自动同步服务端载具包，**无需在客户端手动投放载具包**。
 
 ### 单人存档 / 局域网联机
@@ -140,7 +140,7 @@ Releases 附带 `public-example-packs.zip`，内含 4 个开箱即用的版本�
 
 | 场景 | 按键 |
 | :--- | :--- |
-| **通用** | `V` 打开机库 · `R` 下车（空中双击防误触） · `Left Alt` 自由视角 · `U` 底盘氛围灯（地面） · `J` 表演拉烟（航空） |
+| **通用** | `V` 打开机库 · `I` 切换当前载具加力模式（需载具包与服务端支持） · `R` 下车（空中双击防误触） · `Left Alt` 自由视角 · `U` 底盘氛围灯（地面） · `J` 表演拉烟（航空） |
 | **飞行载具** | `W` / `S` 俯冲与拉升 · `A` / `D` 转向 · `Space` 加油门 · `Left Shift` 收油门/刹车 · `M` 鼠标飞行（航天器另支持 `Z` / `C` 左右横移） |
 | **地面载具** | `W` 油门 · `Space` 专用脚刹 · `S` 刹车/停稳倒车 · `A` / `D` 转向与自动转向灯 · `Left Shift` 手刹漂移 · `W + Space`/`Shift` 原地弹射起步 · `L` 车灯 · `G` 喇叭 |
 

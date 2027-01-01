@@ -14,26 +14,26 @@ class HiOreSupportVersionTest {
     void rejectsVersionsBelowMinimum() {
         assertFalse(HiOreSupport.isVersionSupported("26.45.52+26.2"));
         assertFalse(HiOreSupport.isVersionSupported("26.74.104+26.2"));
-        assertFalse(HiOreSupport.isVersionSupported("26.81.111+26.2"));
+        assertFalse(HiOreSupport.isVersionSupported("26.92.116+26.2"));
     }
 
     @Test
     void acceptsExactMinimumVersion() {
         assertTrue(HiOreSupport.isVersionSupported(HiOreSupport.MINIMUM_VERSION));
-        assertTrue(HiOreSupport.isVersionSupported("26.81.112+26.2"));
+        assertTrue(HiOreSupport.isVersionSupported("26.92.117+26.2"));
     }
 
     @Test
     void acceptsNewerVersions() {
-        assertTrue(HiOreSupport.isVersionSupported("26.81.113+26.2"));
-        assertTrue(HiOreSupport.isVersionSupported("26.82.0+26.2"));
+        assertTrue(HiOreSupport.isVersionSupported("26.92.118+26.2"));
+        assertTrue(HiOreSupport.isVersionSupported("26.93.0+26.2"));
         assertTrue(HiOreSupport.isVersionSupported("27.0.0+26.3"));
     }
 
     @Test
     void buildMetadataDoesNotChangeSemanticOrdering() {
-        assertTrue(HiOreSupport.isVersionSupported("26.81.112"));
-        assertTrue(HiOreSupport.isVersionSupported(" 26.81.112+26.2 "));
+        assertTrue(HiOreSupport.isVersionSupported("26.92.117"));
+        assertTrue(HiOreSupport.isVersionSupported(" 26.92.117+26.2 "));
     }
 
     @Test

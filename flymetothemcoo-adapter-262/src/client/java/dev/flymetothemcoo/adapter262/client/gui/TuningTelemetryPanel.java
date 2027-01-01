@@ -5,6 +5,7 @@ import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.CurveSeries;
 import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.Metrics;
 import dev.flymetothemcoo.core.physics.TuningTelemetrySnapshot.WheelBalanceSummary;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.OreSegmentedControl;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Space;
@@ -62,14 +63,14 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     private TuningTelemetrySnapshot snapshot;
     private int activeChart;
-    private final StudioSegmentedPills chartTabs;
+    private final OreSegmentedControl chartTabs;
     private boolean hoverInside;
     private float hoverMouseX;
     private float hoverMouseY;
 
     TuningTelemetryPanel(ComponentContext context) {
         super(context);
-        chartTabs = new StudioSegmentedPills(context, List.of(), 0);
+        chartTabs = GarageMaterials.segments(context, List.of(), 0);
         chartTabs.setOnSelect(this::setActiveChart);
         // Must stay RELATIVE so Vue flex <slot name="right-panel"/> places it beside leftColumn.
         style().position(LayoutStyle.Position.RELATIVE)
@@ -84,7 +85,8 @@ final class TuningTelemetryPanel extends GarageWidget {
         if (snapshot == null) {
             removeChild(chartTabs);
         } else if (change) {
-            chartTabs.setOptions(chartLabels(snapshot.ground(), snapshot.hasFixedWingAero()), activeChart);
+            chartTabs.setItems(chartLabels(snapshot.ground(), snapshot.hasFixedWingAero()));
+            chartTabs.select(activeChart);
             GaragePlacement.place(chartTabs, 0f, chartTabTop(), WIDTH, CHART_TAB_H);
             addChild(chartTabs);
         }

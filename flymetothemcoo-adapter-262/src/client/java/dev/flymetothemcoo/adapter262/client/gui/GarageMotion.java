@@ -24,7 +24,8 @@ final class GarageMotion extends GarageWidget {
     private final Spring y = new Spring();
     private float lastX = Float.NaN;
     private float lastY;
-    private float idle;
+    private static final float SHIFT_X = 6f;
+    private static final float SHIFT_Y = 4.5f;
     private float elapsed;
     private boolean closing;
     private boolean dragging;
@@ -43,9 +44,8 @@ final class GarageMotion extends GarageWidget {
         } else if (!dragging && (u != lastX || v != lastY)) {
             lastX = u;
             lastY = v;
-            idle = 0f;
-            x.setTarget(4f * (1f - 2f * u));
-            y.setTarget(3f * (1f - 2f * v));
+            x.setTarget(SHIFT_X * (1f - 2f * u));
+            y.setTarget(SHIFT_Y * (1f - 2f * v));
         }
     }
 
@@ -55,7 +55,8 @@ final class GarageMotion extends GarageWidget {
 
     void leave() {
         dragging = false;
-        idle = 1f;
+        x.setTarget(0f);
+        y.setTarget(0f);
         lastX = Float.NaN;
     }
 
@@ -67,9 +68,9 @@ final class GarageMotion extends GarageWidget {
     // Squared edge response: almost flat near the centre, gently lifted towards the cursor.
     static SceneTransform project(float dx, float dy) {
         if (dx == 0f && dy == 0f) return SceneTransform.IDENTITY;
-        float u = Math.clamp(dx / 4f, -1f, 1f);
-        float v = Math.clamp(dy / 3f, -1f, 1f);
-        return new SceneTransform(dx, dy, 1f, -1.4f * v * Math.abs(v), 1.9f * u * Math.abs(u), 1500f);
+        float u = Math.clamp(dx / SHIFT_X, -1f, 1f);
+        float v = Math.clamp(dy / SHIFT_Y, -1f, 1f);
+        return new SceneTransform(dx, dy, 1f, -2.8f * v * Math.abs(v), 3.6f * u * Math.abs(u), 1350f);
     }
 
     void close() {
@@ -96,11 +97,12 @@ final class GarageMotion extends GarageWidget {
             x.snap(0f);
             y.snap(0f);
         } else {
-            elapsed = Math.clamp(elapsed + (closing ? -dt : dt), 0f, TOTAL);
+            // A slow first extraction must not skip both staggered entrances in one step.
+            float openingStep = elapsed < STEP ? Math.min(dt, 1f / 30f) : dt;
+            elapsed = Math.clamp(elapsed + (closing ? -dt : openingStep), 0f, TOTAL);
             // Keep the projection fixed under the pointer while dragging a slider or the model.
             if (!dragging || closing) {
-                idle += dt;
-                if (idle >= 0.12f || closing) {
+                if (closing) {
                     x.setTarget(0f);
                     y.setTarget(0f);
                 }

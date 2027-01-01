@@ -13,8 +13,8 @@ class PreviewExtentsTest {
             extents.include(k, 0f, 0f);
             extents.include(-k, 0f, 0f);
             double width = 2 * k * Math.cos(Math.toRadians(PreviewExtents.YAW));
-            assertEquals(0.94 * 400, width * extents.scale(400, 300, false), 0.001);
-            assertEquals(0.94 * 400, 2 * k * extents.scale(400, 300, true), 0.001);
+            assertEquals(0.71 * 400, width * extents.scale(400, 300, false), 0.001);
+            assertEquals(0.71 * 400, 2 * k * extents.scale(400, 300, true), 0.001);
         }
     }
 
@@ -29,10 +29,10 @@ class PreviewExtentsTest {
             double x = 6 * Math.cos(yaw) - 8 * Math.sin(yaw);
             double z = -8 * Math.cos(yaw) - 6 * Math.sin(yaw);
             double y = 2 * Math.cos(pitch) - z * Math.sin(pitch);
-            assertTrue(Math.abs(scale * x) <= 600 * 0.47 + 0.001);
-            assertTrue(Math.abs(scale * y) <= 210 * 0.47 + 0.001);
+            assertTrue(Math.abs(scale * x) <= 600 * 0.355 + 0.001);
+            assertTrue(Math.abs(scale * y) <= 210 * 0.355 + 0.001);
         }
-        assertEquals(0.94 * 210, 2 * scale * (2 * Math.cos(pitch) + 10 * Math.sin(pitch)), 0.001);
+        assertEquals(0.71 * 210, 2 * scale * (2 * Math.cos(pitch) + 10 * Math.sin(pitch)), 0.001);
     }
 
     @Test

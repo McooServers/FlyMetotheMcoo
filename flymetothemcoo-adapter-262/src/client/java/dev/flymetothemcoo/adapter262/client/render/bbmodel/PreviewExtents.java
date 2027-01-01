@@ -2,6 +2,8 @@ package dev.flymetothemcoo.adapter262.client.render.bbmodel;
 
 /** Accumulated during the existing bounds pass, in the same rotation order as the PIP renderer. */
 public final class PreviewExtents {
+    // Fit the limiting axis to the reference garage framing and leave room around the silhouette.
+    static final float COVERAGE = 0.71f;
     public static final float YAW = -35f;
     public static final float PITCH = 18f;
     private static final double CY = Math.cos(Math.toRadians(YAW));
@@ -27,7 +29,7 @@ public final class PreviewExtents {
     public float scale(float width, float height, boolean orbit) {
         double x = orbit ? orbitWidth : halfWidth;
         double y = orbit ? orbitHeight : halfHeight;
-        double fit = 0.47 * Math.min(width / x, height / y);
+        double fit = 0.5 * COVERAGE * Math.min(width / x, height / y);
         return fit > 0 && fit <= Float.MAX_VALUE ? (float) fit : 1f;
     }
 }

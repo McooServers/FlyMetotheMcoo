@@ -36,7 +36,7 @@ import net.minecraft.client.KeyMapping;
  * Frameless 3-card Moonlight Settings tab powered by HiOre 2.0 Vue 3 AOT ({@code SettingsTab.vue}).
  *
  * <p>Three floating frosted-glass cards hover directly over the GPU-blurred world:
- * Display &amp; Experience, Controls &amp; Models, and the full 2×9 17-keybinding grid with
+ * Display &amp; Experience, Controls &amp; Models, and the full 2×9 18-keybinding grid with
  * real-time conflict highlighting.</p>
  */
 final class SettingsTabBuilder {
@@ -59,7 +59,8 @@ final class SettingsTabBuilder {
             "Throttle Up", "Throttle Down / Brake", "Strafe Left", "Strafe Right",
             "Toggle Lights", "Toggle Landing Gear",
             "Toggle Ambient Light", "Toggle Smoke",
-            "Dismount", "Free Look", "Mouse Control", "Toggle Free Camera", "Open Garage"};
+            "Dismount", "Free Look", "Mouse Control", "Toggle Free Camera", "Open Garage",
+            "Toggle Afterburner"};
     private static final VehicleHudState.Corner[] CORNERS = {
             VehicleHudState.Corner.TOP_LEFT, VehicleHudState.Corner.TOP_RIGHT,
             VehicleHudState.Corner.BOTTOM_LEFT, VehicleHudState.Corner.BOTTOM_RIGHT};

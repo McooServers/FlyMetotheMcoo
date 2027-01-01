@@ -1,10 +1,12 @@
 package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorActionPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ResultCode;
+import dev.flymetothemcoo.core.VehicleToggle;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
 import dev.flymetothemcoo.core.actuator.LightsConfig;
@@ -117,6 +119,27 @@ public final class ActuatorRequestHandler {
                     handleAppearanceToggle(player, request, runtime, riding, true);
             case ActuatorActionPayload.ACTION_TOGGLE_SMOKE ->
                     handleAppearanceToggle(player, request, runtime, riding, false);
+            case ActuatorActionPayload.ACTION_TOGGLE_AFTERBURNER -> {
+                if (!riding || request.targetIndex() != -1
+                        || (PackSyncManager.sessionFeatures(player.getUUID())
+                                & VehicleProtocol.FEATURE_AFTERBURNER_KEY) == 0) {
+                    reject(player, request, "invalid_afterburner_request");
+                    return;
+                }
+                if (!VehicleService.isToggleAllowed(runtime.definition(), VehicleToggle.AFTERBURNER)) {
+                    reject(player, request, "afterburner_disabled");
+                    return;
+                }
+                // Flip the saved preference, never the momentary thrust/telemetry flag.
+                var toggles = runtime.instance().toggles();
+                boolean enabled = !toggles.afterburner();
+                toggles.setAfterburner(enabled);
+                finish(player, request, runtime, true, "afterburner=" + enabled);
+                VehicleRuntimeRegistry.broadcastConfig(runtime);
+                sendFeedback(player, enabled ? "flymetothemcoo.actuator.afterburner.on"
+                                : "flymetothemcoo.actuator.afterburner.off",
+                        enabled ? "加力模式已开启" : "加力模式已关闭");
+            }
             default -> reject(player, request, "invalid_action");
         }
     }

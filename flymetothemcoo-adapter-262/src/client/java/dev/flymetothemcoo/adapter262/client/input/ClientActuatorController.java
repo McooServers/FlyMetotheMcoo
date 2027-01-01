@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.HornPayload;
 import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
 import dev.flymetothemcoo.core.actuator.DoorRaycast;
 import dev.flymetothemcoo.core.input.GroundControlMapper;
@@ -57,6 +58,15 @@ public final class ClientActuatorController {
                 sendHorn(state);
             } else {
                 toggleLandingGear(player);
+            }
+        }
+        // Drain even off-vehicle so a click cannot carry over into a later mount.
+        while (VehicleKeyBindings.TOGGLE_AFTERBURNER_KEY.consumeClick()) {
+            if (player == null || !VehicleKeyBindings.acceptsPilotInput(client)
+                    || (ClientHandshake.features() & VehicleProtocol.FEATURE_AFTERBURNER_KEY) == 0) continue;
+            ClientProxyState state = ridingState(player);
+            if (state != null && player.getUUID().equals(state.ownerId)) {
+                send(state, ActuatorActionPayload.ACTION_TOGGLE_AFTERBURNER, -1);
             }
         }
         if (player != null) {

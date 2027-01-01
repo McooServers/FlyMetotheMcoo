@@ -35,6 +35,7 @@ public final class VehicleKeyBindings {
     public static final KeyMapping TOGGLE_AMBIENT_LIGHT_KEY = register("toggle_ambient_light",
             GLFW.GLFW_KEY_U);
     public static final KeyMapping TOGGLE_SMOKE_KEY = register("toggle_smoke", GLFW.GLFW_KEY_J);
+    public static final KeyMapping TOGGLE_AFTERBURNER_KEY = register("toggle_afterburner", GLFW.GLFW_KEY_I);
     public static final KeyMapping TOGGLE_LANDING_GEAR_KEY = register("toggle_landing_gear",
             GLFW.GLFW_KEY_G);
     public static final KeyMapping PITCH_DOWN_KEY = register("pitch_down", GLFW.GLFW_KEY_W);
@@ -47,7 +48,7 @@ public final class VehicleKeyBindings {
     public static final KeyMapping STRAFE_RIGHT_KEY = register("strafe_right", GLFW.GLFW_KEY_C);
 
     /**
-     * All seventeen bindings shown in the settings tab's fixed 2×9 grid. Ordered in
+     * All eighteen bindings shown in the settings tab's fixed 2×9 grid. Ordered in
      * steer/throttle pairs so opposite controls always sit side by side.
      */
     public static final List<KeyMapping> SETTINGS_GRID_KEYS = List.of(
@@ -56,7 +57,7 @@ public final class VehicleKeyBindings {
             TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
             TOGGLE_AMBIENT_LIGHT_KEY, TOGGLE_SMOKE_KEY,
             DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, TOGGLE_FREE_CAMERA_KEY,
-            OPEN_GARAGE_KEY);
+            OPEN_GARAGE_KEY, TOGGLE_AFTERBURNER_KEY);
 
     /**
      * Every FlyMe key binding, including those configured in vanilla Controls. Aliases the
@@ -66,7 +67,8 @@ public final class VehicleKeyBindings {
 
     private static final List<KeyMapping> ALWAYS_PILOT = List.of(TOGGLE_LIGHTS_KEY,
             TOGGLE_LANDING_GEAR_KEY, DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY,
-            OPEN_GARAGE_KEY, TOGGLE_FREE_CAMERA_KEY, TOGGLE_AMBIENT_LIGHT_KEY, TOGGLE_SMOKE_KEY);
+            OPEN_GARAGE_KEY, TOGGLE_FREE_CAMERA_KEY, TOGGLE_AMBIENT_LIGHT_KEY, TOGGLE_SMOKE_KEY,
+            TOGGLE_AFTERBURNER_KEY);
     private static final List<KeyMapping> DRIVE = List.of(PITCH_DOWN_KEY, PITCH_UP_KEY,
             STEER_LEFT_KEY, STEER_RIGHT_KEY, THROTTLE_UP_KEY, THROTTLE_DOWN_KEY);
 

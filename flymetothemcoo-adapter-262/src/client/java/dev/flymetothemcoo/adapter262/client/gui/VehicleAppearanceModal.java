@@ -18,6 +18,7 @@ import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.InstView;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.OreSegmentedControl;
 import dev.hiore.components.ControlSize;
 import dev.hiore.components.InputValidation;
 import dev.hiore.components.LiteralText;
@@ -91,7 +92,7 @@ final class VehicleAppearanceModal {
 
     private final OreBox content;
     private final OreModal modal;
-    private final TabStrip tabStrip;
+    private final OreSegmentedControl tabStrip;
     private final OreBox tabBody;
     private final List<OreWidget> tabChildren = new ArrayList<>();
     private final AppearancePreviewPanel previewPanel;
@@ -142,7 +143,12 @@ final class VehicleAppearanceModal {
         OreBox leftColumn = new OreBox(context);
         leftColumn.style().width(LEFT_WIDTH).height(AppearancePreviewPanel.HEIGHT).flexShrink(0f);
 
-        this.tabStrip = new TabStrip(context);
+        this.tabStrip = GarageMaterials.segments(context, List.of(
+                    GarageTexts.tr("flymetothemcoo.gui.appearance.tab.lights", "灯光改色"),
+                    GarageTexts.tr("flymetothemcoo.gui.appearance.tab.ambient", "底盘氛围灯"),
+                    GarageTexts.tr("flymetothemcoo.gui.appearance.tab.smoke", "表演拉烟"),
+                    GarageTexts.tr("flymetothemcoo.gui.preset.tab", "预设方案")), TAB_LIGHTS);
+        tabStrip.setOnSelect(this::selectTab);
         GaragePlacement.place(tabStrip, 0f, 0f, LEFT_WIDTH, TAB_HEIGHT);
         leftColumn.addChild(tabStrip);
 
@@ -308,7 +314,8 @@ final class VehicleAppearanceModal {
         smokeToggle = null;
         presetNameField = null;
 
-        tabStrip.dim(isAir() ? TAB_AMBIENT : TAB_SMOKE);
+        tabStrip.setItemMuted(TAB_AMBIENT, isAir()).setItemMuted(TAB_SMOKE, !isAir());
+        tabStrip.select(activeTab);
         switch (activeTab) {
             case TAB_LIGHTS -> buildLightsTab();
             case TAB_AMBIENT -> buildAmbientTab();
@@ -519,7 +526,7 @@ final class VehicleAppearanceModal {
                 GarageTexts.tr("flymetothemcoo.gui.preset.custom_hint", "本地保存，可跨存档生效"),
                 ACCENT_CYAN);
 
-        presetNameField = GarageContext.newTextField(context, InputValidation.TEXT,
+        presetNameField = new OreTextField(context, InputValidation.TEXT,
                 ClientPresetSlotStore.MAX_NAME_CHARS);
 
         AppearanceSlot[] loaded = ClientPresetSlotStore.loadAppearanceSlots(type);
@@ -656,7 +663,7 @@ final class VehicleAppearanceModal {
         GaragePlacement.place(colorReadout, 0f, readoutTop, LEFT_WIDTH - 104f, 20f);
         addTabChild(colorReadout);
 
-        hexField = GarageContext.newTextField(context, InputValidation.SEARCH, 7);
+        hexField = new OreTextField(context, InputValidation.SEARCH, 7);
         GaragePlacement.place(hexField, LEFT_WIDTH - 96f, readoutTop + 1f, 96f, 18f);
         addTabChild(hexField);
     }
@@ -745,7 +752,7 @@ final class VehicleAppearanceModal {
                 }
                 if (ambientToggle != null) {
                     syncingControls = true;
-                    GarageMaterials.syncToggle(ambientToggle, draft.ambientEnabled());
+                    ambientToggle.setOn(draft.ambientEnabled());
                     syncingControls = false;
                 }
             }
@@ -886,17 +893,6 @@ final class VehicleAppearanceModal {
             text(ctx, statusText, x + 22f,
                     centeredTop(y + ACTION_BUTTON_TOP, ACTION_BUTTON_HEIGHT, TypeRole.CAPTION),
                     TypeRole.CAPTION, dirty ? ACCENT_AMBER : MUTED);
-        }
-    }
-
-    private final class TabStrip extends StudioSegmentedPills {
-        TabStrip(ComponentContext context) {
-            super(context, List.of(
-                    GarageTexts.tr("flymetothemcoo.gui.appearance.tab.lights", "灯光改色"),
-                    GarageTexts.tr("flymetothemcoo.gui.appearance.tab.ambient", "底盘氛围灯"),
-                    GarageTexts.tr("flymetothemcoo.gui.appearance.tab.smoke", "表演拉烟"),
-                    GarageTexts.tr("flymetothemcoo.gui.preset.tab", "预设方案")), TAB_LIGHTS);
-            setOnSelect(VehicleAppearanceModal.this::selectTab);
         }
     }
 
