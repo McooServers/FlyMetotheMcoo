@@ -57,6 +57,7 @@ import dev.hiore.theme.MaterialKey;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
 import dev.hiore.theme.Radius;
+import dev.hiore.theme.SoundRole;
 import dev.hiore.theme.ToggleAppearance;
 import dev.hiore.theme.TypeRole;
 import java.io.IOException;
@@ -104,8 +105,12 @@ class GarageLayoutTest {
     }
 
     private static ComponentContext garageContext() {
+        return garageContext(stub(ISoundPlayer.class));
+    }
+
+    private static ComponentContext garageContext(ISoundPlayer sound) {
         return new ComponentContext(MoonlightTheme.THEME, stub(ITextSource.class),
-                stub(ITextMeasurer.class), stub(IClipboard.class), stub(ISoundPlayer.class),
+                stub(ITextMeasurer.class), stub(IClipboard.class), sound,
                 stub(IKeybindBridge.class), stub(ITimeSource.class), null);
     }
 
@@ -629,10 +634,44 @@ class GarageLayoutTest {
     }
 
     @Test
+    void garageClicksSoundOnceOnlyWhenAnActionIsCommitted() {
+        List<SoundRole> sounds = new ArrayList<>();
+        var ctx = garageContext((role, volume, pitch) -> sounds.add(role));
+        var bar = new GarageTopBar(ctx, 0);
+        List<String> actions = new ArrayList<>();
+        bar.setOnSelect(i -> actions.add("tab" + i));
+        bar.layoutNode().frame().set(0, 8, 880, 36);
+        bar.syncFrames();
+        bar.pointerDown(350, 20);
+        bar.pointerUp(350, 20);
+        bar.pointerDown(440, 20);
+        bar.pointerUp(530, 20);
+        bar.setCurrent(0);
+        assertTrue(sounds.isEmpty());
+        bar.pointerDown(440, 20);
+        bar.pointerUp(440, 20);
+
+        var card = new VehicleCardWidget(ctx, "test", "Card", "AIR", false, true, false,
+                false, null, () -> actions.add("card"), () -> actions.add("favorite"));
+        card.layoutNode().frame().set(0, 0, 172, 148);
+        card.syncFrames();
+        card.pointerDown(80, 70);
+        card.pointerUp(156, 16);
+        assertEquals(List.of("tab1"), actions);
+        assertEquals(List.of(SoundRole.CLICK), sounds);
+        card.pointerDown(156, 16);
+        card.pointerUp(156, 16);
+        card.pointerDown(80, 70);
+        card.pointerUp(80, 70);
+        assertEquals(List.of("tab1", "favorite", "card"), actions);
+        assertEquals(List.of(SoundRole.CLICK, SoundRole.CLICK, SoundRole.CLICK), sounds);
+    }
+
+    @Test
     void garageTurnReversesWithoutDuplicatingControlsAndHonorsReducedMotion() {
         var ctx = garageContext();
         var motion = new GarageMotion(ctx, transform -> {});
-        var pages = new OrePageTurn(ctx);
+        var pages = VehicleGarageScreen.pageTurn(ctx);
         GaragePlacement.place(pages, 0, 0, 880, 495);
         motion.addChild(pages);
         var first = motion.layer(new OreBox(ctx), GarageMotion.MIDDLE, 440, 247.5f);
@@ -642,12 +681,22 @@ class GarageLayoutTest {
         tree.layout(new Rect2f(0, 0, 880, 495));
         assertFalse(pages.turning());
         pages.show(second, OrePageTurn.Direction.FORWARD);
-        motion.update(0.07f);
+        motion.update(0.075f);
+        assertEquals(0.0625f, pages.progress(), 0.001f, "quarter time uses cubic easing");
         assertTrue(pages.turning());
         assertEquals(List.of(second), pages.children());
         assertEquals(pages, pages.hitTest(400, 160), "turning pages do not accept content clicks");
         float forward = pages.progress();
-        assertTrue(forward > 0 && forward < 1);
+        List<String> passes = new ArrayList<>();
+        IRenderContext render = (IRenderContext) Proxy.newProxyInstance(IRenderContext.class.getClassLoader(),
+                new Class<?>[]{IRenderContext.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("supportsLayerComposition")) return true;
+                    passes.add(method.getName());
+                    return null;
+                });
+        pages.renderBackground(render);
+        assertEquals(List.of("pushWindowPage", "popWindowPage", "pushWindowPage", "popWindowPage"), passes,
+                "the fitted design bounds must not clip the outgoing and incoming faces");
         assertTrue(pages.reverse());
         assertEquals(1f - forward, pages.progress(), 0.001f);
         assertEquals(first, pages.current());
@@ -840,11 +889,16 @@ class GarageLayoutTest {
 
     @Test
     void workshopPillsHandleReversalAndShrinkingCategoriesWithoutGhostClicks() {
-        var pills = GarageMaterials.segments(garageContext(), List.of("A", "B", "C", "D"), 0);
+        List<Integer> changes = new ArrayList<>();
+        List<SoundRole> sounds = new ArrayList<>();
+        var ctx = garageContext((role, volume, pitch) -> sounds.add(role));
+        var pills = GarageMaterials.segments(ctx, List.of("A", "B", "C", "D"), 0);
+        pills.setOnSelect(changes::add);
         pills.layoutNode().frame().set(0, 0, 244, 22);
         pills.syncFrames();
-        List<Integer> changes = new ArrayList<>();
-        pills.setOnSelect(changes::add);
+        pills.pointerDown(22, 11);
+        pills.pointerUp(22, 11);
+        assertTrue(sounds.isEmpty());
         assertTrue(pills.pointerDown(212, 11));
         pills.pointerUp(212, 11);
         pills.update(0.025f);
@@ -861,6 +915,7 @@ class GarageLayoutTest {
         pills.select(0);
         assertEquals(0, pills.selected());
         assertEquals(3, changes.size());
+        assertEquals(List.of(SoundRole.CLICK, SoundRole.CLICK, SoundRole.CLICK), sounds);
     }
 
     @Test

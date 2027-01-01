@@ -4,6 +4,7 @@ import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.BbModelPreviewHandle;
 import dev.flymetothemcoo.core.input.PressGate;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.LiteralText;
 import dev.hiore.components.platform.IModelPreviewHandle;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.geom.Rect2f;
@@ -111,10 +112,12 @@ final class VehicleCardWidget extends GarageWidget {
             return false;
         }
         if (origin == 1 && onToggleFavorite != null) {
+            playClick();
             onToggleFavorite.run();
             return true;
         }
         if (onClick != null) {
+            playClick();
             onClick.run();
             return true;
         }
@@ -166,13 +169,15 @@ final class VehicleCardWidget extends GarageWidget {
         String typeText = ground
                 ? GarageTexts.tr("flymetothemcoo.gui.catalog.ground_short", "地面")
                 : GarageTexts.tr("flymetothemcoo.gui.catalog.air_short", "飞行");
-        int typeColor = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.TELEMETRY_SILVER;
-        float bw = textWidth(typeText, TypeRole.CAPTION) + 10f;
-        ctx.submitSdfRect(rect(x + 7f, y + 7f, bw, 14f),
-                0x20000000 | (typeColor & 0xFFFFFF), 7f, 0f);
-        ctx.submitSdfRect(rect(x + 7f, y + 7f, bw, 14f),
-                0x44000000 | (typeColor & 0xFFFFFF), 7f, 1f);
-        textCentered(ctx, typeText, x + 7f + bw * 0.5f, y + 10f, TypeRole.CAPTION, typeColor);
+        int typeColor = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.CONTROL_BLUE;
+        var label = new LiteralText(typeText);
+        var metrics = context.textMeasurer().measure(label, TypeRole.CAPTION, 0f);
+        Rect2f badge = rect(x + 7f, y + 7f, metrics.width() + 10f, 14f);
+        ctx.submitSdfRect(badge, 0x20000000 | (typeColor & 0xFFFFFF), 7f, 0f);
+        ctx.submitSdfRect(badge, 0x44000000 | (typeColor & 0xFFFFFF), 7f, 1f);
+        // Keep the fractional origin. HiOre snaps the caption after Fit and scroll transforms.
+        ctx.submitTextArgb(label, badge.x() + (badge.width() - metrics.width()) * 0.5f,
+                centeredTop(badge.y(), badge.height(), TypeRole.CAPTION), TypeRole.CAPTION, typeColor);
 
         // Top-right independent favorite star
         float sx = x + CARD_WIDTH - STAR_SIZE - 6f;

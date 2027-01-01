@@ -11,6 +11,7 @@ import dev.hiore.core.geom.Rect2f;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.MaterialKey;
 import dev.hiore.theme.PanelStyle;
+import dev.hiore.theme.SoundRole;
 import dev.hiore.theme.TypeRole;
 
 /**
@@ -29,6 +30,11 @@ abstract class GarageWidget extends OreWidget {
 
     protected GarageWidget(ComponentContext context) {
         super(context);
+    }
+
+    /** For actions implemented by a garage widget. Native buttons and switches own their sound. */
+    protected final void playClick() {
+        context.sound().play(SoundRole.CLICK, 1f, 1f);
     }
 
     protected Rect2f rect(float x, float y, float width, float height) {

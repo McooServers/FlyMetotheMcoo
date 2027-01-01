@@ -31,6 +31,7 @@ final class GarageTopBar extends GarageWidget {
     private static final float TAB_W = (TABS_W - TAB_PAD * 2f - TAB_GAP * 2f) / 3f;
     private static final float TAB_H = PILL_H - TAB_PAD * 2f;
 
+    static final float HUB_ICON = 13f;
     private static final float UTIL_SIZE = 32f;
     private static final float UTIL_Y = 1f;
     private static final float HUB_X = 794f;
@@ -146,16 +147,19 @@ final class GarageTopBar extends GarageWidget {
             if (current != hit) {
                 setCurrent(hit);
                 if (onSelect != null) {
+                    playClick();
                     onSelect.accept(hit);
                 }
             }
             return true;
         }
         if (hit == 10 && onOpenSwitcher != null) {
+            playClick();
             onOpenSwitcher.run();
             return true;
         }
         if (hit == 11 && onClose != null) {
+            playClick();
             onClose.run();
             return true;
         }
@@ -235,7 +239,8 @@ final class GarageTopBar extends GarageWidget {
 
         // 3) Right circular utility buttons (HiOre Mod Center + Close)
         drawCircleButton(ctx, bx + HUB_X, by + UTIL_Y, hoverHub, false);
-        GarageIcons.draw(ctx, GarageIcons.CATALOG, bx + HUB_X + 9.5f, by + UTIL_Y + 9.5f, 13f,
+        float inset = (UTIL_SIZE - HUB_ICON) * 0.5f;
+        GarageIcons.draw(ctx, GarageIcons.CATALOG, bx + HUB_X + inset, by + UTIL_Y + inset, HUB_ICON,
                 hoverHub ? MoonlightTheme.TEXT_PRIMARY : MoonlightTheme.TEXT_SECONDARY);
 
         drawCircleButton(ctx, bx + CLOSE_X, by + UTIL_Y, hoverClose, true);

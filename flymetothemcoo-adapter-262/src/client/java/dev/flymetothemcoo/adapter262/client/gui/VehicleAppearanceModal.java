@@ -919,6 +919,7 @@ final class VehicleAppearanceModal {
         public boolean pointerDown(float x, float y) {
             int idx = slotAt(x, y);
             if (idx >= 0) {
+                if (editingAccentSlot != (idx == 1)) playClick();
                 editingAccentSlot = idx == 1;
                 syncColorEditor();
                 return true;
@@ -1008,6 +1009,7 @@ final class VehicleAppearanceModal {
             int idx = indexAt(x, y);
             if (idx >= 0) {
                 AmbientLightMode chosen = modes[idx];
+                if (!draft.ambientEnabled() || chosen != draft.ambientMode()) playClick();
                 draft = new VehicleAppearance(draft.primaryLightRgb(), draft.accentLightRgb(),
                         true, chosen, draft.ambientPrimaryRgb(), draft.ambientSecondaryRgb(),
                         draft.ambientCycleSeconds(), draft.smokeEnabled(), draft.smokeRgb());
@@ -1076,6 +1078,7 @@ final class VehicleAppearanceModal {
         public boolean pointerDown(float x, float y) {
             int idx = indexAt(x, y);
             if (idx >= 0) {
+                if (editingSecondaryAmbient != (idx == 1)) playClick();
                 editingSecondaryAmbient = idx == 1;
                 syncColorEditor();
                 return true;
@@ -1148,6 +1151,7 @@ final class VehicleAppearanceModal {
         public boolean pointerDown(float x, float y) {
             int idx = indexAt(x, y);
             if (idx >= 0 && idx < VanillaDyePalette.ALL.size()) {
+                playClick();
                 applyTargetRgb(VanillaDyePalette.ALL.get(idx).rgb(), true);
                 return true;
             }

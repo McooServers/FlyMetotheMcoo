@@ -101,6 +101,7 @@ final class GarageStatusPanel extends GarageWidget {
         if (!starGate.pointerUp(hitStar(x, y)) || onToggleFavorite == null) {
             return false;
         }
+        playClick();
         onToggleFavorite.run();
         return true;
     }

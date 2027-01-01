@@ -167,6 +167,7 @@ final class WorkshopPresetWidgets {
         public boolean pointerDown(float x, float y) {
             int idx = indexAt(x, y);
             if (idx >= 0 && idx < items.size()) {
+                playClick();
                 onSelect.accept(idx);
                 return true;
             }
@@ -315,14 +316,17 @@ final class WorkshopPresetWidgets {
             int action = actionAt(row, x, y);
             CustomSlotItem item = slots.get(row);
             if (action == ACT_LOAD && item.occupied()) {
+                playClick();
                 handler.onLoad(item.index());
                 return true;
             }
             if (action == ACT_SAVE) {
+                playClick();
                 handler.onSave(item.index());
                 return true;
             }
             if (action == ACT_CLEAR && item.occupied()) {
+                playClick();
                 handler.onClear(item.index());
                 return true;
             }

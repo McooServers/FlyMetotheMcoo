@@ -16,6 +16,8 @@ import dev.hiore.theme.TypeRole;
  * The hero button transitions between titanium and coral on server confirmation.</p>
  */
 final class ShowroomDock extends GarageWidget {
+    static final float TOOL_ICON = 14f;
+    static final float HERO_ICON = 13f;
     static final float PAD = 5f;
     static final float ICON_BTN = 34f;
     static final float ICON_GAP = 6f;
@@ -151,6 +153,7 @@ final class ShowroomDock extends GarageWidget {
         if (!pressGate.pointerUp(hit >= 0 && hit == origin && isEnabled(hit))) {
             return false;
         }
+        playClick();
         switch (hit) {
             case INDEX_CATALOG -> screen.openAllVehicles();
             case INDEX_FAVORITES -> screen.openFavorites();
@@ -230,7 +233,7 @@ final class ShowroomDock extends GarageWidget {
         }
         int iconColor = !enabled ? 0x5571717A
                 : hot ? activeTint : MoonlightTheme.TEXT_SECONDARY;
-        float iconSize = 14f;
+        float iconSize = TOOL_ICON;
         GarageIcons.draw(ctx, icon, sx + (ICON_BTN - iconSize) * 0.5f,
                 sy + (ICON_BTN - iconSize) * 0.5f, iconSize, iconColor);
     }
@@ -284,7 +287,7 @@ final class ShowroomDock extends GarageWidget {
         ctx.pushOpacity(amount);
         try {
             GarageIcons.draw(ctx, storing ? GarageIcons.STORE : GarageIcons.SUMMON,
-                    start, sy + (HERO_H - 13f) * 0.5f + offset, 13f, fg);
+                    start, sy + (HERO_H - HERO_ICON) * 0.5f + offset, HERO_ICON, fg);
             text(ctx, label, start + 19f, centeredTop(sy, HERO_H, TypeRole.LABEL) + offset, TypeRole.LABEL, fg);
         } finally {
             ctx.popOpacity();

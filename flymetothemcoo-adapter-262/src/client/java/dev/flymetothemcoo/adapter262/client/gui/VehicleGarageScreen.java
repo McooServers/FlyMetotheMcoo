@@ -42,7 +42,10 @@ import dev.hiore.components.platform.IInputEvent;
 import dev.hiore.components.platform.IInputSink;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
+import dev.hiore.core.anim.Easings;
 import dev.hiore.theme.LayerTransition;
+import dev.hiore.theme.Motion;
+import dev.hiore.theme.PageTransition;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.ColorRole;
 import java.util.List;
@@ -124,7 +127,7 @@ public final class VehicleGarageScreen extends Screen {
             if (root != null) {
                 // Use window coordinates even in the letterboxed area outside the CONTAIN canvas.
                 root.pointer(mouseX / (float) Math.max(1, width), mouseY / (float) Math.max(1, height),
-                        minecraft.isWindowActive());
+                        HiOreHost.isPointerInWindow());
             }
             submitMaterialTooltip(extractor, mouseX, mouseY);
         });
@@ -155,12 +158,20 @@ public final class VehicleGarageScreen extends Screen {
         return root;
     }
 
+    /** Travel through the whole output while keeping the resting layout in design coordinates. */
+    static OrePageTurn pageTurn(ComponentContext context) {
+        var transition = new PageTransition(PageTransition.Axis.Y, 22f, 2f, Motion.PAGE_TURN);
+        return new OrePageTurn(context, transition)
+                .setViewportMode(OrePageTurn.ViewportMode.WINDOW)
+                .setEasing(Easings.EASE_IN_OUT_CUBIC);
+    }
+
     private void buildUi() {
         topBar = new GarageTopBar(garageContext, tab);
         topBar.setOnSelect(this::switchTab);
         topBar.setOnOpenSwitcher(this::openModSwitcher);
         topBar.setOnClose(this::onClose);
-        pages = new OrePageTurn(garageContext);
+        pages = pageTurn(garageContext);
         GaragePlacement.place(pages, 0f, 0f, SCENE_WIDTH, SCENE_HEIGHT);
         pages.show(new GaragePage(tab), Direction.FORWARD);
         root.addChild(pages);

@@ -69,6 +69,7 @@ final class StudioModalFrame extends GarageWidget {
     @Override
     public boolean pointerUp(float x, float y) {
         if (pressGate.pointerUp(hitClose(x, y)) && onClose != null) {
+            playClick();
             onClose.run();
             return true;
         }

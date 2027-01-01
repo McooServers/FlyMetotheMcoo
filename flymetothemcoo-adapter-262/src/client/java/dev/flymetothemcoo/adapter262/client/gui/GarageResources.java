@@ -23,8 +23,8 @@ public final class GarageResources {
     public static void register() {
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> scheduled = true);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            // CLIENT_STARTED can precede the first resource reload and shader registration.
-            if (!scheduled || client.gui.overlay() != null) return;
+            // Resolve translations only after language assets are ready. HiOre tracks further reloads.
+            if (!scheduled || !client.isGameLoadFinished()) return;
             try {
                 if (pending == null) prepare();
                 if (!pending.isReady()) pending.advance(8, BUDGET);
@@ -38,7 +38,7 @@ public final class GarageResources {
     private static void prepare() {
         GarageIcons.ensureRegistered();
         pending = HiOreHost.prepareResources(VehicleGarageScreen.sceneBuilder().build().withTransparentRoot());
-        pending.font(OreFonts.Family.HARMONY).panels().layers()
+        pending.font(OreFonts.Family.HARMONY).layout().panels().layers()
                 .glyphs(TypeRole.BODY, "Fly Me to the Mcoo 0123456789%/m.s"
                         + GarageTexts.tr("flymetothemcoo.gui.tab.showroom", "展厅")
                         + GarageTexts.tr("flymetothemcoo.gui.tab.settings", "设置")
@@ -57,7 +57,16 @@ public final class GarageResources {
                 .glyphs(TypeRole.HEADING, GarageTexts.tr("flymetothemcoo.gui.showroom.toggles", "快捷设置"))
                 .svg(GarageIcons.SHOWROOM, SizeToken.ICON_MD, ColorRole.TEXT_ON_LIGHT)
                 .svg(GarageIcons.SETTINGS, SizeToken.ICON_MD, ColorRole.TEXT_SECONDARY)
-                .svg(GarageIcons.ABOUT, SizeToken.ICON_MD, ColorRole.TEXT_SECONDARY);
+                .svg(GarageIcons.ABOUT, SizeToken.ICON_MD, ColorRole.TEXT_SECONDARY)
+                .svg(GarageIcons.CATALOG, GarageTopBar.HUB_ICON, ColorRole.TEXT_SECONDARY)
+                .svg(GarageIcons.SUMMON, ShowroomDock.HERO_ICON, ColorRole.TEXT_ON_LIGHT)
+                .svg(GarageIcons.STORE, ShowroomDock.HERO_ICON, ColorRole.ACCENT_HIGHLIGHT)
+                .svg(GarageIcons.CATALOG, ShowroomDock.TOOL_ICON, ColorRole.TEXT_SECONDARY)
+                .svg(GarageIcons.STAR_FILLED, ShowroomDock.TOOL_ICON, ColorRole.TEXT_SECONDARY)
+                .svg(GarageIcons.STATS, ShowroomDock.TOOL_ICON, ColorRole.TEXT_SECONDARY)
+                .svg(GarageIcons.TUNING, ShowroomDock.TOOL_ICON, ColorRole.TEXT_SECONDARY)
+                .svg(GarageIcons.APPEARANCE, ShowroomDock.TOOL_ICON, ColorRole.TEXT_SECONDARY)
+                .svg(GarageIcons.MAINTENANCE, ShowroomDock.TOOL_ICON, ColorRole.TEXT_SECONDARY);
     }
 
     private static void failed(Throwable failure) {

@@ -373,13 +373,13 @@ final class VehicleStatsModal {
             String badge = ground
                     ? GarageTexts.tr("flymetothemcoo.gui.filter.ground", "地面载具")
                     : GarageTexts.tr("flymetothemcoo.gui.filter.air", "飞行载具");
-            int color = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.TELEMETRY_SILVER;
+            int color = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.CONTROL_BLUE;
             float bw = Math.min(bounds().width(), textWidth(badge, TypeRole.CAPTION) + 12f);
             float bx = bounds().right() - bw;
             float by = bounds().y() + (bounds().height() - 14f) * 0.5f;
             ctx.submitSdfRect(rect(bx, by, bw, 14f), 0x26000000 | (color & 0xFFFFFF), 7f, 0f);
             ctx.submitSdfRect(rect(bx, by, bw, 14f), color, 7f, 1f);
-            textCentered(ctx, badge, bx + bw * 0.5f, by + 3f, TypeRole.CAPTION, color);
+            textCentered(ctx, badge, bx + bw * 0.5f, centeredTop(by, 14f, TypeRole.CAPTION), TypeRole.CAPTION, color);
         }
     }
 

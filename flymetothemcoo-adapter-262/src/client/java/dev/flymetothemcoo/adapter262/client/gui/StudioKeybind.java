@@ -12,6 +12,7 @@ import dev.hiore.theme.TypeRole;
 /** Rounded presentation of a real HiOre keybind. Its child owns hit testing, focus and capture. */
 final class StudioKeybind extends GarageWidget {
     private final OreKeybind control;
+    private boolean wasCapturing;
 
     StudioKeybind(ComponentContext context) {
         super(context);
@@ -33,6 +34,9 @@ final class StudioKeybind extends GarageWidget {
         if (control.isCapturing() && !control.isFocused()) {
             control.keyPressed(KeyCodes.ESCAPE, 0);
         }
+        boolean capturing = isCapturing();
+        if (capturing && !wasCapturing) playClick();
+        wasCapturing = capturing;
         super.update(deltaSeconds);
     }
 
