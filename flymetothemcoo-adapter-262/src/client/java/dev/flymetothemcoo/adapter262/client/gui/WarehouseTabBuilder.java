@@ -25,22 +25,20 @@ import net.minecraft.resources.Identifier;
 /**
  * Frameless open 3D Showroom tab ({@code 880×443} directly over the GPU-blurred world).
  *
- * <p>Left/center hosts a borderless 3D preview stage with soft moonlight radial lighting. Right
- * floats a frosted-glass telemetry card powered by Vue 3 AOT ({@code ShowroomCard.vue}) with dual
- * {@link MoonlightArcGauge} dials and quick toggles. Bottom floats the centered
- * {@link ShowroomDock}.</p>
+ * <p>Clean unobstructed vehicle stage with enlarged zoom (no distracting concentric halos),
+ * Obsidian Acrylic right telemetry card ({@code R=16}) and unified capsule dock below.</p>
  */
 final class WarehouseTabBuilder {
     static final float PAGE_WIDTH = 880f;
     static final float PAGE_HEIGHT = 443f;
-    static final float STAGE_X = 12f;
-    static final float STAGE_Y = 6f;
-    static final float STAGE_W = 582f;
-    static final float STAGE_H = 362f;
-    static final float CARD_X = 604f;
+    static final float STAGE_X = 8f;
+    static final float STAGE_Y = 4f;
+    static final float STAGE_W = 604f;
+    static final float STAGE_H = 372f;
+    static final float CARD_X = 618f;
     static final float CARD_Y = 4f;
-    static final float CARD_W = 262f;
-    static final float CARD_H = 364f;
+    static final float CARD_W = 248f;
+    static final float CARD_H = 368f;
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
@@ -75,17 +73,17 @@ final class WarehouseTabBuilder {
         InstView instance = screen.selectedInstance();
         boolean favorite = def != null && GarageViewLogic.isFavorite(screen.favorites(), def.id());
 
-        // 1) Open frameless 3D stage with subtle moonlight radial glow
-        StageBackdrop stageBackdrop = new StageBackdrop(context);
-        GaragePlacement.place(stageBackdrop, STAGE_X, STAGE_Y, STAGE_W, STAGE_H);
-        page.addChild(stageBackdrop);
+        // 1) Clean unobstructed 3D stage (zero halos) with larger vehicle framing
+        StageHint stageHint = new StageHint(context);
+        GaragePlacement.place(stageHint, STAGE_X, STAGE_Y, STAGE_W, STAGE_H);
+        page.addChild(stageHint);
 
         preview = new OreModelPreview(context);
         preview.setChromeVisible(false);
         preview.setInteractive(true);
         preview.setAutoRotate(ClientSettings.get().previewAutoRotate());
-        preview.setZoom(1.0f);
-        preview.setView(-35f, 20f);
+        preview.setZoom(1.22f);
+        preview.setView(-35f, 18f);
         Identifier modelId = def == null ? null : GuiItemHelper.modelId(def.id());
         if (modelId != null) {
             previewModelId = modelId.toString();
@@ -97,7 +95,7 @@ final class WarehouseTabBuilder {
         GaragePlacement.place(preview, STAGE_X, STAGE_Y, STAGE_W, STAGE_H - 18f);
         page.addChild(preview);
 
-        // 2) Right floating frosted-glass telemetry card (Vue 3 AOT + <slot>)
+        // 2) Right floating Obsidian Acrylic telemetry card (Vue 3 AOT + <slot>)
         GlassCardBackdrop cardBg = new GlassCardBackdrop(context);
         GaragePlacement.place(cardBg, CARD_X, CARD_Y, CARD_W, CARD_H);
         page.addChild(cardBg);
@@ -116,11 +114,11 @@ final class WarehouseTabBuilder {
 
         hullGauge = new MoonlightArcGauge(context, MoonlightArcGauge.Kind.HULL,
                 GarageTexts.tr("flymetothemcoo.gui.maintenance.hull_label", "耐久"));
-        hullGauge.style().width(114f).height(84f).flexGrow(1f);
+        hullGauge.style().width(106f).height(84f).flexGrow(1f);
 
         fuelGauge = new MoonlightArcGauge(context, MoonlightArcGauge.Kind.FUEL,
                 GarageTexts.tr("flymetothemcoo.gui.maintenance.fuel_label", "燃料"));
-        fuelGauge.style().width(114f).height(84f).flexGrow(1f);
+        fuelGauge.style().width(106f).height(84f).flexGrow(1f);
 
         togglesBox = new OreBox(context);
         buildToggles(def, instance);
@@ -139,7 +137,7 @@ final class WarehouseTabBuilder {
         page.addChild(cardMounted.root());
         aotScene.sync(cardMounted.tree());
 
-        // 3) Bottom centered floating Action Dock
+        // 3) Bottom centered unified capsule dock
         dock = new ShowroomDock(screen, context);
         page.addChild(dock);
 
@@ -153,16 +151,16 @@ final class WarehouseTabBuilder {
         toggleBindings.clear();
         List<GarageStatusPanel.ToggleRow> rows = GarageStatusPanel.buildRows(def);
         float rowHeight = 22f;
-        togglesBox.style().width(220f).height(rows.size() * rowHeight).flexShrink(0f);
+        togglesBox.style().width(206f).height(rows.size() * rowHeight).flexShrink(0f);
         for (int i = 0; i < rows.size(); i++) {
             GarageStatusPanel.ToggleRow row = rows.get(i);
             float y = i * rowHeight;
             ToggleLabel label = new ToggleLabel(context, row.label());
-            GaragePlacement.place(label, 0f, y, 180f, rowHeight);
+            GaragePlacement.place(label, 0f, y, 168f, rowHeight);
             togglesBox.addChild(label);
 
             OreToggle toggle = new OreToggle(context);
-            GaragePlacement.place(toggle, 190f, y + 3.5f, 28f, 15f);
+            GaragePlacement.place(toggle, 176f, y + 3.5f, 28f, 15f);
             toggle.setOn(readToggle(instance, row.toggle()));
             toggle.setEnabled(instance != null);
             toggle.setOnChanged(on -> {
@@ -176,7 +174,6 @@ final class WarehouseTabBuilder {
         }
     }
 
-    /** Incremental state refresh: keeps 3D preview rotation/drag and gauges smooth in place. */
     void update() {
         DefView def = screen.selectedDef();
         InstView instance = screen.selectedInstance();
@@ -234,8 +231,8 @@ final class WarehouseTabBuilder {
     private record ToggleBinding(OreToggle widget, VehicleToggle toggle) {
     }
 
-    private static final class StageBackdrop extends GarageWidget {
-        private StageBackdrop(ComponentContext context) {
+    private static final class StageHint extends GarageWidget {
+        private StageHint(ComponentContext context) {
             super(context);
         }
 
@@ -246,23 +243,13 @@ final class WarehouseTabBuilder {
 
         @Override
         public void renderBackground(IRenderContext ctx) {
-            float cx = bounds().x() + bounds().width() * 0.5f;
-            float cy = bounds().y() + bounds().height() * 0.46f;
-            // Subtle layered moonlight radial spotlight directly on the blurred world.
-            ctx.submitCircle(cx, cy, 185f, 0x0C38BDF8, 0, 0f);
-            ctx.submitCircle(cx, cy, 128f, 0x117DD3FC, 0, 0f);
-            ctx.submitCircle(cx, cy, 74f, 0x14FFFDF7, 0, 0f);
-            // Soft ground shadow ring under the vehicle.
-            ctx.submitSdfRect(rect(cx - 120f, bounds().bottom() - 78f, 240f, 18f),
-                    0x22000000, 9f, 0f);
-            // Subtle orbit hint pill bottom-left.
             String hint = GarageTexts.tr("flymetothemcoo.gui.showroom.orbit_hint",
                     "拖拽旋转 · 滚轮缩放");
-            float hw = textWidth(hint, TypeRole.CAPTION) + 16f;
-            float hx = bounds().x() + 6f;
-            float hy = bounds().bottom() - 20f;
-            ctx.submitSdfRect(rect(hx, hy, hw, 16f), 0x880F111A, 8f, 0f);
-            ctx.submitSdfRect(rect(hx, hy, hw, 16f), 0x2ABBCFE5, 8f, 1f);
+            float hw = textWidth(hint, TypeRole.CAPTION) + 14f;
+            float hx = bounds().x() + 10f;
+            float hy = bounds().bottom() - 22f;
+            ctx.submitSdfRect(rect(hx, hy, hw, 16f), 0x6E121215, 8f, 0f);
+            ctx.submitSdfRect(rect(hx, hy, hw, 16f), MoonlightTheme.BORDER_SUBTLE, 8f, 1f);
             textCentered(ctx, hint, hx + hw * 0.5f, hy + 4f, TypeRole.CAPTION,
                     MoonlightTheme.TEXT_MUTED);
         }
@@ -280,10 +267,15 @@ final class WarehouseTabBuilder {
 
         @Override
         public void renderBackground(IRenderContext ctx) {
-            ctx.submitSdfRect(rect(bounds().x(), bounds().y(), bounds().width(), bounds().height()),
-                    MoonlightTheme.BG_GLASS, 14f, 0f);
-            ctx.submitSdfRect(rect(bounds().x(), bounds().y(), bounds().width(), bounds().height()),
-                    MoonlightTheme.BORDER_GLASS, 14f, 1f);
+            float x = bounds().x();
+            float y = bounds().y();
+            float w = bounds().width();
+            float h = bounds().height();
+            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BG_GLASS,
+                    MoonlightTheme.RADIUS_LG, 0f);
+            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BORDER_GLASS,
+                    MoonlightTheme.RADIUS_LG, 1f);
+            ctx.submitSdfRect(rect(x + 16f, y + 1f, w - 32f, 1f), 0x16FFFFFF, 0.5f, 0f);
         }
     }
 
@@ -318,29 +310,31 @@ final class WarehouseTabBuilder {
             }
             drawWrapped(ctx, desc, x, y, w, 2, MoonlightTheme.TEXT_SECONDARY);
 
-            // 3 compact frosted spec chips
             float chipY = y + 32f;
             float chipGap = 6f;
             float chipW = (w - chipGap * 2f) / 3f;
             float chipH = 34f;
             drawChip(ctx, x, chipY, chipW, chipH,
                     GarageTexts.tr("flymetothemcoo.gui.warehouse.max_speed", "最大速度"),
-                    Math.round(def.maxSpeed()) + " m/s", MoonlightTheme.ACCENT_CYAN_SOFT);
+                    Math.round(def.maxSpeed()) + " m/s");
             drawChip(ctx, x + chipW + chipGap, chipY, chipW, chipH,
                     GarageTexts.tr("flymetothemcoo.gui.warehouse.max_altitude", "最大高度"),
-                    def.maxAltitude() + " m", MoonlightTheme.TELEMETRY_VIOLET);
+                    def.maxAltitude() + " m");
             drawChip(ctx, x + (chipW + chipGap) * 2f, chipY, chipW, chipH,
                     GarageTexts.tr("flymetothemcoo.gui.warehouse.health", "载具耐久"),
-                    Integer.toString(Math.round(def.maxHealth())), MoonlightTheme.TELEMETRY_GREEN);
+                    Integer.toString(Math.round(def.maxHealth())));
         }
 
         private void drawChip(IRenderContext ctx, float x, float y, float w, float h,
-                              String title, String value, int valueColor) {
-            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BG_SUNKEN, 7f, 0f);
-            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BORDER_SUBTLE, 7f, 1f);
+                              String title, String value) {
+            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BG_SUNKEN,
+                    MoonlightTheme.RADIUS_MD, 0f);
+            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BORDER_SUBTLE,
+                    MoonlightTheme.RADIUS_MD, 1f);
             textCentered(ctx, title, x + w * 0.5f, y + 5f, TypeRole.CAPTION,
                     MoonlightTheme.TEXT_MUTED);
-            textCentered(ctx, value, x + w * 0.5f, y + 18f, TypeRole.LABEL, valueColor);
+            textCentered(ctx, value, x + w * 0.5f, y + 18f, TypeRole.LABEL,
+                    MoonlightTheme.TEXT_PRIMARY);
         }
 
         private void drawWrapped(IRenderContext ctx, String value, float x, float y,

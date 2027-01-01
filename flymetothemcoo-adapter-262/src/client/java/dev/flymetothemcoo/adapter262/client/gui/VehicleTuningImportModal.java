@@ -11,7 +11,6 @@ import dev.hiore.components.OreBox;
 import dev.hiore.components.OreButton;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
-import dev.hiore.components.OverlayManager;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.theme.ButtonVariant;
 import dev.hiore.theme.TypeRole;
@@ -56,9 +55,11 @@ final class VehicleTuningImportModal {
         this.files = ClientTuningFileStore.listFiles(ClientTuningFileStore.defaultBaseDir(),
                 def == null ? "" : def.id());
         this.content = new OreBox(context);
-        this.modal = new OreModal(context,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.tuning.import.title", "导入调教")),
-                content, WIDTH, HEIGHT);
+        String title = GarageTexts.tr("flymetothemcoo.gui.tuning.import.title", "导入调教");
+        StudioModalFrame frame = new StudioModalFrame(context, title, content,
+                WIDTH, HEIGHT, this::close);
+        this.modal = new OreModal(context, new LiteralText(title), frame, WIDTH, HEIGHT);
+        modal.setShowHeader(false);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(screen::onModalClosed);
 
@@ -106,13 +107,11 @@ final class VehicleTuningImportModal {
     }
 
     void open() {
-        modal.setOpen(true);
-        screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        screen.openModal(modal);
     }
 
     private void close() {
-        modal.setOpen(false);
-        screen.overlayManager().remove(modal);
+        screen.closeModal(modal);
     }
 
     private void importFromClipboard() {

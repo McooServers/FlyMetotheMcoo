@@ -103,9 +103,7 @@ final class AboutTabBuilder {
             float centerX = bounds().x() + bounds().width() * 0.5f;
             float y = bounds().y() + 2f;
 
-            // Soft moonlight radial aura behind the brand emblem.
-            ctx.submitCircle(centerX, y + LOGO_SIZE * 0.5f, LOGO_SIZE * 0.72f,
-                    0x1438BDF8, 0, 0f);
+            // Clean emblem without noisy radial aura.
             GarageBrandLogo.draw(ctx, centerX - LOGO_SIZE * 0.5f, y, LOGO_SIZE);
             y += LOGO_SIZE + LOGO_GAP;
 
@@ -127,10 +125,10 @@ final class AboutTabBuilder {
                 float pw = textWidth(version, TypeRole.CAPTION) + 16f;
                 float px = centerX - pw * 0.5f;
                 float ph = 15f;
-                ctx.submitSdfRect(rect(px, y, pw, ph), 0x2638BDF8, 7.5f, 0f);
-                ctx.submitSdfRect(rect(px, y, pw, ph), 0x6638BDF8, 7.5f, 1f);
+                ctx.submitSdfRect(rect(px, y, pw, ph), 0x1EFFFFFF, 7.5f, 0f);
+                ctx.submitSdfRect(rect(px, y, pw, ph), MoonlightTheme.BORDER_GLASS, 7.5f, 1f);
                 textCentered(ctx, version, centerX, y + 3f, TypeRole.CAPTION,
-                        MoonlightTheme.ACCENT_CYAN_SOFT);
+                        MoonlightTheme.TEXT_SECONDARY);
             }
         }
     }

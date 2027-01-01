@@ -24,13 +24,13 @@ final class AppearancePreviewPanel extends GarageWidget {
 
     private static final long START_NANOS = System.nanoTime();
 
-    private static final int STAGE_BG = 0xEE090C14;
+    private static final int STAGE_BG = 0xCC0B0B0F;
     private static final int STAGE_BORDER = MoonlightTheme.BORDER_GLASS;
-    private static final int STAGE_GRID = 0x18BBCFE5;
+    private static final int STAGE_GRID = 0x14FFFFFF;
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
     private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
-    private static final int BADGE_BG = 0xCC182032;
-    private static final int BADGE_BORDER = 0x44BBCFE5;
+    private static final int BADGE_BG = 0xAA1C1C22;
+    private static final int BADGE_BORDER = 0x26FFFFFF;
 
     private static final int FACTORY_GROUND_HEADLIGHT = 0xFFF2D6;
     private static final int FACTORY_GROUND_TAILLIGHT = 0xD81C24;
@@ -55,8 +55,9 @@ final class AppearancePreviewPanel extends GarageWidget {
         super(context);
         this.nativeScissors = context.gameObjectRenderer()
                 instanceof GarageGameObjectRenderer renderer ? renderer : null;
-        style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(0f).top(0f).width(WIDTH).height(HEIGHT);
+        // Must stay RELATIVE so Vue flex <slot name="right-panel"/> places it beside leftColumn.
+        style().position(LayoutStyle.Position.RELATIVE)
+                .width(WIDTH).height(HEIGHT).flexShrink(0f);
     }
 
     void setState(boolean air, VehicleAppearance appearance) {

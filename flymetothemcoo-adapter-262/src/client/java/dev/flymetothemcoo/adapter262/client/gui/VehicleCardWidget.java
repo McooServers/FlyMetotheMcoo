@@ -140,28 +140,23 @@ final class VehicleCardWidget extends GarageWidget {
         float w = CARD_WIDTH;
         float h = CARD_HEIGHT;
 
-        int bg = hovered ? 0xE61C2438 : MoonlightTheme.BG_CARD;
-        int border = hovered ? 0xAA38BDF8 : MoonlightTheme.BORDER_GLASS;
-        if (hovered) {
-            ctx.submitSdfRect(rect(x - 1f, y - 1f, w + 2f, h + 2f), 0x1E38BDF8, 11f, 0f);
-        }
-        ctx.submitSdfRect(rect(x, y, w, h), bg, 10f, 0f);
-        ctx.submitSdfRect(rect(x, y, w, h), border, 10f, 1f);
+        int bg = hovered ? 0xB8222228 : MoonlightTheme.BG_CARD;
+        int border = hovered ? MoonlightTheme.BORDER_HOVER : MoonlightTheme.BORDER_GLASS;
+        ctx.submitSdfRect(rect(x, y, w, h), bg, MoonlightTheme.RADIUS_MD + 2f, 0f);
+        ctx.submitSdfRect(rect(x, y, w, h), border, MoonlightTheme.RADIUS_MD + 2f, 1f);
 
-        // Subtle spotlight halo behind rotating model.
-        float cx = x + w * 0.5f;
-        float cy = y + 66f;
-        ctx.submitCircle(cx, cy, hovered ? 44f : 38f, hovered ? 0x1C38BDF8 : 0x10BBCFE5, 0, 0f);
-
-        previewRect.set(x + 10f, y + 20f, w - 20f, 92f);
+        // Clean unobstructed enlarged 3D preview (zero background circle halo).
+        previewRect.set(x + 4f, y + 20f, w - 8f, 92f);
         if (model != null && model.isReady()) {
-            context.gameObjectRenderer().submitModel(model, previewRect, yaw, 18f, 1.0f, false);
+            context.gameObjectRenderer().submitModel(model, previewRect, yaw, 17f, 1.28f, false);
         } else {
-            textCentered(ctx, "?", cx, y + 54f, TypeRole.TITLE, 0xFF64748B);
+            textCentered(ctx, "?", x + w * 0.5f, y + 54f, TypeRole.TITLE,
+                    MoonlightTheme.TEXT_DISABLED);
         }
 
         // Bottom frosted info bar divider
-        ctx.submitSdfRect(rect(x + 8f, y + 114f, w - 16f, 1f), MoonlightTheme.BORDER_SUBTLE, 0f, 0f);
+        ctx.submitSdfRect(rect(x + 10f, y + 114f, w - 20f, 1f),
+                MoonlightTheme.BORDER_SUBTLE, 0f, 0f);
     }
 
     @Override
@@ -174,12 +169,12 @@ final class VehicleCardWidget extends GarageWidget {
         String typeText = ground
                 ? GarageTexts.tr("flymetothemcoo.gui.catalog.ground_short", "地面")
                 : GarageTexts.tr("flymetothemcoo.gui.catalog.air_short", "飞行");
-        int typeColor = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.ACCENT_CYAN;
+        int typeColor = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.TELEMETRY_SILVER;
         float bw = textWidth(typeText, TypeRole.CAPTION) + 10f;
         ctx.submitSdfRect(rect(x + 7f, y + 7f, bw, 14f),
-                0x24000000 | (typeColor & 0xFFFFFF), 7f, 0f);
+                0x20000000 | (typeColor & 0xFFFFFF), 7f, 0f);
         ctx.submitSdfRect(rect(x + 7f, y + 7f, bw, 14f),
-                0x66000000 | (typeColor & 0xFFFFFF), 7f, 1f);
+                0x44000000 | (typeColor & 0xFFFFFF), 7f, 1f);
         textCentered(ctx, typeText, x + 7f + bw * 0.5f, y + 10f, TypeRole.CAPTION, typeColor);
 
         // Top-right independent favorite star
@@ -212,7 +207,7 @@ final class VehicleCardWidget extends GarageWidget {
             stateColor = MoonlightTheme.TELEMETRY_GREEN;
         } else if (owned) {
             stateText = GarageTexts.tr("flymetothemcoo.gui.showroom.status.stored", "停放中");
-            stateColor = MoonlightTheme.ACCENT_CYAN_SOFT;
+            stateColor = MoonlightTheme.TEXT_SECONDARY;
         } else {
             stateText = GarageTexts.tr("flymetothemcoo.gui.showroom.status.locked", "未拥有");
             stateColor = MoonlightTheme.TELEMETRY_AMBER;

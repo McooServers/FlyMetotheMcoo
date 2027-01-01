@@ -15,7 +15,6 @@ import dev.hiore.components.OreItemSlot;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreWidget;
-import dev.hiore.components.OverlayManager;
 import dev.hiore.components.SlotStyle;
 import dev.hiore.components.TextAlign;
 import dev.hiore.components.platform.IRenderContext;
@@ -36,8 +35,8 @@ import net.minecraft.world.item.ItemStack;
  */
 final class VehicleUnlockModal {
     static final float WIDTH = 360f;
-    static final float HEIGHT = 228f;
-    static final float CONTENT_HEIGHT = HEIGHT - 20f;
+    static final float HEIGHT = 238f;
+    static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
     static final float MATERIAL_PITCH = 29f;
     static final float MATERIAL_SIZE = 22f;
     static final float MATERIAL_TRAY_WIDTH = 296f;
@@ -168,9 +167,11 @@ final class VehicleUnlockModal {
                 .slot("material-slots", ctx -> materialTray);
         this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, CONTENT_HEIGHT,
                 new Insets(0f, 0f, 0f, 0f), 0f);
-        this.modal = new OreModal(context,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.unlock.title", "载具解锁")),
-                mounted.root(), WIDTH, HEIGHT);
+        String title = GarageTexts.tr("flymetothemcoo.gui.unlock.title", "载具解锁");
+        StudioModalFrame frame = new StudioModalFrame(context, title, mounted.root(),
+                WIDTH, HEIGHT, this::close);
+        this.modal = new OreModal(context, new LiteralText(title), frame, WIDTH, HEIGHT);
+        modal.setShowHeader(false);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(screen::onModalClosed);
         rebuild();
@@ -183,14 +184,12 @@ final class VehicleUnlockModal {
     void open() {
         modal.setViewport(new Rect2f(0f, 0f, VehicleGarageScreen.SCENE_WIDTH,
                 VehicleGarageScreen.SCENE_HEIGHT));
-        modal.setOpen(true);
+        screen.openModal(modal);
         modal.layoutContent();
-        screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
     }
 
     void close() {
-        modal.setOpen(false);
-        screen.overlayManager().remove(modal);
+        screen.closeModal(modal);
     }
 
     void update(GuiStatePayload state) {

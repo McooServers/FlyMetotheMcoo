@@ -27,7 +27,6 @@ import dev.hiore.components.OreSlider;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreToggle;
 import dev.hiore.components.OreWidget;
-import dev.hiore.components.OverlayManager;
 import dev.hiore.components.SliderMode;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
@@ -49,8 +48,8 @@ import java.util.Objects;
  */
 final class VehicleAppearanceModal {
     static final float WIDTH = 680f;
-    static final float HEIGHT = 380f;
-    static final float CONTENT_HEIGHT = HEIGHT - 20f;
+    static final float HEIGHT = 390f;
+    static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
 
     static final float LEFT_X = 10f;
     static final float LEFT_WIDTH = 342f;
@@ -75,8 +74,8 @@ final class VehicleAppearanceModal {
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
     private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
     private static final int TAB_BG = MoonlightTheme.BG_SUNKEN;
-    private static final int TAB_ACTIVE_BG = 0x3638BDF8;
-    private static final int TAB_HOVER_BG = 0x22BBCFE5;
+    private static final int TAB_ACTIVE_BG = MoonlightTheme.ACCENT_TITANIUM;
+    private static final int TAB_HOVER_BG = 0x22FFFFFF;
     private static final int ACCENT_GREEN = MoonlightTheme.TELEMETRY_GREEN;
     private static final int ACCENT_AMBER = MoonlightTheme.TELEMETRY_AMBER;
     private static final int ACCENT_CYAN = MoonlightTheme.ACCENT_CYAN;
@@ -170,8 +169,11 @@ final class VehicleAppearanceModal {
         content.addChild(shellMounted.root());
         shell.sync(shellMounted.tree());
 
-        this.modal = new OreModal(context, new LiteralText(buildModalTitle(def)),
-                content, WIDTH, HEIGHT);
+        String title = buildModalTitle(def);
+        StudioModalFrame frame = new StudioModalFrame(context, title, content,
+                WIDTH, HEIGHT, this::close);
+        this.modal = new OreModal(context, new LiteralText(title), frame, WIDTH, HEIGHT);
+        modal.setShowHeader(false);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(screen::onModalClosed);
 
@@ -225,14 +227,12 @@ final class VehicleAppearanceModal {
     }
 
     void open() {
-        modal.setOpen(true);
-        screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        screen.openModal(modal);
     }
 
     void close() {
         releaseTextFocus();
-        modal.setOpen(false);
-        screen.overlayManager().remove(modal);
+        screen.closeModal(modal);
     }
 
     private void releaseTextFocus() {
@@ -975,9 +975,11 @@ final class VehicleAppearanceModal {
                 boolean hover = i == hovered;
                 boolean dim = (i == TAB_SMOKE && !isAir()) || (i == TAB_AMBIENT && isAir());
                 int bg = active ? TAB_ACTIVE_BG : hover ? TAB_HOVER_BG : TAB_BG;
-                ctx.submitSdfRect(rect(tx, y, w, h), bg, 6f, 0f);
-                ctx.submitSdfRect(rect(tx, y, w, h), active ? 0x9938BDF8 : CARD_BORDER, 6f, 1f);
-                int textColor = dim ? TEXT_DISABLED : active ? TEXT_PRIMARY : TEXT_SECONDARY;
+                ctx.submitSdfRect(rect(tx, y, w, h), bg, h * 0.5f, 0f);
+                ctx.submitSdfRect(rect(tx, y, w, h),
+                        active ? TAB_ACTIVE_BG : CARD_BORDER, h * 0.5f, 1f);
+                int textColor = dim ? TEXT_DISABLED
+                        : active ? MoonlightTheme.TEXT_ON_TITANIUM : TEXT_SECONDARY;
                 textCentered(ctx, labels[i], tx + w * 0.5f, y + 4f, TypeRole.CAPTION, textColor);
             }
         }

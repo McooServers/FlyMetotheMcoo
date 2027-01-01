@@ -32,17 +32,48 @@ public final class GarageGameObjectRenderer implements IGameObjectRenderer {
 
     private GuiGraphicsExtractor extractor;
     private float partialTick;
+    private boolean blurredThisFrame;
     private String cachedTitleText;
     private Component cachedTitleComponent;
 
     public void bind(GuiGraphicsExtractor extractor, float partialTick) {
         this.extractor = extractor;
         this.partialTick = partialTick;
+        this.blurredThisFrame = false;
     }
 
     public void unbind() {
         this.extractor = null;
         this.partialTick = 0f;
+        this.blurredThisFrame = false;
+    }
+
+    /** Records that the screen background already executed this frame's single GPU blur pass. */
+    public void markFrameBlurred() {
+        this.blurredThisFrame = true;
+    }
+
+    /**
+     * Blurs everything rendered so far (live world + primary garage + lower modals) once per frame
+     * and paints a seamless edge-to-edge full-screen scrim in identity GUI coordinates.
+     */
+    public void blurBeforeModal(int fullScreenScrimArgb) {
+        if (extractor == null) {
+            return;
+        }
+        if (!blurredThisFrame) {
+            extractor.nextStratum();
+            extractor.blurBeforeThisStratum();
+            blurredThisFrame = true;
+        }
+        Matrix3x2fStack pose = extractor.pose();
+        pose.pushMatrix();
+        try {
+            pose.identity();
+            extractor.fill(0, 0, extractor.guiWidth(), extractor.guiHeight(), fullScreenScrimArgb);
+        } finally {
+            pose.popMatrix();
+        }
     }
 
     @Override

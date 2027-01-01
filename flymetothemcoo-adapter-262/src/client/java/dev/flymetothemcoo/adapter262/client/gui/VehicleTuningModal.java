@@ -33,7 +33,6 @@ import dev.hiore.components.OreModal;
 import dev.hiore.components.OreSlider;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreWidget;
-import dev.hiore.components.OverlayManager;
 import dev.hiore.components.SliderMode;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
@@ -57,8 +56,8 @@ import net.minecraft.client.Minecraft;
  */
 final class VehicleTuningModal {
     static final float WIDTH = 680f;
-    static final float HEIGHT = 380f;
-    static final float CONTENT_HEIGHT = HEIGHT - 20f;
+    static final float HEIGHT = 390f;
+    static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
 
     static final float LEFT_X = 10f;
     static final float LEFT_WIDTH = 342f;
@@ -212,12 +211,6 @@ final class VehicleTuningModal {
         applyButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.tuning.apply", "应用保存")),
                 this::applyTuning);
-        placeActionButtons();
-        content.addChild(resetButton);
-        content.addChild(importButton);
-        content.addChild(exportButton);
-        content.addChild(applyButton);
-
         TuningWorkshopShellAotScene shell = new TuningWorkshopShellAotScene(
                 () -> buildModalTitle(def))
                 .slot("left-column", ctx -> leftColumn)
@@ -229,8 +222,17 @@ final class VehicleTuningModal {
         content.addChild(shellMounted.root());
         shell.sync(shellMounted.tree());
 
-        this.modal = new OreModal(context, new LiteralText(buildModalTitle(def)),
-                content, WIDTH, HEIGHT);
+        placeActionButtons();
+        content.addChild(resetButton);
+        content.addChild(importButton);
+        content.addChild(exportButton);
+        content.addChild(applyButton);
+
+        String title = buildModalTitle(def);
+        StudioModalFrame frame = new StudioModalFrame(context, title, content,
+                WIDTH, HEIGHT, this::close);
+        this.modal = new OreModal(context, new LiteralText(title), frame, WIDTH, HEIGHT);
+        modal.setShowHeader(false);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(screen::onModalClosed);
 
@@ -252,16 +254,14 @@ final class VehicleTuningModal {
     }
 
     void open() {
-        modal.setOpen(true);
-        screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        screen.openModal(modal);
     }
 
     void close() {
         if (presetNameField != null) {
             presetNameField.setFocused(false);
         }
-        modal.setOpen(false);
-        screen.overlayManager().remove(modal);
+        screen.closeModal(modal);
     }
 
     /** Server snapshot refresh; never called by GUI {@code tick()}. */
@@ -1427,12 +1427,13 @@ final class VehicleTuningModal {
             for (int i = 0; i < count; i++) {
                 float tx = x + i * (tabW + gap);
                 boolean active = i == activeIdx;
-                int bg = active ? 0x3638BDF8 : (i == hovered ? 0x22BBCFE5 : MoonlightTheme.BG_SUNKEN);
-                int border = active ? 0x9938BDF8 : MoonlightTheme.BORDER_SUBTLE;
-                ctx.submitSdfRect(rect(tx, y, tabW, h), bg, 6f, 0f);
-                ctx.submitSdfRect(rect(tx, y, tabW, h), border, 6f, 1f);
+                int bg = active ? MoonlightTheme.ACCENT_TITANIUM
+                        : (i == hovered ? 0x22FFFFFF : MoonlightTheme.BG_SUNKEN);
+                int border = active ? MoonlightTheme.ACCENT_TITANIUM : MoonlightTheme.BORDER_SUBTLE;
+                ctx.submitSdfRect(rect(tx, y, tabW, h), bg, h * 0.5f, 0f);
+                ctx.submitSdfRect(rect(tx, y, tabW, h), border, h * 0.5f, 1f);
                 textCentered(ctx, labels[i], tx + tabW * 0.5f, y + 4f, TypeRole.CAPTION,
-                        active ? MoonlightTheme.ACCENT_CYAN_SOFT : MoonlightTheme.TEXT_SECONDARY);
+                        active ? MoonlightTheme.TEXT_ON_TITANIUM : MoonlightTheme.TEXT_SECONDARY);
             }
         }
     }

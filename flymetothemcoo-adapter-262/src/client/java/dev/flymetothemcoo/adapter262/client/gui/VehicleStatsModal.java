@@ -14,7 +14,6 @@ import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreModal;
-import dev.hiore.components.OverlayManager;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.geom.Insets;
 import dev.hiore.theme.TypeRole;
@@ -29,8 +28,8 @@ import java.util.Locale;
  */
 final class VehicleStatsModal {
     static final float WIDTH = 480f;
-    static final float HEIGHT = 248f;
-    static final float CONTENT_HEIGHT = HEIGHT - 20f;
+    static final float HEIGHT = 258f;
+    static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
     private static final float RADAR_W = 204f;
     private static final float RADAR_H = 180f;
 
@@ -132,9 +131,11 @@ final class VehicleStatsModal {
         this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, CONTENT_HEIGHT,
                 new Insets(0f, 0f, 0f, 0f), 0f);
         this.aotScene.sync(mounted.tree());
-        this.modal = new OreModal(context,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.stats.title", "载具统计")),
-                mounted.root(), WIDTH, HEIGHT);
+        String title = GarageTexts.tr("flymetothemcoo.gui.stats.title", "载具统计");
+        StudioModalFrame frame = new StudioModalFrame(context, title, mounted.root(),
+                WIDTH, HEIGHT, this::close);
+        this.modal = new OreModal(context, new LiteralText(title), frame, WIDTH, HEIGHT);
+        modal.setShowHeader(false);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(screen::onModalClosed);
     }
@@ -144,13 +145,11 @@ final class VehicleStatsModal {
     }
 
     void open() {
-        modal.setOpen(true);
-        screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        screen.openModal(modal);
     }
 
     void close() {
-        modal.setOpen(false);
-        screen.overlayManager().remove(modal);
+        screen.closeModal(modal);
     }
 
     void update(GuiStatePayload state) {
@@ -374,7 +373,7 @@ final class VehicleStatsModal {
             String badge = ground
                     ? GarageTexts.tr("flymetothemcoo.gui.filter.ground", "地面载具")
                     : GarageTexts.tr("flymetothemcoo.gui.filter.air", "飞行载具");
-            int color = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.ACCENT_CYAN;
+            int color = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.TELEMETRY_SILVER;
             float bw = Math.min(bounds().width(), textWidth(badge, TypeRole.CAPTION) + 12f);
             float bx = bounds().right() - bw;
             float by = bounds().y() + (bounds().height() - 14f) * 0.5f;
@@ -385,8 +384,8 @@ final class VehicleStatsModal {
     }
 
     private static final class RadarPanel extends GarageWidget {
-        private static final int GRID_COLOR = 0x2ABBCFE5;
-        private static final int SPOKE_COLOR = 0x33BBCFE5;
+        private static final int GRID_COLOR = 0x1AFFFFFF;
+        private static final int SPOKE_COLOR = 0x22FFFFFF;
         private static final int STOCK_COLOR = 0xE0CBD5E1;
         private static final int TUNED_COLOR = MoonlightTheme.TELEMETRY_GREEN;
         private static final int TUNED_FILL = 0x364ADE80;

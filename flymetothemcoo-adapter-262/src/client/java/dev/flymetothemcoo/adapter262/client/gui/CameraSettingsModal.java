@@ -12,7 +12,6 @@ import dev.hiore.components.OreKeybind;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreToggle;
-import dev.hiore.components.OverlayManager;
 import dev.hiore.core.geom.Insets;
 import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
@@ -29,8 +28,8 @@ import net.minecraft.client.KeyMapping;
  */
 final class CameraSettingsModal {
     static final float WIDTH = 360f;
-    static final float HEIGHT = 316f;
-    static final float CONTENT_HEIGHT = HEIGHT - 20f;
+    static final float HEIGHT = 328f;
+    static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
     private static final float TOGGLES_W = 320f;
     private static final float ROW_STEP = 21f;
     private static final float ROW_HEIGHT = 15f;
@@ -120,10 +119,11 @@ final class CameraSettingsModal {
                 .slot("camera-keybind", ctx -> cameraKeybind);
         this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, CONTENT_HEIGHT,
                 new Insets(0f, 0f, 0f, 0f), 0f);
-        this.modal = new OreModal(context,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.camera.title",
-                        "摄像机高级设置")),
-                mounted.root(), WIDTH, HEIGHT);
+        String title = GarageTexts.tr("flymetothemcoo.gui.camera.title", "摄像机高级设置");
+        StudioModalFrame frame = new StudioModalFrame(context, title, mounted.root(),
+                WIDTH, HEIGHT, this::close);
+        this.modal = new OreModal(context, new LiteralText(title), frame, WIDTH, HEIGHT);
+        modal.setShowHeader(false);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(this::onClosed);
         refresh();
@@ -138,13 +138,11 @@ final class CameraSettingsModal {
     }
 
     void open() {
-        modal.setOpen(true);
-        screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        screen.openModal(modal);
     }
 
     void close() {
-        modal.setOpen(false);
-        screen.overlayManager().remove(modal);
+        screen.closeModal(modal);
     }
 
     boolean isCapturingKeybind() {

@@ -16,7 +16,6 @@ import dev.hiore.components.OreButton;
 import dev.hiore.components.OreItemSlot;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreWidget;
-import dev.hiore.components.OverlayManager;
 import dev.hiore.components.SlotStyle;
 import dev.hiore.core.geom.Insets;
 import dev.hiore.layout.LayoutStyle;
@@ -37,7 +36,7 @@ import org.lwjgl.glfw.GLFW;
  */
 final class VehicleMaintenanceModal {
     static final float WIDTH = 400f;
-    static final float HEIGHT = 268f;
+    static final float HEIGHT = 278f;
     static final float SLOT_SIZE = 22f;
     static final float SLOT_PITCH = 26f;
     static final float SLOT_TRAY_WIDTH = 268f;
@@ -46,7 +45,7 @@ final class VehicleMaintenanceModal {
     private static final float GAUGE_H = 76f;
 
     static float contentBottom() {
-        return HEIGHT - 20f;
+        return HEIGHT - StudioModalFrame.HEADER_HEIGHT;
     }
 
     /** 0.4 s hold before repeating; a quick click keeps the original single-refuel behavior. */
@@ -165,9 +164,11 @@ final class VehicleMaintenanceModal {
                 .slot("refuel-action", ctx -> refuelButton);
         this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, contentBottom(),
                 new Insets(0f, 0f, 0f, 0f), 0f);
-        this.modal = new OreModal(context,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.title", "载具维护")),
-                mounted.root(), WIDTH, HEIGHT);
+        String title = GarageTexts.tr("flymetothemcoo.gui.maintenance.title", "载具维护");
+        StudioModalFrame frame = new StudioModalFrame(context, title, mounted.root(),
+                WIDTH, HEIGHT, this::close);
+        this.modal = new OreModal(context, new LiteralText(title), frame, WIDTH, HEIGHT);
+        modal.setShowHeader(false);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(screen::onModalClosed);
         rebuild();
@@ -178,14 +179,12 @@ final class VehicleMaintenanceModal {
     }
 
     void open() {
-        modal.setOpen(true);
-        screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        screen.openModal(modal);
     }
 
     void close() {
         stopRefuelHold();
-        modal.setOpen(false);
-        screen.overlayManager().remove(modal);
+        screen.closeModal(modal);
     }
 
     /**

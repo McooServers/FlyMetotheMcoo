@@ -9,23 +9,23 @@ import dev.hiore.theme.TypeRole;
 import java.util.function.IntConsumer;
 
 /**
- * Frameless floating top navigation bar for the {@code 880×495} Moonlight showroom canvas.
+ * Frameless Obsidian Acrylic floating top bar for the {@code 880×495} showroom canvas.
  *
- * <p>Replaces the legacy opaque window title bar and tab strip with three independent frosted
- * glass islands hovering directly over the GPU-blurred live world: brand pill, centered tab
- * pill strip ({@code 展厅} / {@code 设置} / {@code 关于}) and circular utility buttons.</p>
+ * <p>Left brand capsule hugs its measured title width with symmetric padding; center capsule uses
+ * inverted Titanium White for the active tab; right circular buttons open HiOre Mod Center and
+ * close the screen using crisp anti-aliased SDF glyphs.</p>
  */
 final class GarageTopBar extends GarageWidget {
     static final float BAR_Y = 8f;
     static final float BAR_HEIGHT = 36f;
 
+    private static final String BRAND_NAME = "Fly Me to the Mcoo";
     private static final float BRAND_X = 14f;
-    private static final float BRAND_W = 198f;
     private static final float PILL_H = 34f;
     private static final float PILL_RADIUS = 17f;
 
-    private static final float TABS_X = 298f;
-    private static final float TABS_W = 284f;
+    private static final float TABS_X = 304f;
+    private static final float TABS_W = 272f;
     private static final float TAB_PAD = 4f;
     private static final float TAB_GAP = 4f;
     private static final float TAB_W = (TABS_W - TAB_PAD * 2f - TAB_GAP * 2f) / 3f;
@@ -33,7 +33,7 @@ final class GarageTopBar extends GarageWidget {
 
     private static final float UTIL_SIZE = 32f;
     private static final float UTIL_Y = 1f;
-    private static final float SWITCHER_X = 794f;
+    private static final float HUB_X = 794f;
     private static final float CLOSE_X = 834f;
 
     private static final IconKey[] TAB_ICONS = {
@@ -42,7 +42,7 @@ final class GarageTopBar extends GarageWidget {
 
     private int current;
     private int hoveredTab = -1;
-    private boolean hoverSwitcher;
+    private boolean hoverHub;
     private boolean hoverClose;
     private IntConsumer onSelect;
     private Runnable onOpenSwitcher;
@@ -96,7 +96,7 @@ final class GarageTopBar extends GarageWidget {
         super.setHovered(hovered);
         if (!hovered) {
             hoveredTab = -1;
-            hoverSwitcher = false;
+            hoverHub = false;
             hoverClose = false;
         }
     }
@@ -105,7 +105,7 @@ final class GarageTopBar extends GarageWidget {
     public boolean pointerMove(float x, float y) {
         int hit = hitTarget(x, y);
         hoveredTab = (hit >= 0 && hit < 3) ? hit : -1;
-        hoverSwitcher = hit == 10;
+        hoverHub = hit == 10;
         hoverClose = hit == 11;
         return false;
     }
@@ -160,7 +160,7 @@ final class GarageTopBar extends GarageWidget {
             }
         }
         if (ly >= UTIL_Y && ly <= UTIL_Y + UTIL_SIZE) {
-            if (lx >= SWITCHER_X && lx <= SWITCHER_X + UTIL_SIZE) {
+            if (lx >= HUB_X && lx <= HUB_X + UTIL_SIZE) {
                 return 10;
             }
             if (lx >= CLOSE_X && lx <= CLOSE_X + UTIL_SIZE) {
@@ -175,17 +175,19 @@ final class GarageTopBar extends GarageWidget {
         float bx = bounds().x();
         float by = bounds().y();
 
-        // 1) Left floating brand pill
-        ctx.submitSdfRect(rect(bx + BRAND_X, by, BRAND_W, PILL_H),
+        // 1) Left brand pill — tightly hugs measured text with symmetric padding (no trailing void).
+        float nameW = textWidth(BRAND_NAME, TypeRole.BODY);
+        float brandW = 10f + 18f + 7f + nameW + 14f;
+        ctx.submitSdfRect(rect(bx + BRAND_X, by, brandW, PILL_H),
                 MoonlightTheme.BG_GLASS, PILL_RADIUS, 0f);
-        ctx.submitSdfRect(rect(bx + BRAND_X, by, BRAND_W, PILL_H),
+        ctx.submitSdfRect(rect(bx + BRAND_X, by, brandW, PILL_H),
                 MoonlightTheme.BORDER_GLASS, PILL_RADIUS, 1f);
-        GarageBrandLogo.draw(ctx, bx + BRAND_X + 10f, by + 7f, 20f);
-        text(ctx, "Fly Me to the Mcoo", bx + BRAND_X + 36f,
+        GarageBrandLogo.draw(ctx, bx + BRAND_X + 10f, by + 8f, 18f);
+        text(ctx, BRAND_NAME, bx + BRAND_X + 35f,
                 by + (PILL_H - TypeRole.BODY.lineHeight()) * 0.5f,
                 TypeRole.BODY, MoonlightTheme.TEXT_PRIMARY);
 
-        // 2) Center floating tab pill strip
+        // 2) Center floating tab pill strip — concentric inner capsule + inverted Titanium White active.
         ctx.submitSdfRect(rect(bx + TABS_X, by, TABS_W, PILL_H),
                 MoonlightTheme.BG_GLASS, PILL_RADIUS, 0f);
         ctx.submitSdfRect(rect(bx + TABS_X, by, TABS_W, PILL_H),
@@ -197,15 +199,13 @@ final class GarageTopBar extends GarageWidget {
             boolean hovered = i == hoveredTab && !active;
             if (active) {
                 ctx.submitSdfRect(rect(tx, ty, TAB_W, TAB_H),
-                        0x3838BDF8, TAB_H * 0.5f, 0f);
-                ctx.submitSdfRect(rect(tx, ty, TAB_W, TAB_H),
-                        0x9038BDF8, TAB_H * 0.5f, 1f);
+                        MoonlightTheme.ACCENT_TITANIUM, TAB_H * 0.5f, 0f);
             } else if (hovered) {
                 ctx.submitSdfRect(rect(tx, ty, TAB_W, TAB_H),
-                        0x1FBBCFE5, TAB_H * 0.5f, 0f);
+                        0x1EFFFFFF, TAB_H * 0.5f, 0f);
             }
             String label = tabLabel(i);
-            int tint = active ? MoonlightTheme.ACCENT_CYAN_SOFT
+            int tint = active ? MoonlightTheme.TEXT_ON_TITANIUM
                     : hovered ? MoonlightTheme.TEXT_PRIMARY : MoonlightTheme.TEXT_SECONDARY;
             float iconSize = 12f;
             float gap = 5f;
@@ -217,36 +217,50 @@ final class GarageTopBar extends GarageWidget {
                     ty + (TAB_H - TypeRole.BODY.lineHeight()) * 0.5f, TypeRole.BODY, tint);
         }
 
-        // 3) Right circular utility buttons (HiOre cross-mod switcher + Close)
-        drawCircleButton(ctx, bx + SWITCHER_X, by + UTIL_Y, hoverSwitcher, false);
-        GarageIcons.draw(ctx, GarageIcons.TRANSFER, bx + SWITCHER_X + 9f, by + UTIL_Y + 9f, 14f,
-                hoverSwitcher ? MoonlightTheme.ACCENT_CYAN_SOFT : MoonlightTheme.TEXT_SECONDARY);
+        // 3) Right circular utility buttons (HiOre Mod Center + Close)
+        drawCircleButton(ctx, bx + HUB_X, by + UTIL_Y, hoverHub, false);
+        GarageIcons.draw(ctx, GarageIcons.CATALOG, bx + HUB_X + 9.5f, by + UTIL_Y + 9.5f, 13f,
+                hoverHub ? MoonlightTheme.TEXT_PRIMARY : MoonlightTheme.TEXT_SECONDARY);
+        if (hoverHub) {
+            drawTooltip(ctx, bx + HUB_X + UTIL_SIZE * 0.5f, by + UTIL_Y + UTIL_SIZE + 5f,
+                    GarageTexts.tr("flymetothemcoo.gui.topbar.mod_hub", "模组中心"));
+        }
 
         drawCircleButton(ctx, bx + CLOSE_X, by + UTIL_Y, hoverClose, true);
-        float cx = bx + CLOSE_X + 11f;
-        float cy = by + UTIL_Y + 11f;
+        float cx = bx + CLOSE_X + 11.5f;
+        float cy = by + UTIL_Y + 11.5f;
         int closeColor = hoverClose ? 0xFFFFFFFF : MoonlightTheme.TEXT_SECONDARY;
         closeX[0] = cx;
         closeY[0] = cy;
-        closeX[1] = cx + 10f;
-        closeY[1] = cy + 10f;
-        ctx.submitPolyline(closeX, closeY, 2, closeColor, 1.8f, 0f, 0f);
-        closeX[0] = cx + 10f;
+        closeX[1] = cx + 9f;
+        closeY[1] = cy + 9f;
+        ctx.submitPolyline(closeX, closeY, 2, closeColor, 1.5f, 0f, 0f);
+        closeX[0] = cx + 9f;
         closeY[0] = cy;
         closeX[1] = cx;
-        closeY[1] = cy + 10f;
-        ctx.submitPolyline(closeX, closeY, 2, closeColor, 1.8f, 0f, 0f);
+        closeY[1] = cy + 9f;
+        ctx.submitPolyline(closeX, closeY, 2, closeColor, 1.5f, 0f, 0f);
     }
 
     private void drawCircleButton(IRenderContext ctx, float x, float y, boolean hovered,
                                   boolean closeStyle) {
         int bg = hovered
-                ? (closeStyle ? 0xCCDC2626 : 0xE81F293D)
+                ? (closeStyle ? 0xCCDC2626 : 0xCC2A2A32)
                 : MoonlightTheme.BG_GLASS;
         int border = hovered
-                ? (closeStyle ? 0xFFF87171 : MoonlightTheme.ACCENT_CYAN)
+                ? (closeStyle ? 0xFFF87171 : MoonlightTheme.BORDER_HOVER)
                 : MoonlightTheme.BORDER_GLASS;
         ctx.submitSdfRect(rect(x, y, UTIL_SIZE, UTIL_SIZE), bg, UTIL_SIZE * 0.5f, 0f);
         ctx.submitSdfRect(rect(x, y, UTIL_SIZE, UTIL_SIZE), border, UTIL_SIZE * 0.5f, 1f);
+    }
+
+    private void drawTooltip(IRenderContext ctx, float centerX, float top, String label) {
+        float w = textWidth(label, TypeRole.CAPTION) + 14f;
+        float h = 18f;
+        float x = centerX - w * 0.5f;
+        ctx.submitSdfRect(rect(x, top, w, h), 0xE60E0E12, 9f, 0f);
+        ctx.submitSdfRect(rect(x, top, w, h), MoonlightTheme.BORDER_GLASS, 9f, 1f);
+        textCentered(ctx, label, centerX, top + (h - TypeRole.CAPTION.lineHeight()) * 0.5f,
+                TypeRole.CAPTION, MoonlightTheme.TEXT_PRIMARY);
     }
 }

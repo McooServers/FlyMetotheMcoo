@@ -19,6 +19,9 @@ import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.IconKey;
+import dev.hiore.components.LabelOverflow;
+import dev.hiore.components.LiteralText;
+import dev.hiore.components.OreLabel;
 import dev.hiore.components.SvgDocument;
 import dev.hiore.components.platform.IClipboard;
 import dev.hiore.components.platform.IKeybindBridge;
@@ -28,11 +31,17 @@ import dev.hiore.components.platform.ITextSource;
 import dev.hiore.components.platform.ITimeSource;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.geom.Insets;
+import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonAppearance;
+import dev.hiore.theme.ButtonVariant;
+import dev.hiore.theme.ColorRole;
+import dev.hiore.theme.ControlState;
 import dev.hiore.theme.FormAppearance;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
+import dev.hiore.theme.Radius;
 import dev.hiore.theme.ToggleAppearance;
+import dev.hiore.theme.TypeRole;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -140,7 +149,7 @@ class GarageLayoutTest {
     @Test
     void maintenanceModalRestoresOriginalSizeAndUsesAnIconEntry() {
         assertEquals(400f, VehicleMaintenanceModal.WIDTH);
-        assertEquals(268f, VehicleMaintenanceModal.HEIGHT);
+        assertEquals(278f, VehicleMaintenanceModal.HEIGHT);
         assertEquals(248f, VehicleMaintenanceModal.contentBottom());
         assertEquals(10, VehicleMaintenanceModal.MAX_SINGLE_ROW_MATERIALS);
         assertTrue(VehicleMaintenanceModal.WIDTH < 800f && VehicleMaintenanceModal.HEIGHT < 450f,
@@ -156,7 +165,7 @@ class GarageLayoutTest {
     @Test
     void tuningModalUsesStandaloneWorkshopLayoutWithoutOreScrollPane() {
         assertEquals(680f, VehicleTuningModal.WIDTH);
-        assertEquals(380f, VehicleTuningModal.HEIGHT);
+        assertEquals(390f, VehicleTuningModal.HEIGHT);
         assertEquals(360f, VehicleTuningModal.CONTENT_HEIGHT);
         assertTrue(VehicleTuningModal.LEFT_X + VehicleTuningModal.LEFT_WIDTH
                         < VehicleTuningModal.DIVIDER_X,
@@ -195,9 +204,9 @@ class GarageLayoutTest {
         assertTrue(WarehouseTabBuilder.CARD_Y + WarehouseTabBuilder.CARD_H <= ShowroomDock.DOCK_Y,
                 "right telemetry card must clear the bottom floating action dock");
 
-        // Sister 680x380 appearance workshop invariants.
+        // Sister 680x390 appearance workshop invariants.
         assertEquals(680f, VehicleAppearanceModal.WIDTH);
-        assertEquals(380f, VehicleAppearanceModal.HEIGHT);
+        assertEquals(390f, VehicleAppearanceModal.HEIGHT);
         assertNoOreScrollPane(VehicleAppearanceModal.class);
         assertEquals(0x38BDF8, VehicleAppearanceModal.parseHexColor("#38bdf8"));
         assertEquals(0xFF00AA, VehicleAppearanceModal.parseHexColor("FF00AA"));
@@ -338,7 +347,8 @@ class GarageLayoutTest {
                 "VehicleMaintenanceModal.java", "VehicleUnlockModal.java",
                 "MoonlightArcGauge.java", "GarageTopBar.java",
                 "ShowroomDock.java", "CameraSettingsModal.java",
-                "VehicleCardWidget.java")) {
+                "VehicleCardWidget.java", "StudioModalFrame.java",
+                "StudioSegmentedPills.java", "ModalBlurOverlay.java")) {
             for (String line : Files.readAllLines(guiDir.resolve(file))) {
                 String trimmed = line.trim();
                 if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
@@ -365,6 +375,46 @@ class GarageLayoutTest {
                 "garage screen must enable MC 26.2 native GPU Gaussian blur background");
         assertTrue(text.contains(".withTransparentRoot()"),
                 "garage screen must use a frameless transparent scene root");
+        assertTrue(text.contains("HiOreModHubScreen.open(this)"),
+                "top-right utility button must open HiOre Mod Center directly (Issue 22 #9)");
+        assertTrue(text.contains("ModalBlurOverlay"),
+                "secondary modals must render behind a full-screen GPU blur overlay (Issue 22 #3)");
+    }
+
+    @Test
+    void issue22RegressionsAreLockedIn() {
+        // 1) Obsidian Acrylic dark secondary buttons & concentric radii.
+        assertEquals(ColorRole.TEXT_PRIMARY,
+                MoonlightTheme.THEME.state(ButtonVariant.SECONDARY, ControlState.DEFAULT).text(),
+                "secondary buttons must use light text on dark acrylic surfaces");
+        assertTrue(MoonlightTheme.THEME.radius(Radius.LG) >= 14,
+                "concentric modal/card outer radius must be >= 14");
+
+        ComponentContext ctx = new ComponentContext(MoonlightTheme.THEME,
+                stub(ITextSource.class), stub(ITextMeasurer.class), stub(IClipboard.class),
+                stub(ISoundPlayer.class), stub(IKeybindBridge.class), stub(ITimeSource.class), null);
+
+        // 2) VuePageBridge must preserve explicit widths on ABSOLUTE OreLabels (Issue 22 #1).
+        OreLabel absLabel = new OreLabel(ctx, new LiteralText("HUD"), TypeRole.BODY,
+                LabelOverflow.ELLIPSIS, 140);
+        absLabel.style().position(LayoutStyle.Position.ABSOLUTE).width(140f);
+        VuePageBridge.normalizeFlexLabels(absLabel);
+        assertEquals(140f, absLabel.style().width(), 1.0E-4f,
+                "absolute-positioned labels inside Vue slots must keep their explicit width");
+
+        OreLabel flexLabel = new OreLabel(ctx, new LiteralText("Title"), TypeRole.BODY,
+                LabelOverflow.ELLIPSIS, 336);
+        VuePageBridge.normalizeFlexLabels(flexLabel);
+        assertTrue(Float.isNaN(flexLabel.style().width()),
+                "flex labels generated by Vue AOT must clear fixed 336px width");
+
+        // 3) Workshop right-hand panels must stay RELATIVE inside flex rows (Issue 22 #2).
+        TuningTelemetryPanel telemetry = new TuningTelemetryPanel(ctx);
+        assertEquals(LayoutStyle.Position.RELATIVE, telemetry.style().position(),
+                "TuningTelemetryPanel must stay RELATIVE so it never overlaps left sliders");
+        AppearancePreviewPanel preview = new AppearancePreviewPanel(ctx);
+        assertEquals(LayoutStyle.Position.RELATIVE, preview.style().position(),
+                "AppearancePreviewPanel must stay RELATIVE so it never overlaps left tabs");
     }
 
     @Test

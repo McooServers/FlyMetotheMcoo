@@ -14,10 +14,7 @@ import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
-import dev.hiore.components.OreSegmentedControl;
 import dev.hiore.components.OreTextField;
-import dev.hiore.components.Orientation;
-import dev.hiore.components.OverlayManager;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.anim.ScrollPhysics;
 import dev.hiore.core.geom.Insets;
@@ -36,8 +33,8 @@ import java.util.List;
  */
 final class VehicleListModal {
     static final float MODAL_W = 780f;
-    static final float MODAL_H = 430f;
-    static final float CONTENT_H = MODAL_H - 20f;
+    static final float MODAL_H = 442f;
+    static final float CONTENT_H = MODAL_H - StudioModalFrame.HEADER_HEIGHT;
     private static final int COLUMNS = 4;
     private static final float[] COLUMN_X = {12f, 196f, 380f, 564f};
     private static final float VIEWPORT_W = 756f;
@@ -61,7 +58,7 @@ final class VehicleListModal {
     private final ListViewport viewport;
     private final ScrollbarChrome scrollbar;
     private final OreTextField searchField;
-    private final OreSegmentedControl typeFilter;
+    private final StudioSegmentedPills typeFilter;
     private OreLabel emptyLabel;
     private int lastFilter;
     private String lastSearch = "";
@@ -74,17 +71,18 @@ final class VehicleListModal {
 
         this.searchField = GarageContext.newTextField(context, InputValidation.SEARCH, 64);
         this.searchField.setText(lastSearch);
+        this.searchField.setLeadingIcon(GarageIcons.SEARCH);
         this.searchField.setPlaceholder(new LiteralText(
                 GarageTexts.tr("flymetothemcoo.gui.search_placeholder", "搜索载具...")));
-        this.searchField.style().width(336f).height(20f).flexShrink(0f);
+        this.searchField.style().width(336f).height(24f).flexShrink(0f);
 
-        this.typeFilter = new OreSegmentedControl(context, Orientation.HORIZONTAL,
-                List.of(new LiteralText(GarageTexts.tr("flymetothemcoo.gui.filter.all", "全部")),
-                        new LiteralText(GarageTexts.tr("flymetothemcoo.gui.filter.air", "飞行")),
-                        new LiteralText(GarageTexts.tr("flymetothemcoo.gui.filter.ground", "地面")),
-                        new LiteralText(GarageTexts.tr("flymetothemcoo.gui.catalog.only_favorites", "收藏"))));
-        this.typeFilter.select(lastFilter);
-        this.typeFilter.style().width(292f).height(20f).flexShrink(0f);
+        this.typeFilter = new StudioSegmentedPills(context,
+                List.of(GarageTexts.tr("flymetothemcoo.gui.filter.all", "全部"),
+                        GarageTexts.tr("flymetothemcoo.gui.filter.air", "飞行"),
+                        GarageTexts.tr("flymetothemcoo.gui.filter.ground", "地面"),
+                        GarageTexts.tr("flymetothemcoo.gui.catalog.only_favorites", "收藏")),
+                lastFilter);
+        this.typeFilter.style().width(292f).height(24f).flexShrink(0f);
 
         this.listContent = new ListContent(context);
         this.viewport = new ListViewport(context);
@@ -103,13 +101,13 @@ final class VehicleListModal {
                 .slot("cards-viewport", ctx -> listContent);
         this.mounted = VuePageBridge.mount(aotScene.scene(), context, MODAL_W, CONTENT_H,
                 new Insets(0f, 0f, 0f, 0f), 0f);
-        this.modal = new OreModal(context,
-                new LiteralText(favoritesOnly
-                        ? GarageTexts.tr("flymetothemcoo.gui.favorites.title", "收藏载具列表")
-                        : GarageTexts.tr("flymetothemcoo.gui.list.title", "全部载具列表")),
-                mounted.root(), MODAL_W, MODAL_H);
-        modal.setShowHeader(true);
-        modal.setShowCloseButton(true);
+        String title = favoritesOnly
+                ? GarageTexts.tr("flymetothemcoo.gui.favorites.title", "收藏载具列表")
+                : GarageTexts.tr("flymetothemcoo.gui.list.title", "全部载具列表");
+        StudioModalFrame frame = new StudioModalFrame(context, title, mounted.root(),
+                MODAL_W, MODAL_H, this::close);
+        this.modal = new OreModal(context, new LiteralText(title), frame, MODAL_W, MODAL_H);
+        modal.setShowHeader(false);
         modal.setCloseOnBackdropClick(true);
         modal.setOnClose(screen::onListClosed);
         rebuildCards();
@@ -121,14 +119,12 @@ final class VehicleListModal {
 
     void open() {
         listContent.resetScroll();
-        modal.setOpen(true);
-        screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        screen.openModal(modal);
     }
 
     void close() {
         clearFocus();
-        modal.setOpen(false);
-        screen.overlayManager().remove(modal);
+        screen.closeModal(modal);
     }
 
     boolean isOpen() {

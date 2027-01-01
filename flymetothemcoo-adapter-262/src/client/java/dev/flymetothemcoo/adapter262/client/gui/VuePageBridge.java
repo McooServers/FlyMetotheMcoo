@@ -38,12 +38,14 @@ final class VuePageBridge {
     }
 
     /**
-     * HiOre's Vue AOT compiler emits a fixed {@code 336px} width on generated {@link OreLabel}
+     * HiOre's Vue AOT compiler emits a fixed {@code 336px} width on generated flex {@link OreLabel}
      * widgets. Clearing that width to {@code NaN} lets flex containers size and clip labels
-     * naturally inside narrower cards, modal headers and multi-column rows.
+     * naturally — while preserving explicit widths on {@code ABSOLUTE}-positioned labels inside
+     * custom slots (otherwise settings/keybind/slider labels collapse to 0px!).
      */
-    private static void normalizeFlexLabels(OreWidget widget) {
-        if (widget instanceof OreLabel) {
+    static void normalizeFlexLabels(OreWidget widget) {
+        if (widget instanceof OreLabel
+                && widget.style().position() != LayoutStyle.Position.ABSOLUTE) {
             widget.style().width(Float.NaN).flexShrink(1f);
         }
         for (OreWidget child : widget.children()) {

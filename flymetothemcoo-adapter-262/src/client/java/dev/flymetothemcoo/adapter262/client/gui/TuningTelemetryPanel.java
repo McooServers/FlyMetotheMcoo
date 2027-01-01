@@ -25,8 +25,8 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
     private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
     private static final int CHART_BG = MoonlightTheme.BG_SUNKEN;
-    private static final int GRID_COLOR = 0x22BBCFE5;
-    private static final int AXIS_COLOR = 0x48BBCFE5;
+    private static final int GRID_COLOR = 0x1AFFFFFF;
+    private static final int AXIS_COLOR = 0x33FFFFFF;
     private static final int STOCK_LINE = 0xFF8C93A1;
     private static final int TUNED_LINE = 0xFF4ADE80;
     private static final int TUNED_GLOW = 0x384ADE80;
@@ -38,10 +38,10 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final int ACCENT_SKY = 0xFF38BDF8;
     private static final int DELTA_GOOD = 0xFF4ADE80;
     private static final int DELTA_BAD = 0xFFF87171;
-    private static final int TAB_ACTIVE_BG = 0x3638BDF8;
-    private static final int TAB_HOVER_BG = 0x1FBBCFE5;
-    private static final int TOOLTIP_BG = 0xF00B0F1A;
-    private static final int TOOLTIP_BORDER = 0x60BBCFE5;
+    private static final int TAB_ACTIVE_BG = 0x28FFFFFF;
+    private static final int TAB_HOVER_BG = 0x22FFFFFF;
+    private static final int TOOLTIP_BG = 0xEE0E0E12;
+    private static final int TOOLTIP_BORDER = 0x33FFFFFF;
 
     private static final float CARD_W = 148f;
     private static final float CARD_H = 34f;
@@ -72,8 +72,9 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     TuningTelemetryPanel(ComponentContext context) {
         super(context);
-        style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(0f).top(0f).width(WIDTH).height(HEIGHT);
+        // Must stay RELATIVE so Vue flex <slot name="right-panel"/> places it beside leftColumn.
+        style().position(LayoutStyle.Position.RELATIVE)
+                .width(WIDTH).height(HEIGHT).flexShrink(0f);
     }
 
     void setSnapshot(TuningTelemetrySnapshot snapshot) {
@@ -419,7 +420,8 @@ final class TuningTelemetryPanel extends GarageWidget {
             float tx = x + i * (tabW + 4f);
             boolean active = i == activeChart;
             int bg = active ? TAB_ACTIVE_BG : (i == hoveredTab ? TAB_HOVER_BG : CARD_BG);
-            renderCard(ctx, tx, y, tabW, CHART_TAB_H, bg, active ? 0xFF4D5460 : CARD_BORDER);
+            renderCard(ctx, tx, y, tabW, CHART_TAB_H, bg,
+                    active ? MoonlightTheme.BORDER_HOVER : CARD_BORDER);
             if (active) {
                 ctx.submitSdfRect(rect(tx + 3f, y + CHART_TAB_H - 2f, tabW - 6f, 2f),
                         TUNED_LINE, 1f, 0f);

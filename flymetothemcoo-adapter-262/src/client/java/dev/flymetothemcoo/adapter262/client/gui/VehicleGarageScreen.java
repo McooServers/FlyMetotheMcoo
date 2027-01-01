@@ -28,10 +28,12 @@ import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.input.ModalInputGuard;
 import dev.hiore.adapter262.HiOreHost;
+import dev.hiore.adapter262.HiOreModHubScreen;
 import dev.hiore.adapter262.OreFonts;
 import dev.hiore.adapter262.OreGuiScale;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.OreModal;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.scene.SceneBuilder;
@@ -88,6 +90,7 @@ public final class VehicleGarageScreen extends Screen {
     private int lastLangGeneration;
     private int screenTick;
     private final ModalInputGuard modalCloseGuard = new ModalInputGuard();
+    private ModalBlurOverlay modalBlurOverlay;
 
     private VehicleListModal listModal;
     private VehicleUnlockModal unlockModal;
@@ -399,6 +402,54 @@ public final class VehicleGarageScreen extends Screen {
         return host.scene().tree().overlayManager();
     }
 
+    boolean hasOpenModal() {
+        return host != null && host.scene().tree().overlayManager().topModal() != null;
+    }
+
+    void openModal(OreModal modal) {
+        if (modal == null) {
+            return;
+        }
+        modal.setOpen(true);
+        overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        syncModalBlurOverlay();
+    }
+
+    void closeModal(OreModal modal) {
+        if (modal == null) {
+            return;
+        }
+        modal.setOpen(false);
+        overlayManager().remove(modal);
+        syncModalBlurOverlay();
+    }
+
+    private void syncModalBlurOverlay() {
+        if (host == null) {
+            return;
+        }
+        OverlayManager overlays = overlayManager();
+        if (modalBlurOverlay == null) {
+            modalBlurOverlay = new ModalBlurOverlay(garageContext.context());
+        }
+        overlays.remove(modalBlurOverlay);
+        List<OreWidget> modals = new java.util.ArrayList<>();
+        for (OreWidget w : overlays.overlays()) {
+            if (w instanceof OreModal m && m.isOpen()) {
+                modals.add(m);
+            }
+        }
+        if (modals.isEmpty()) {
+            return;
+        }
+        // Re-push the topmost modal after the blur stratum so GPU blur covers world + garage +
+        // any lower L1 modal while leaving the active top modal crisp and sharp.
+        OreWidget top = modals.get(modals.size() - 1);
+        overlays.remove(top);
+        overlays.push(modalBlurOverlay, OverlayManager.Layer.MODAL);
+        overlays.push(top, OverlayManager.Layer.MODAL);
+    }
+
     public void sendAction(int action, String defId, String instanceId, String itemId) {
         if (action != VehicleProtocol.ACTION_OPEN) {
             showNextResult = true;
@@ -454,6 +505,7 @@ public final class VehicleGarageScreen extends Screen {
         // We additionally refuse to open a stacked modal for two ticks, which covers the case
         // where HiOre has already removed the top modal before its MOUSE_UP finishes.
         modalCloseGuard.onModalClosed(screenTick, MODAL_CLOSE_GUARD_TICKS);
+        syncModalBlurOverlay();
     }
 
     public void onListClosed() {
@@ -697,9 +749,7 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     public void openModSwitcher() {
-        if (host != null) {
-            host.openModSwitcher(MOD_SWITCHER_ID);
-        }
+        HiOreModHubScreen.open(this);
     }
 
     @Override
@@ -708,7 +758,12 @@ public final class VehicleGarageScreen extends Screen {
         if (minecraft != null && minecraft.level == null) {
             extractPanorama(extractor, partialTick);
         }
-        extractor.blurBeforeThisStratum();
+        if (!hasOpenModal()) {
+            extractor.blurBeforeThisStratum();
+            if (garageContext != null) {
+                garageContext.gameObjectRenderer().markFrameBlurred();
+            }
+        }
         extractMenuBackground(extractor);
     }
 
@@ -791,13 +846,13 @@ public final class VehicleGarageScreen extends Screen {
                 int top = Math.round(y);
                 int boxWidth = Math.round(width);
                 int boxHeight = Math.round(height);
-                extractor.fill(left, top, left + boxWidth, top + boxHeight, 0xE80F111A);
-                int border = error ? 0xFFF87171 : 0xFF38BDF8;
+                extractor.fill(left, top, left + boxWidth, top + boxHeight, 0xCC121216);
+                int border = error ? 0xFFF87171 : 0x44FFFFFF;
                 extractor.fill(left, top, left + boxWidth, top + 1, border);
                 extractor.fill(left, top + boxHeight - 1, left + boxWidth, top + boxHeight, border);
                 extractor.fill(left, top, left + 1, top + boxHeight, border);
                 extractor.fill(left + boxWidth - 1, top, left + boxWidth, top + boxHeight, border);
-                int textColor = error ? 0xFFFCA5A5 : 0xFFFFFDF7;
+                int textColor = error ? 0xFFFCA5A5 : 0xFFF4F4F5;
                 for (int index = 0; index < lines.size(); index++) {
                     extractor.centeredText(font, lines.get(index), left + boxWidth / 2,
                             Math.round(y + 5f + index * LINE_HEIGHT), textColor);
