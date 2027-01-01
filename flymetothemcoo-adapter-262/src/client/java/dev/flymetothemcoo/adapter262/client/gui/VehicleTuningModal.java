@@ -56,7 +56,7 @@ import net.minecraft.client.Minecraft;
  */
 final class VehicleTuningModal {
     static final float WIDTH = 680f;
-    static final float HEIGHT = 390f;
+    static final float HEIGHT = 392f;
     static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
 
     static final float LEFT_X = 10f;
@@ -1427,11 +1427,13 @@ final class VehicleTuningModal {
             for (int i = 0; i < count; i++) {
                 float tx = x + i * (tabW + gap);
                 boolean active = i == activeIdx;
-                int bg = active ? MoonlightTheme.ACCENT_TITANIUM
-                        : (i == hovered ? 0x22FFFFFF : MoonlightTheme.BG_SUNKEN);
-                int border = active ? MoonlightTheme.ACCENT_TITANIUM : MoonlightTheme.BORDER_SUBTLE;
-                ctx.submitSdfRect(rect(tx, y, tabW, h), bg, h * 0.5f, 0f);
-                ctx.submitSdfRect(rect(tx, y, tabW, h), border, h * 0.5f, 1f);
+                if (active) {
+                    ctx.submitSdfRect(rect(tx, y, tabW, h),
+                            MoonlightTheme.ACCENT_TITANIUM, h * 0.5f, 0f);
+                } else {
+                    int bg = i == hovered ? 0x26FFFFFF : MoonlightTheme.BG_SUNKEN;
+                    ctx.submitSdfRect(rect(tx, y, tabW, h), bg, h * 0.5f, 0f);
+                }
                 textCentered(ctx, labels[i], tx + tabW * 0.5f, y + 4f, TypeRole.CAPTION,
                         active ? MoonlightTheme.TEXT_ON_TITANIUM : MoonlightTheme.TEXT_SECONDARY);
             }

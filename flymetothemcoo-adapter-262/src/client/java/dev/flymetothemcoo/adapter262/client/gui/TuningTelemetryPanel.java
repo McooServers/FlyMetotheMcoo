@@ -742,8 +742,8 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     private void renderCard(IRenderContext ctx, float x, float y, float w, float h,
                             int bg, int border) {
-        ctx.submitSdfRect(rect(x, y, w, h), bg, CARD_RADIUS, 0f);
         ctx.submitSdfRect(rect(x, y, w, h), border, CARD_RADIUS, 1f);
+        ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), bg, Math.max(0f, CARD_RADIUS - 1f), 0f);
     }
 
     private static int deltaColor(float delta, boolean higherIsBetter, float epsilon) {

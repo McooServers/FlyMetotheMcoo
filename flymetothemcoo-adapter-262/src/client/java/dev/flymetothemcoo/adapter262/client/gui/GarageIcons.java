@@ -83,9 +83,10 @@ final class GarageIcons {
                 + "<circle cx=\"7.8\" cy=\"11\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/>"
                 + "<circle cx=\"10.8\" cy=\"7.8\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/>"
                 + "<circle cx=\"15\" cy=\"8.2\" r=\"1.1\" fill=\"currentColor\" stroke=\"none\"/>"));
-        map.put(MAINTENANCE, svg("<path d=\"M14.7 6.3a4.5 4.5 0 0 0 5.6 5.6l-7.8 7.8"
-                + "a2.2 2.2 0 0 1-3.1-3.1l7.8-7.8a4.5 4.5 0 0 0-2.5-2.5z\"/>"
-                + "<line x1=\"14.7\" y1=\"6.3\" x2=\"17.7\" y2=\"9.3\"/>"));
+        map.put(MAINTENANCE, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" "
+                + "fill=\"currentColor\">"
+                + "<path d=\"M21.4 6.1a5.3 5.3 0 0 1-6.9 6.6l-7.2 7.2a2.2 2.2 0 1 1-3.1-3.1l7.2-7.2"
+                + "a5.3 5.3 0 0 1 6.6-6.9L15 5.7l3.3 3.3 3.1-2.9z\"/></svg>");
         map.put(STATS, svg("<polyline points=\"3,16 8,10.5 12.5,14 20.5,6\"/>"
                 + "<polyline points=\"15.5,6 20.5,6 20.5,11\"/>"
                 + "<line x1=\"3\" y1=\"20\" x2=\"21\" y2=\"20\"/>"));

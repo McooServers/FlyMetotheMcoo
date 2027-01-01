@@ -36,7 +36,7 @@ import org.lwjgl.glfw.GLFW;
  */
 final class VehicleMaintenanceModal {
     static final float WIDTH = 400f;
-    static final float HEIGHT = 278f;
+    static final float HEIGHT = 280f;
     static final float SLOT_SIZE = 22f;
     static final float SLOT_PITCH = 26f;
     static final float SLOT_TRAY_WIDTH = 268f;

@@ -185,6 +185,7 @@ public final class VehicleGarageScreen extends Screen {
         warehouseTab = null;
         activePage = buildPage(target);
         root.addChild(activePage);
+        keepTopBarOnTop();
         tab = target;
         topBar.setCurrent(target);
         ClientGuiState.setTab(target);
@@ -207,6 +208,15 @@ public final class VehicleGarageScreen extends Screen {
         warehouseTab = null;
         activePage = buildPage(tab);
         root.addChild(activePage);
+        keepTopBarOnTop();
+    }
+
+    /** Keeps {@code GarageTopBar} and its hover tooltips above page cards after tab rebuilds. */
+    private void keepTopBarOnTop() {
+        if (root != null && topBar != null) {
+            root.removeChild(topBar);
+            root.addChild(topBar);
+        }
     }
 
     public void updateState(GuiStatePayload payload) {

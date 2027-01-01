@@ -121,8 +121,9 @@ final class GarageStatusPanel extends GarageWidget {
         }
 
         // Title clipped cleanly to the left of the star icon.
-        float titleMax = Math.max(80f, w - 28f);
-        renderTitle(ctx, ClientPackLangOverlay.resolve(def.nameKey(), def.name()), x, y, titleMax);
+        float titleMax = Math.max(80f, w - 30f);
+        renderTitle(ctx, ClientPackLangOverlay.resolve(def.nameKey(), def.name()),
+                x + 1f, y, titleMax);
 
         // Favorite star pill top-right.
         float sx = bounds().right() - 22f;

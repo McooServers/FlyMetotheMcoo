@@ -8,12 +8,10 @@ import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.ControlSize;
-import dev.hiore.components.KeyConflictPolicy;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreBox;
 import dev.hiore.components.OreButton;
-import dev.hiore.components.OreKeybind;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreSlider;
 import dev.hiore.components.OreToggle;
@@ -42,8 +40,9 @@ import net.minecraft.client.KeyMapping;
  */
 final class SettingsTabBuilder {
     static final float PAGE_WIDTH = 880f;
-    static final float PAGE_HEIGHT = 435f;
-    private static final float COL_W = 242f;
+    static final float PAGE_HEIGHT = 432f;
+    static final float OUTER_MARGIN_X = GarageTopBar.MARGIN_X;
+    private static final float COL_W = 252f;
     private static final float KEYBIND_GAP = 8f;
     private static final float KEYBIND_CELL_W = (COL_W - KEYBIND_GAP) * 0.5f;
     private static final float KEYBIND_ROW_HEIGHT = 32f;
@@ -114,7 +113,7 @@ final class SettingsTabBuilder {
                 .slot("col2-body", ctx -> col2)
                 .slot("col3-body", ctx -> col3);
         VuePageBridge.Mounted mounted = VuePageBridge.mount(aotScene.scene(), context,
-                PAGE_WIDTH, PAGE_HEIGHT, new Insets(4f, 16f, 10f, 16f), 0f);
+                PAGE_WIDTH, PAGE_HEIGHT, new Insets(4f, OUTER_MARGIN_X, 12f, OUTER_MARGIN_X), 0f);
         mounted.root().style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(0f).top(52f).width(PAGE_WIDTH).height(PAGE_HEIGHT);
         aotScene.sync(mounted.tree());
@@ -312,7 +311,7 @@ final class SettingsTabBuilder {
             String fallback = index < KEYBIND_FALLBACKS.length
                     ? KEYBIND_FALLBACKS[index] : mapping.getName();
             label(box, GarageTexts.tr(mapping.getName(), fallback), x, y, KEYBIND_CELL_W);
-            OreKeybind widget = new OreKeybind(context, KeyConflictPolicy.WARN);
+            StudioKeybind widget = new StudioKeybind(context);
             widget.setKeyCode(VehicleKeyBindings.boundKeyCode(mapping));
             widget.setOnChanged(code -> {
                 VehicleKeyBindings.rebind(mapping, code);
@@ -396,6 +395,6 @@ final class SettingsTabBuilder {
         return String.format(java.util.Locale.ROOT, "%.2f", value) + "×";
     }
 
-    private record KeybindBinding(OreKeybind widget, KeyMapping mapping) {
+    private record KeybindBinding(StudioKeybind widget, KeyMapping mapping) {
     }
 }

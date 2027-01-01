@@ -35,7 +35,7 @@ import net.minecraft.world.item.ItemStack;
  */
 final class VehicleUnlockModal {
     static final float WIDTH = 360f;
-    static final float HEIGHT = 238f;
+    static final float HEIGHT = 240f;
     static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
     static final float MATERIAL_PITCH = 29f;
     static final float MATERIAL_SIZE = 22f;

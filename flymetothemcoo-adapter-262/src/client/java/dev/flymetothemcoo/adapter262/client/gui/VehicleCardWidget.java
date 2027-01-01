@@ -142,8 +142,9 @@ final class VehicleCardWidget extends GarageWidget {
 
         int bg = hovered ? 0xB8222228 : MoonlightTheme.BG_CARD;
         int border = hovered ? MoonlightTheme.BORDER_HOVER : MoonlightTheme.BORDER_GLASS;
-        ctx.submitSdfRect(rect(x, y, w, h), bg, MoonlightTheme.RADIUS_MD + 2f, 0f);
-        ctx.submitSdfRect(rect(x, y, w, h), border, MoonlightTheme.RADIUS_MD + 2f, 1f);
+        float r = MoonlightTheme.RADIUS_MD + 2f;
+        ctx.submitSdfRect(rect(x, y, w, h), border, r, 1f);
+        ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), bg, Math.max(0f, r - 1f), 0f);
 
         // Clean unobstructed enlarged 3D preview (zero background circle halo).
         previewRect.set(x + 4f, y + 20f, w - 8f, 92f);

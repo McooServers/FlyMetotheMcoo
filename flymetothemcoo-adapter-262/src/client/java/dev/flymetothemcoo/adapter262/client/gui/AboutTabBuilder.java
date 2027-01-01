@@ -76,7 +76,7 @@ final class AboutTabBuilder {
                 .slot("license-body", ctx -> new WrappedParagraph(ctx, license, CARD_TEXT_WIDTH))
                 .slot("credits-body", ctx -> new WrappedParagraph(ctx, credits, CARD_TEXT_WIDTH));
         this.mounted = VuePageBridge.mount(aotScene.scene(), context, PAGE_WIDTH, PAGE_HEIGHT,
-                new Insets(18f, 44f, 18f, 44f), 12f);
+                new Insets(12f, GarageTopBar.MARGIN_X, 12f, GarageTopBar.MARGIN_X), 12f);
         this.mounted.root().style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(0f).top(52f).width(PAGE_WIDTH).height(PAGE_HEIGHT);
         this.aotScene.sync(mounted.tree());

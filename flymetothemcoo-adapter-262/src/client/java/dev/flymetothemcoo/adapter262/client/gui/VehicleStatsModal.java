@@ -28,7 +28,7 @@ import java.util.Locale;
  */
 final class VehicleStatsModal {
     static final float WIDTH = 480f;
-    static final float HEIGHT = 258f;
+    static final float HEIGHT = 260f;
     static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
     private static final float RADAR_W = 204f;
     private static final float RADAR_H = 180f;
@@ -452,8 +452,8 @@ final class VehicleStatsModal {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BG_SUNKEN, 8f, 0f);
             ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BORDER_GLASS, 8f, 1f);
+            ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), MoonlightTheme.BG_SUNKEN, 7f, 0f);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.radar.title", "性能轮廓"),
                     x + 10f, y + 6f, TypeRole.CAPTION, MoonlightTheme.TEXT_PRIMARY);
 

@@ -48,7 +48,7 @@ import java.util.Objects;
  */
 final class VehicleAppearanceModal {
     static final float WIDTH = 680f;
-    static final float HEIGHT = 390f;
+    static final float HEIGHT = 392f;
     static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
 
     static final float LEFT_X = 10f;
@@ -974,10 +974,8 @@ final class VehicleAppearanceModal {
                 boolean active = i == activeTab;
                 boolean hover = i == hovered;
                 boolean dim = (i == TAB_SMOKE && !isAir()) || (i == TAB_AMBIENT && isAir());
-                int bg = active ? TAB_ACTIVE_BG : hover ? TAB_HOVER_BG : TAB_BG;
+                int bg = active ? TAB_ACTIVE_BG : hover ? 0x26FFFFFF : TAB_BG;
                 ctx.submitSdfRect(rect(tx, y, w, h), bg, h * 0.5f, 0f);
-                ctx.submitSdfRect(rect(tx, y, w, h),
-                        active ? TAB_ACTIVE_BG : CARD_BORDER, h * 0.5f, 1f);
                 int textColor = dim ? TEXT_DISABLED
                         : active ? MoonlightTheme.TEXT_ON_TITANIUM : TEXT_SECONDARY;
                 textCentered(ctx, labels[i], tx + w * 0.5f, y + 4f, TypeRole.CAPTION, textColor);

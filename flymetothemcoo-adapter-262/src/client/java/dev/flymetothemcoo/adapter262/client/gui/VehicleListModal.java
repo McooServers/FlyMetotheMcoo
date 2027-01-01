@@ -33,7 +33,7 @@ import java.util.List;
  */
 final class VehicleListModal {
     static final float MODAL_W = 780f;
-    static final float MODAL_H = 442f;
+    static final float MODAL_H = 444f;
     static final float CONTENT_H = MODAL_H - StudioModalFrame.HEADER_HEIGHT;
     private static final int COLUMNS = 4;
     private static final float[] COLUMN_X = {12f, 196f, 380f, 564f};

@@ -10,23 +10,24 @@ import dev.hiore.theme.TypeRole;
 /**
  * Centered unified full-capsule bottom Action Dock matching the top navigation bar.
  *
- * <p>Uses exact concentric geometry: outer capsule height {@code 44px} ({@code R=22}), padding
- * {@code 5px}, inner circular icon buttons {@code 34×34} ({@code R=17}). Hovering an icon displays
- * a crisp floating acrylic tooltip pill above the dock.</p>
+ * <p>Exact mathematical concentricity: outer capsule {@code 398×44} ({@code R=22}), uniform
+ * {@code 5px} padding on all four edges, inner circular buttons {@code 34×34} ({@code R=17}).
+ * Primary Summon CTA uses a single {@code border=0} Titanium White SDF pass so {@code ore_sdf.fsh}
+ * never darkens its fill.</p>
  */
 final class ShowroomDock extends GarageWidget {
-    static final float DOCK_W = 420f;
-    static final float DOCK_H = 44f;
+    static final float PAD = 5f;
+    static final float ICON_BTN = 34f;
+    static final float ICON_GAP = 6f;
+    static final float HERO_W = 136f;
+    static final float HERO_H = 34f;
+    static final float HERO_GAP = 12f;
+    static final float DOCK_W = PAD + (3 * ICON_BTN + 2 * ICON_GAP) + HERO_GAP
+            + HERO_W + HERO_GAP + (3 * ICON_BTN + 2 * ICON_GAP) + PAD;
+    static final float DOCK_H = PAD + ICON_BTN + PAD;
     static final float DOCK_X = (VehicleGarageScreen.SCENE_WIDTH - DOCK_W) * 0.5f;
     static final float DOCK_Y = 382f;
-
-    private static final float DOCK_RADIUS = 22f;
-    private static final float PAD = 5f;
-    private static final float ICON_BTN = 34f;
-    private static final float ICON_GAP = 6f;
-    private static final float HERO_W = 140f;
-    private static final float HERO_H = 34f;
-    private static final float HERO_GAP = 14f;
+    private static final float DOCK_RADIUS = DOCK_H * 0.5f;
 
     private static final int INDEX_CATALOG = 0;
     private static final int INDEX_FAVORITES = 1;
@@ -61,13 +62,13 @@ final class ShowroomDock extends GarageWidget {
         this.appearanceEnabled = appearanceEnabled;
     }
 
-    private float slotLeft(int index) {
+    static float slotLeft(int index) {
         float leftGroupW = 3 * ICON_BTN + 2 * ICON_GAP;
-        float heroLeft = (DOCK_W - HERO_W) * 0.5f;
+        float heroLeft = PAD + leftGroupW + HERO_GAP;
         return switch (index) {
-            case INDEX_CATALOG -> heroLeft - HERO_GAP - leftGroupW;
-            case INDEX_FAVORITES -> heroLeft - HERO_GAP - leftGroupW + (ICON_BTN + ICON_GAP);
-            case INDEX_STATS -> heroLeft - HERO_GAP - ICON_BTN;
+            case INDEX_CATALOG -> PAD;
+            case INDEX_FAVORITES -> PAD + ICON_BTN + ICON_GAP;
+            case INDEX_STATS -> PAD + 2 * (ICON_BTN + ICON_GAP);
             case INDEX_HERO -> heroLeft;
             case INDEX_TUNING -> heroLeft + HERO_W + HERO_GAP;
             case INDEX_APPEARANCE -> heroLeft + HERO_W + HERO_GAP + (ICON_BTN + ICON_GAP);
@@ -166,60 +167,64 @@ final class ShowroomDock extends GarageWidget {
         float bx = bounds().x();
         float by = bounds().y();
         ctx.submitSdfRect(rect(bx, by, DOCK_W, DOCK_H),
-                MoonlightTheme.BG_GLASS, DOCK_RADIUS, 0f);
-        ctx.submitSdfRect(rect(bx, by, DOCK_W, DOCK_H),
                 MoonlightTheme.BORDER_GLASS, DOCK_RADIUS, 1f);
+        ctx.submitSdfRect(rect(bx + 1f, by + 1f, DOCK_W - 2f, DOCK_H - 2f),
+                MoonlightTheme.BG_GLASS, DOCK_RADIUS - 1f, 0f);
 
-        drawIconPill(ctx, bx, by, INDEX_CATALOG, GarageIcons.CATALOG,
-                GarageTexts.tr("flymetothemcoo.gui.dock.catalog", "全部载具"),
-                MoonlightTheme.TEXT_PRIMARY);
+        drawIconPill(ctx, bx, by, INDEX_CATALOG, GarageIcons.CATALOG, MoonlightTheme.TEXT_PRIMARY);
         drawIconPill(ctx, bx, by, INDEX_FAVORITES, GarageIcons.STAR_FILLED,
-                GarageTexts.tr("flymetothemcoo.gui.dock.favorites", "收藏"),
                 MoonlightTheme.TELEMETRY_AMBER);
-        drawIconPill(ctx, bx, by, INDEX_STATS, GarageIcons.STATS,
-                GarageTexts.tr("flymetothemcoo.gui.dock.stats", "统计"),
-                MoonlightTheme.TEXT_PRIMARY);
+        drawIconPill(ctx, bx, by, INDEX_STATS, GarageIcons.STATS, MoonlightTheme.TEXT_PRIMARY);
 
         drawHero(ctx, bx, by);
 
-        drawIconPill(ctx, bx, by, INDEX_TUNING, GarageIcons.TUNING,
-                GarageTexts.tr("flymetothemcoo.gui.dock.tuning", "改装"),
-                MoonlightTheme.TEXT_PRIMARY);
+        drawIconPill(ctx, bx, by, INDEX_TUNING, GarageIcons.TUNING, MoonlightTheme.TEXT_PRIMARY);
         drawIconPill(ctx, bx, by, INDEX_APPEARANCE, GarageIcons.APPEARANCE,
-                GarageTexts.tr("flymetothemcoo.gui.dock.appearance", "幻化"),
                 MoonlightTheme.TEXT_PRIMARY);
         drawIconPill(ctx, bx, by, INDEX_MAINTENANCE, GarageIcons.MAINTENANCE,
-                GarageTexts.tr("flymetothemcoo.gui.dock.maintenance", "维护"),
                 MoonlightTheme.TEXT_PRIMARY);
     }
 
+    @Override
+    public void renderForeground(IRenderContext ctx) {
+        if (hovered < 0 || hovered == INDEX_HERO || !isEnabled(hovered)) {
+            return;
+        }
+        String tooltip = switch (hovered) {
+            case INDEX_CATALOG -> GarageTexts.tr("flymetothemcoo.gui.dock.catalog", "全部载具");
+            case INDEX_FAVORITES -> GarageTexts.tr("flymetothemcoo.gui.dock.favorites", "收藏");
+            case INDEX_STATS -> GarageTexts.tr("flymetothemcoo.gui.dock.stats", "统计");
+            case INDEX_TUNING -> GarageTexts.tr("flymetothemcoo.gui.dock.tuning", "改装");
+            case INDEX_APPEARANCE -> GarageTexts.tr("flymetothemcoo.gui.dock.appearance", "幻化");
+            case INDEX_MAINTENANCE -> GarageTexts.tr("flymetothemcoo.gui.dock.maintenance", "维护");
+            default -> "";
+        };
+        if (tooltip.isEmpty()) {
+            return;
+        }
+        float tw = textWidth(tooltip, TypeRole.CAPTION) + 14f;
+        float th = 18f;
+        float cx = bounds().x() + slotLeft(hovered) + ICON_BTN * 0.5f;
+        float ty = bounds().y() - th - 6f;
+        ctx.submitSdfRect(rect(cx - tw * 0.5f, ty, tw, th), 0xF0101016, 9f, 0f);
+        textCentered(ctx, tooltip, cx, ty + (th - TypeRole.CAPTION.lineHeight()) * 0.5f,
+                TypeRole.CAPTION, MoonlightTheme.TEXT_PRIMARY);
+    }
+
     private void drawIconPill(IRenderContext ctx, float bx, float by, int index, IconKey icon,
-                              String tooltip, int activeTint) {
+                              int activeTint) {
         float sx = bx + slotLeft(index);
         float sy = by + PAD;
         boolean enabled = isEnabled(index);
         boolean hot = enabled && hovered == index;
         if (hot) {
-            ctx.submitSdfRect(rect(sx, sy, ICON_BTN, ICON_BTN), 0x22FFFFFF, ICON_BTN * 0.5f, 0f);
-            ctx.submitSdfRect(rect(sx, sy, ICON_BTN, ICON_BTN), 0x38FFFFFF, ICON_BTN * 0.5f, 1f);
+            ctx.submitSdfRect(rect(sx, sy, ICON_BTN, ICON_BTN), 0x26FFFFFF, ICON_BTN * 0.5f, 0f);
         }
         int iconColor = !enabled ? 0x5571717A
                 : hot ? activeTint : MoonlightTheme.TEXT_SECONDARY;
         float iconSize = 14f;
         GarageIcons.draw(ctx, icon, sx + (ICON_BTN - iconSize) * 0.5f,
                 sy + (ICON_BTN - iconSize) * 0.5f, iconSize, iconColor);
-
-        if (hot && tooltip != null && !tooltip.isEmpty()) {
-            float tw = textWidth(tooltip, TypeRole.CAPTION) + 14f;
-            float th = 18f;
-            float cx = sx + ICON_BTN * 0.5f;
-            float ty = by - th - 6f;
-            ctx.submitSdfRect(rect(cx - tw * 0.5f, ty, tw, th), 0xE60E0E12, 9f, 0f);
-            ctx.submitSdfRect(rect(cx - tw * 0.5f, ty, tw, th),
-                    MoonlightTheme.BORDER_GLASS, 9f, 1f);
-            textCentered(ctx, tooltip, cx, ty + (th - TypeRole.CAPTION.lineHeight()) * 0.5f,
-                    TypeRole.CAPTION, MoonlightTheme.TEXT_PRIMARY);
-        }
     }
 
     private void drawHero(IRenderContext ctx, float bx, float by) {
@@ -230,23 +235,19 @@ final class ShowroomDock extends GarageWidget {
         boolean storing = canStore;
 
         int fill;
-        int border;
         int fg;
         if (!enabled) {
-            fill = 0x5527272A;
-            border = 0x1EFFFFFF;
+            fill = 0x772E2E38;
             fg = MoonlightTheme.TEXT_DISABLED;
         } else if (storing) {
             fill = hot ? 0xFFEF4444 : 0xFFDC2626;
-            border = hot ? 0xFFFCA5A5 : 0xFFF87171;
             fg = 0xFFFFFFFF;
         } else {
             fill = hot ? MoonlightTheme.ACCENT_TITANIUM_HOVER : MoonlightTheme.ACCENT_TITANIUM;
-            border = fill;
             fg = MoonlightTheme.TEXT_ON_TITANIUM;
         }
+        // Single border=0 pass so ore_sdf.fsh never multiplies interior RGB by 0.32x!
         ctx.submitSdfRect(rect(sx, sy, HERO_W, HERO_H), fill, HERO_H * 0.5f, 0f);
-        ctx.submitSdfRect(rect(sx, sy, HERO_W, HERO_H), border, HERO_H * 0.5f, 1f);
 
         String label = storing
                 ? GarageTexts.tr("flymetothemcoo.gui.store", "收纳载具")

@@ -4,11 +4,9 @@ import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.vue.CameraSettingsModalAotScene;
 import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.hiore.components.ComponentContext;
-import dev.hiore.components.KeyConflictPolicy;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreBox;
-import dev.hiore.components.OreKeybind;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreToggle;
@@ -28,7 +26,7 @@ import net.minecraft.client.KeyMapping;
  */
 final class CameraSettingsModal {
     static final float WIDTH = 360f;
-    static final float HEIGHT = 328f;
+    static final float HEIGHT = 330f;
     static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
     private static final float TOGGLES_W = 320f;
     private static final float ROW_STEP = 21f;
@@ -39,7 +37,7 @@ final class CameraSettingsModal {
     private final CameraSettingsModalAotScene aotScene;
     private final VuePageBridge.Mounted mounted;
     private final List<OreToggle> masterChildren = new ArrayList<>();
-    private final OreKeybind cameraKeybind;
+    private final StudioKeybind cameraKeybind;
     private final Map<OreToggle, Supplier<Boolean>> setters = new HashMap<>();
     private String hintOneText = "";
     private String hintTwoText = "";
@@ -87,7 +85,7 @@ final class CameraSettingsModal {
                 ClientSettings.get()::mouseFlightAttitudeSync,
                 ClientSettings.get()::setMouseFlightAttitudeSync);
 
-        this.cameraKeybind = new OreKeybind(context, KeyConflictPolicy.WARN);
+        this.cameraKeybind = new StudioKeybind(context);
         cameraKeybind.setKeyCode(VehicleKeyBindings.boundKeyCode(
                 VehicleKeyBindings.TOGGLE_FREE_CAMERA_KEY));
         cameraKeybind.setOnChanged(code -> {

@@ -13,7 +13,7 @@ const props = defineProps<{
 
 <template>
   <form theme="soft">
-    <div direction="column" align="center" gap="md" padding="lg">
+    <div direction="column" align="center" gap="md">
       <slot name="brand-hero" />
       <div direction="row" gap="md" align="stretch">
         <surface variant="card" direction="column" gap="xs" padding="md" grow="1">

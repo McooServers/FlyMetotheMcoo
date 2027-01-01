@@ -18,7 +18,7 @@ function onResetKeys() {
 
 <template>
   <form theme="soft">
-    <div direction="row" gap="md" align="stretch" padding="md">
+    <div direction="row" gap="md" align="stretch">
       <surface variant="card" direction="column" gap="xs" padding="md" grow="1">
         <label role="heading">{{ props.host.col1Title() }}</label>
         <slot name="col1-body" />

@@ -26,7 +26,7 @@ import java.util.List;
  */
 final class VehicleTuningImportModal {
     static final float WIDTH = 320f;
-    static final float HEIGHT = 240f;
+    static final float HEIGHT = 252f;
     static final float LIST_TOP = 46f;
     static final float LIST_HEIGHT = 126f;
     static final float STATUS_TOP = 176f;

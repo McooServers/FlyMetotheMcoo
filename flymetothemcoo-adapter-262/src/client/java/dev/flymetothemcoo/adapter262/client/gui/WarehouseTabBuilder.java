@@ -31,9 +31,9 @@ import net.minecraft.resources.Identifier;
 final class WarehouseTabBuilder {
     static final float PAGE_WIDTH = 880f;
     static final float PAGE_HEIGHT = 443f;
-    static final float STAGE_X = 8f;
+    static final float STAGE_X = 14f;
     static final float STAGE_Y = 4f;
-    static final float STAGE_W = 604f;
+    static final float STAGE_W = 594f;
     static final float STAGE_H = 372f;
     static final float CARD_X = 618f;
     static final float CARD_Y = 4f;
@@ -73,11 +73,7 @@ final class WarehouseTabBuilder {
         InstView instance = screen.selectedInstance();
         boolean favorite = def != null && GarageViewLogic.isFavorite(screen.favorites(), def.id());
 
-        // 1) Clean unobstructed 3D stage (zero halos) with larger vehicle framing
-        StageHint stageHint = new StageHint(context);
-        GaragePlacement.place(stageHint, STAGE_X, STAGE_Y, STAGE_W, STAGE_H);
-        page.addChild(stageHint);
-
+        // 1) Clean unobstructed 3D stage (zero halos, zero bottom-left hint pill)
         preview = new OreModelPreview(context);
         preview.setChromeVisible(false);
         preview.setInteractive(true);
@@ -92,7 +88,7 @@ final class WarehouseTabBuilder {
         preview.setPlaceholderText(new LiteralText(
                 GarageTexts.tr("flymetothemcoo.gui.warehouse.empty",
                         "点击底部「全部载具」解锁或制造载具")));
-        GaragePlacement.place(preview, STAGE_X, STAGE_Y, STAGE_W, STAGE_H - 18f);
+        GaragePlacement.place(preview, STAGE_X, STAGE_Y, STAGE_W, STAGE_H);
         page.addChild(preview);
 
         // 2) Right floating Obsidian Acrylic telemetry card (Vue 3 AOT + <slot>)
@@ -123,13 +119,17 @@ final class WarehouseTabBuilder {
         togglesBox = new OreBox(context);
         buildToggles(def, instance);
 
+        OreBox spacer = new OreBox(context);
+        spacer.style().height(0f).flexGrow(1f);
+
         ShowroomCardAotScene.ShowroomCardHost host = () -> GarageTexts.tr(
-                "flymetothemcoo.gui.showroom.toggles", "飞行与告警");
+                "flymetothemcoo.gui.showroom.toggles", "告警设置");
         aotScene = new ShowroomCardAotScene(host)
                 .slot("card-header", ctx -> headerPanel)
                 .slot("spec-strip", ctx -> specStrip)
                 .slot("hull-gauge", ctx -> hullGauge)
                 .slot("fuel-gauge", ctx -> fuelGauge)
+                .slot("spacer", ctx -> spacer)
                 .slot("toggles-list", ctx -> togglesBox);
         cardMounted = VuePageBridge.mount(aotScene.scene(), context, CARD_W, CARD_H,
                 new Insets(0f, 0f, 0f, 0f), 0f);
@@ -151,16 +151,16 @@ final class WarehouseTabBuilder {
         toggleBindings.clear();
         List<GarageStatusPanel.ToggleRow> rows = GarageStatusPanel.buildRows(def);
         float rowHeight = 22f;
-        togglesBox.style().width(206f).height(rows.size() * rowHeight).flexShrink(0f);
+        togglesBox.style().width(216f).height(rows.size() * rowHeight).flexShrink(0f);
         for (int i = 0; i < rows.size(); i++) {
             GarageStatusPanel.ToggleRow row = rows.get(i);
             float y = i * rowHeight;
             ToggleLabel label = new ToggleLabel(context, row.label());
-            GaragePlacement.place(label, 0f, y, 168f, rowHeight);
+            GaragePlacement.place(label, 0f, y, 178f, rowHeight);
             togglesBox.addChild(label);
 
             OreToggle toggle = new OreToggle(context);
-            GaragePlacement.place(toggle, 176f, y + 3.5f, 28f, 15f);
+            GaragePlacement.place(toggle, 186f, y + 3.5f, 28f, 15f);
             toggle.setOn(readToggle(instance, row.toggle()));
             toggle.setEnabled(instance != null);
             toggle.setOnChanged(on -> {
@@ -231,30 +231,6 @@ final class WarehouseTabBuilder {
     private record ToggleBinding(OreToggle widget, VehicleToggle toggle) {
     }
 
-    private static final class StageHint extends GarageWidget {
-        private StageHint(ComponentContext context) {
-            super(context);
-        }
-
-        @Override
-        public boolean contains(float x, float y) {
-            return false;
-        }
-
-        @Override
-        public void renderBackground(IRenderContext ctx) {
-            String hint = GarageTexts.tr("flymetothemcoo.gui.showroom.orbit_hint",
-                    "拖拽旋转 · 滚轮缩放");
-            float hw = textWidth(hint, TypeRole.CAPTION) + 14f;
-            float hx = bounds().x() + 10f;
-            float hy = bounds().bottom() - 22f;
-            ctx.submitSdfRect(rect(hx, hy, hw, 16f), 0x6E121215, 8f, 0f);
-            ctx.submitSdfRect(rect(hx, hy, hw, 16f), MoonlightTheme.BORDER_SUBTLE, 8f, 1f);
-            textCentered(ctx, hint, hx + hw * 0.5f, hy + 4f, TypeRole.CAPTION,
-                    MoonlightTheme.TEXT_MUTED);
-        }
-    }
-
     private static final class GlassCardBackdrop extends GarageWidget {
         private GlassCardBackdrop(ComponentContext context) {
             super(context);
@@ -271,11 +247,10 @@ final class WarehouseTabBuilder {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BG_GLASS,
-                    MoonlightTheme.RADIUS_LG, 0f);
             ctx.submitSdfRect(rect(x, y, w, h), MoonlightTheme.BORDER_GLASS,
                     MoonlightTheme.RADIUS_LG, 1f);
-            ctx.submitSdfRect(rect(x + 16f, y + 1f, w - 32f, 1f), 0x16FFFFFF, 0.5f, 0f);
+            ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), MoonlightTheme.BG_GLASS,
+                    MoonlightTheme.RADIUS_LG - 1f, 0f);
         }
     }
 

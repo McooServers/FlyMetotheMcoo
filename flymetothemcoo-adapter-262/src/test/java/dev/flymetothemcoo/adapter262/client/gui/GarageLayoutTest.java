@@ -149,7 +149,7 @@ class GarageLayoutTest {
     @Test
     void maintenanceModalRestoresOriginalSizeAndUsesAnIconEntry() {
         assertEquals(400f, VehicleMaintenanceModal.WIDTH);
-        assertEquals(278f, VehicleMaintenanceModal.HEIGHT);
+        assertEquals(280f, VehicleMaintenanceModal.HEIGHT);
         assertEquals(248f, VehicleMaintenanceModal.contentBottom());
         assertEquals(10, VehicleMaintenanceModal.MAX_SINGLE_ROW_MATERIALS);
         assertTrue(VehicleMaintenanceModal.WIDTH < 800f && VehicleMaintenanceModal.HEIGHT < 450f,
@@ -165,7 +165,7 @@ class GarageLayoutTest {
     @Test
     void tuningModalUsesStandaloneWorkshopLayoutWithoutOreScrollPane() {
         assertEquals(680f, VehicleTuningModal.WIDTH);
-        assertEquals(390f, VehicleTuningModal.HEIGHT);
+        assertEquals(392f, VehicleTuningModal.HEIGHT);
         assertEquals(360f, VehicleTuningModal.CONTENT_HEIGHT);
         assertTrue(VehicleTuningModal.LEFT_X + VehicleTuningModal.LEFT_WIDTH
                         < VehicleTuningModal.DIVIDER_X,
@@ -204,9 +204,9 @@ class GarageLayoutTest {
         assertTrue(WarehouseTabBuilder.CARD_Y + WarehouseTabBuilder.CARD_H <= ShowroomDock.DOCK_Y,
                 "right telemetry card must clear the bottom floating action dock");
 
-        // Sister 680x390 appearance workshop invariants.
+        // Sister 680x392 appearance workshop invariants.
         assertEquals(680f, VehicleAppearanceModal.WIDTH);
-        assertEquals(390f, VehicleAppearanceModal.HEIGHT);
+        assertEquals(392f, VehicleAppearanceModal.HEIGHT);
         assertNoOreScrollPane(VehicleAppearanceModal.class);
         assertEquals(0x38BDF8, VehicleAppearanceModal.parseHexColor("#38bdf8"));
         assertEquals(0xFF00AA, VehicleAppearanceModal.parseHexColor("FF00AA"));
@@ -348,7 +348,8 @@ class GarageLayoutTest {
                 "MoonlightArcGauge.java", "GarageTopBar.java",
                 "ShowroomDock.java", "CameraSettingsModal.java",
                 "VehicleCardWidget.java", "StudioModalFrame.java",
-                "StudioSegmentedPills.java", "ModalBlurOverlay.java")) {
+                "StudioSegmentedPills.java", "ModalBlurOverlay.java",
+                "StudioKeybind.java")) {
             for (String line : Files.readAllLines(guiDir.resolve(file))) {
                 String trimmed = line.trim();
                 if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
@@ -415,6 +416,44 @@ class GarageLayoutTest {
         AppearancePreviewPanel preview = new AppearancePreviewPanel(ctx);
         assertEquals(LayoutStyle.Position.RELATIVE, preview.style().position(),
                 "AppearancePreviewPanel must stay RELATIVE so it never overlaps left tabs");
+    }
+
+    @Test
+    void issue23RegressionsAreLockedIn() throws IOException {
+        // 1) Distinct emerald ON toggle track vs white thumb, Titanium White PRIMARY buttons (#1, #5).
+        assertTrue(MoonlightTheme.THEME.color(ColorRole.ACCENT_DEFAULT)
+                        != MoonlightTheme.THEME.color(ColorRole.SWITCH_THUMB),
+                "ON toggle track must contrast clearly against the white thumb");
+        assertEquals(ColorRole.TEXT_ON_LIGHT,
+                MoonlightTheme.THEME.state(ButtonVariant.PRIMARY, ControlState.DEFAULT).text(),
+                "Titanium White primary buttons must use dark text for legibility");
+
+        // 2) Exact concentric ShowroomDock ends (#4).
+        assertEquals(398f, ShowroomDock.DOCK_W, 1.0E-4f);
+        assertEquals(44f, ShowroomDock.DOCK_H, 1.0E-4f);
+        assertEquals(5f, ShowroomDock.PAD, 1.0E-4f);
+        assertEquals(5f, ShowroomDock.slotLeft(0), 1.0E-4f, "left icon must be concentric");
+        assertEquals(ShowroomDock.DOCK_W - 5f,
+                ShowroomDock.slotLeft(6) + ShowroomDock.ICON_BTN, 1.0E-4f,
+                "right icon must be concentric");
+
+        // 3) Uniform 14px outer horizontal alignment across TopBar, Showroom & Settings (#14).
+        assertEquals(GarageTopBar.MARGIN_X, WarehouseTabBuilder.STAGE_X, 1.0E-4f);
+        assertEquals(GarageTopBar.MARGIN_X, SettingsTabBuilder.OUTER_MARGIN_X, 1.0E-4f);
+        assertEquals(VehicleGarageScreen.SCENE_WIDTH - GarageTopBar.MARGIN_X,
+                WarehouseTabBuilder.CARD_X + WarehouseTabBuilder.CARD_W, 1.0E-4f);
+
+        // 4) StudioModalFrame must call super.renderBackground and center close btn at R=16 (#6-#10, #12).
+        assertEquals(6f, StudioModalFrame.CLOSE_INSET, 1.0E-4f);
+        assertEquals(MoonlightTheme.RADIUS_LG,
+                StudioModalFrame.CLOSE_INSET + StudioModalFrame.CLOSE_SIZE * 0.5f, 1.0E-4f,
+                "close button center must match modal outer corner radius center");
+        String frameSource = Files.readString(Path.of(
+                "src/client/java/dev/flymetothemcoo/adapter262/client/gui/StudioModalFrame.java"));
+        assertTrue(frameSource.contains("super.renderBackground(ctx);"),
+                "StudioModalFrame must paint child widget backgrounds");
+        assertTrue(frameSource.contains("super.renderForeground(ctx);"),
+                "StudioModalFrame must paint child widget foregrounds");
     }
 
     @Test
