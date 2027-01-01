@@ -46,7 +46,7 @@ import java.util.Objects;
 import net.minecraft.client.Minecraft;
 
 /**
- * Standalone 680x380 professional tuning workshop modal.
+ * Standalone 680×392 professional tuning workshop modal.
  *
  * <p>Left column hosts categorized groups with concise beginner descriptions and long sliders
  * displaying real unit-bearing physical values inside a transparent native-scissor viewport
@@ -55,27 +55,25 @@ import net.minecraft.client.Minecraft;
  * top-down four-wheel chassis diagram via {@link TuningTelemetryPanel}.</p>
  */
 final class VehicleTuningModal {
-    static final float WIDTH = 680f;
-    static final float HEIGHT = 392f;
-    static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
+    static final float WIDTH = WorkshopLayout.WIDTH;
+    static final float HEIGHT = WorkshopLayout.HEIGHT;
+    static final float CONTENT_HEIGHT = WorkshopLayout.CONTENT_HEIGHT;
 
-    static final float LEFT_X = 10f;
-    static final float LEFT_WIDTH = 342f;
-    static final float CATEGORY_TOP = 6f;
+    static final float LEFT_X = WorkshopLayout.INSET;
+    static final float LEFT_WIDTH = WorkshopLayout.LEFT_WIDTH;
+    static final float CATEGORY_TOP = WorkshopLayout.TOP;
     static final float CATEGORY_HEIGHT = 20f;
-    static final float SCROLL_TOP = 30f;
+    static final float SCROLL_TOP = CATEGORY_TOP + CATEGORY_HEIGHT + 4f;
     static final float SCROLL_HEIGHT = 288f;
     static final float CONTENT_WIDTH = 334f;
 
-    static final float DIVIDER_X = 358f;
-    static final float RIGHT_X = 366f;
-    static final float RIGHT_TOP = 6f;
+    static final float RIGHT_X = WorkshopLayout.RIGHT_X;
     static final float RIGHT_WIDTH = TuningTelemetryPanel.WIDTH;
     static final float RIGHT_HEIGHT = TuningTelemetryPanel.HEIGHT;
 
-    static final float FOOTER_LINE_Y = 324f;
-    static final float ACTION_BUTTON_TOP = 332f;
-    static final float ACTION_BUTTON_HEIGHT = 20f;
+    static final float FOOTER_LINE_Y = WorkshopLayout.FOOTER_LINE;
+    static final float ACTION_BUTTON_TOP = WorkshopLayout.BUTTON_TOP;
+    static final float ACTION_BUTTON_HEIGHT = WorkshopLayout.BUTTON_HEIGHT;
 
     static final float GROUP_HEADER_HEIGHT = 32f;
     static final float ROW_HEIGHT = 22f;
@@ -134,7 +132,7 @@ final class VehicleTuningModal {
     private static final float ACTION_LEFT_W = 76f;
     private static final float ACTION_LEFT_GAP = 6f;
     private static final float APPLY_BUTTON_W = 84f;
-    private static final float APPLY_BUTTON_X = WIDTH - 10f - APPLY_BUTTON_W;
+    private static final float APPLY_BUTTON_X = WIDTH - LEFT_X - APPLY_BUTTON_W;
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
@@ -196,9 +194,6 @@ final class VehicleTuningModal {
         this.telemetryPanel = new TuningTelemetryPanel(context);
         this.telemetryPanel.style().width(RIGHT_WIDTH).height(RIGHT_HEIGHT).flexShrink(0f);
 
-        OreBox footerBar = new OreBox(context);
-        footerBar.style().width(WIDTH - 16f).height(ACTION_BUTTON_HEIGHT + 4f).flexShrink(0f);
-
         resetButton = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.tuning.reset", "恢复原厂")),
                 this::restoreStock);
@@ -214,10 +209,8 @@ final class VehicleTuningModal {
         TuningWorkshopShellAotScene shell = new TuningWorkshopShellAotScene(
                 () -> buildModalTitle(def))
                 .slot("left-column", ctx -> leftColumn)
-                .slot("right-panel", ctx -> telemetryPanel)
-                .slot("footer-bar", ctx -> footerBar);
-        VuePageBridge.Mounted shellMounted = VuePageBridge.mount(shell.scene(), context,
-                WIDTH, CONTENT_HEIGHT, new dev.hiore.core.geom.Insets(0f, 0f, 0f, 0f), 0f);
+                .slot("right-panel", ctx -> telemetryPanel);
+        VuePageBridge.Mounted shellMounted = WorkshopLayout.mount(shell.scene(), context);
         GaragePlacement.place(shellMounted.root(), 0f, 0f, WIDTH, CONTENT_HEIGHT);
         content.addChild(shellMounted.root());
         shell.sync(shellMounted.tree());
@@ -1279,10 +1272,8 @@ final class VehicleTuningModal {
         public void renderBackground(IRenderContext ctx) {
             float x = bounds().x();
             float y = bounds().y();
-            // Subtle Moonlight glass dividers
-            rect(ctx, x + DIVIDER_X, y + 8f, 1f, 310f, MoonlightTheme.BORDER_SUBTLE);
-            rect(ctx, x + LEFT_X, y + FOOTER_LINE_Y, WIDTH - 20f, 1f, MoonlightTheme.BORDER_SUBTLE);
-
+            rect(ctx, x + LEFT_X, y + FOOTER_LINE_Y, WIDTH - 2f * LEFT_X, 1f,
+                    MoonlightTheme.BORDER_SUBTLE);
             // Right-aligned live draft status next to Apply button
             String statusText;
             int statusColor;
@@ -1300,7 +1291,8 @@ final class VehicleTuningModal {
                 statusColor = MUTED;
             }
             float w = textWidth(statusText, TypeRole.CAPTION);
-            text(ctx, statusText, x + APPLY_BUTTON_X - 12f - w, y + ACTION_BUTTON_TOP + 5f,
+            text(ctx, statusText, x + APPLY_BUTTON_X - 12f - w,
+                    centeredTop(y + ACTION_BUTTON_TOP, ACTION_BUTTON_HEIGHT, TypeRole.CAPTION),
                     TypeRole.CAPTION, statusColor);
         }
     }
@@ -1434,7 +1426,7 @@ final class VehicleTuningModal {
                     int bg = i == hovered ? 0x26FFFFFF : MoonlightTheme.BG_SUNKEN;
                     ctx.submitSdfRect(rect(tx, y, tabW, h), bg, h * 0.5f, 0f);
                 }
-                textCentered(ctx, labels[i], tx + tabW * 0.5f, y + 4f, TypeRole.CAPTION,
+                textCentered(ctx, labels[i], tx + tabW * 0.5f, centeredTop(y, h, TypeRole.CAPTION), TypeRole.CAPTION,
                         active ? MoonlightTheme.TEXT_ON_TITANIUM : MoonlightTheme.TEXT_SECONDARY);
             }
         }
@@ -1460,7 +1452,7 @@ final class VehicleTuningModal {
         public void renderBackground(IRenderContext ctx) {
             float x = bounds().x();
             float y = bounds().y();
-            rect(ctx, x, y + 3f, 2f, 10f, 0xFF4ADE80);
+            ctx.submitSdfRect(rect(x, y + 3f, 2f, 10f), 0xFF4ADE80, 1f, 0f);
             text(ctx, heading, x + 6f, y + 2f, TypeRole.LABEL, TEXT_PRIMARY);
             text(ctx, description, x + 6f, y + 16f, TypeRole.CAPTION, MUTED);
         }
@@ -1510,7 +1502,8 @@ final class VehicleTuningModal {
         public void renderBackground(IRenderContext ctx) {
             float width = textWidth(text, TypeRole.CAPTION);
             float right = bounds().x() + bounds().width();
-            text(ctx, text, Math.max(bounds().x(), right - width), bounds().y() + 1f,
+            text(ctx, text, Math.max(bounds().x(), right - width),
+                    centeredTop(bounds().y(), bounds().height(), TypeRole.CAPTION),
                     TypeRole.CAPTION, changed ? 0xFFF5B041 : TEXT_SECONDARY);
         }
     }

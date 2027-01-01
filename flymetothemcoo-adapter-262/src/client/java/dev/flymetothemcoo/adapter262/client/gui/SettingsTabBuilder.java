@@ -45,8 +45,8 @@ final class SettingsTabBuilder {
     private static final float COL_W = 252f;
     private static final float KEYBIND_GAP = 8f;
     private static final float KEYBIND_CELL_W = (COL_W - KEYBIND_GAP) * 0.5f;
-    private static final float KEYBIND_ROW_HEIGHT = 32f;
-    private static final float KEYBIND_CAPTION_TO_CONTROL = 11f;
+    private static final float KEYBIND_ROW_HEIGHT = 38f;
+    private static final float KEYBIND_CAPTION_TO_CONTROL = TypeRole.BODY.lineHeight() + 4f;
     private static final float KEYBIND_HEIGHT = 18f;
     private static final float CAMERA_BUTTON_Y = 236f;
     private static final float FEEDBACK_HEADING_Y = 264f;
@@ -109,6 +109,9 @@ final class SettingsTabBuilder {
         };
 
         SettingsTabAotScene aotScene = new SettingsTabAotScene(host)
+                .slot("display-background", StudioBackdrop::new)
+                .slot("controls-background", StudioBackdrop::new)
+                .slot("keys-background", StudioBackdrop::new)
                 .slot("col1-body", ctx -> col1)
                 .slot("col2-body", ctx -> col2)
                 .slot("col3-body", ctx -> col3);
@@ -124,32 +127,33 @@ final class SettingsTabBuilder {
         return page;
     }
 
-    boolean isCapturingKeybind() {
+    StudioKeybind capturingKeybind() {
         for (KeybindBinding binding : keybindBindings) {
             if (binding.widget().isCapturing()) {
-                return true;
+                return binding.widget();
             }
         }
-        return false;
-    }
-
-    void poll() {
+        return null;
     }
 
     static float keybindCellTop(int index) {
         return (index / 2) * KEYBIND_ROW_HEIGHT;
     }
 
+    static float keybindControlTop(int index) {
+        return keybindCellTop(index) + KEYBIND_CAPTION_TO_CONTROL;
+    }
+
     static float keybindCellBottom(int index) {
-        return keybindCellTop(index) + KEYBIND_CAPTION_TO_CONTROL + KEYBIND_HEIGHT;
+        return keybindControlTop(index) + KEYBIND_HEIGHT;
     }
 
     static float resetButtonTop() {
-        return 304f;
+        return keybindCellBottom(keybindCount() - 1) + 4f;
     }
 
     static float resetButtonBottom() {
-        return resetButtonTop() + 20f;
+        return resetButtonTop() + ControlSize.MD.height();
     }
 
     static float modelHeadingTop() {
@@ -176,8 +180,8 @@ final class SettingsTabBuilder {
         return 328f;
     }
 
-    static float dividerBottom() {
-        return 360f;
+    static float columnBodyHeight() {
+        return PAGE_HEIGHT - 16f - 24f - TypeRole.HEADING.lineHeight() - 4f;
     }
 
     static float pageBottom() {
@@ -301,7 +305,7 @@ final class SettingsTabBuilder {
 
     private OreBox buildKeybindsCard() {
         OreBox box = new OreBox(context);
-        box.style().width(COL_W).height(296f).flexShrink(0f);
+        box.style().width(COL_W).height(keybindCellBottom(keybindCount() - 1)).flexShrink(0f);
 
         List<KeyMapping> mappings = VehicleKeyBindings.SETTINGS_GRID_KEYS;
         for (int index = 0; index < mappings.size(); index++) {
@@ -312,12 +316,12 @@ final class SettingsTabBuilder {
                     ? KEYBIND_FALLBACKS[index] : mapping.getName();
             label(box, GarageTexts.tr(mapping.getName(), fallback), x, y, KEYBIND_CELL_W);
             StudioKeybind widget = new StudioKeybind(context);
-            widget.setKeyCode(VehicleKeyBindings.boundKeyCode(mapping));
-            widget.setOnChanged(code -> {
+            widget.control().setKeyCode(VehicleKeyBindings.boundKeyCode(mapping));
+            widget.control().setOnChanged(code -> {
                 VehicleKeyBindings.rebind(mapping, code);
                 refreshKeybindConflicts();
             });
-            GaragePlacement.place(widget, x, y + KEYBIND_CAPTION_TO_CONTROL, KEYBIND_CELL_W,
+            GaragePlacement.place(widget, x, keybindControlTop(index), KEYBIND_CELL_W,
                     KEYBIND_HEIGHT);
             box.addChild(widget);
             keybindBindings.add(new KeybindBinding(widget, mapping));
@@ -330,13 +334,13 @@ final class SettingsTabBuilder {
         Map<Integer, Integer> counts = new HashMap<>();
         for (KeyMapping mapping : VehicleKeyBindings.ALL) {
             int code = VehicleKeyBindings.boundKeyCode(mapping);
-            if (code != 0) {
+            if (code > 0) {
                 counts.merge(code, 1, Integer::sum);
             }
         }
         for (KeybindBinding binding : keybindBindings) {
             int code = VehicleKeyBindings.boundKeyCode(binding.mapping());
-            binding.widget().setConflict(code != 0 && counts.getOrDefault(code, 0) > 1);
+            binding.widget().control().setConflict(code > 0 && counts.getOrDefault(code, 0) > 1);
         }
     }
 

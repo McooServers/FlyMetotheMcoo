@@ -11,17 +11,18 @@ const props = defineProps<{
 <template>
   <form theme="soft">
     <div direction="column" gap="sm" padding="sm">
+      <slot name="card-background" />
       <slot name="card-header" />
       <slot name="spec-strip" />
-      <div direction="row" gap="xs">
+      <div direction="row" align="stretch" gap="sm" grow="1">
         <slot name="hull-gauge" />
         <slot name="fuel-gauge" />
       </div>
-      <slot name="spacer" />
-      <surface variant="well" direction="column" gap="xs" padding="sm">
-        <label role="label">{{ props.host.togglesTitle() }}</label>
+      <div direction="column" gap="xs" padding="sm">
+        <slot name="quick-background" />
+        <label role="heading">{{ props.host.togglesTitle() }}</label>
         <slot name="toggles-list" />
-      </surface>
+      </div>
     </div>
   </form>
 </template>

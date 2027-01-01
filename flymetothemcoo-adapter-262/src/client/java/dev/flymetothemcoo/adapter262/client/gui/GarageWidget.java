@@ -12,18 +12,20 @@ import dev.hiore.theme.TypeRole;
 import dev.hiore.components.LiteralText;
 
 /**
- * Small drawing helpers shared by the garage's hand-drawn chrome widgets.
+ * Small drawing helpers shared by the garage's HiOre widgets.
  *
- * <p>All coordinates are HiOre logical pixels (the 800×450 reference canvas).</p>
+ * <p>All coordinates are HiOre logical pixels (the 880×495 reference canvas).</p>
  */
 abstract class GarageWidget extends OreWidget {
     protected static final int WHITE = 0xFFFFFFFF;
-    protected static final int MUTED = 0xFFA0A2A6;
-    protected static final int TEXT_PRIMARY = 0xFFFFFFFF;
-    protected static final int TEXT_SECONDARY = 0xFFD0D1D4;
-    protected static final int TEXT_DISABLED = 0xFF6E7073;
+    protected static final int MUTED = MoonlightTheme.TEXT_MUTED;
+    protected static final int TEXT_PRIMARY = MoonlightTheme.TEXT_PRIMARY;
+    protected static final int TEXT_SECONDARY = MoonlightTheme.TEXT_SECONDARY;
+    protected static final int TEXT_DISABLED = MoonlightTheme.TEXT_DISABLED;
 
     private final Rect2f scratch = new Rect2f();
+    private float[] lightX;
+    private float[] lightY;
 
     protected GarageWidget(ComponentContext context) {
         super(context);
@@ -32,6 +34,63 @@ abstract class GarageWidget extends OreWidget {
     protected Rect2f rect(float x, float y, float width, float height) {
         scratch.set(x, y, width, height);
         return scratch;
+    }
+
+    /** Two HiOre passes keep the rim from dimming the face, including fully opaque swatches. */
+    protected void roundedPanel(IRenderContext ctx, float x, float y, float w, float h,
+                                float radius, int fill, int rim) {
+        float r = Math.min(radius, Math.min(w, h) * 0.5f);
+        ctx.submitSdfRect(rect(x, y, w, h), rim, r, 1f);
+        ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), fill, Math.max(0f, r - 1f), 0f);
+    }
+
+    protected void floatingPanel(IRenderContext ctx, float x, float y, float w, float h,
+                                 float radius, int fill, int rim) {
+        shadow(ctx, x, y, w, h, radius);
+        roundedPanel(ctx, x, y, w, h, radius, fill, rim);
+        topLight(ctx, x, y, w, h, radius);
+    }
+
+    /** Soft contact and ambient shadows, reserved for the floating layer. */
+    protected void shadow(IRenderContext ctx, float x, float y, float w, float h, float r) {
+        ctx.submitSdfRect(rect(x - 5f, y - 2f, w + 10f, h + 10f), 0x05030715, r + 5f, 0f);
+        ctx.submitSdfRect(rect(x - 4f, y - 1.5f, w + 8f, h + 8f), 0x07030715, r + 4f, 0f);
+        ctx.submitSdfRect(rect(x - 3f, y - 1f, w + 6f, h + 6f), 0x0A030715, r + 3f, 0f);
+        ctx.submitSdfRect(rect(x - 2f, y - 0.5f, w + 4f, h + 4f), 0x0D030715, r + 2f, 0f);
+        ctx.submitSdfRect(rect(x - 1f, y, w + 2f, h + 2f), 0x15030715, r + 1f, 0f);
+    }
+
+    /** Fade the top reflection into the body, following the radius at both ends. */
+    protected void topLight(IRenderContext ctx, float x, float y, float w, float h, float r) {
+        if (lightX == null) {
+            lightX = new float[8];
+            lightY = new float[8];
+        }
+        float left = x + 1f;
+        float right = x + w - 1f;
+        float top = y + 1f;
+        float inner = Math.max(0f, r - 1f);
+        lightX[0] = left;
+        lightX[1] = left + inner * 0.14f;
+        lightX[2] = left + inner * 0.5f;
+        lightX[3] = left + inner;
+        lightX[4] = right - inner;
+        lightX[5] = right - inner * 0.5f;
+        lightX[6] = right - inner * 0.14f;
+        lightX[7] = right;
+        lightY[0] = lightY[7] = top + inner;
+        lightY[1] = lightY[6] = top + inner * 0.5f;
+        lightY[2] = lightY[5] = top + inner * 0.14f;
+        lightY[3] = lightY[4] = top;
+        ctx.submitAreaGradient(lightX, lightY, 8, y + Math.min(64f, h * 0.57f),
+                0x22E9F3FF, 0x00E9F3FF);
+        if (w > 2f * r) {
+            ctx.submitSdfRect(rect(x + r, y + 0.5f, w - 2f * r, 1f), 0x32FFFFFF, 0.5f, 0f);
+        }
+    }
+
+    protected static float centeredTop(float y, float height, TypeRole role) {
+        return y + (height - role.lineHeight()) * 0.5f;
     }
 
     protected void rect(IRenderContext ctx, float x, float y, float width, float height, int argb) {

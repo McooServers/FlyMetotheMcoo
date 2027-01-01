@@ -19,21 +19,24 @@ function onResetKeys() {
 <template>
   <form theme="soft">
     <div direction="row" gap="md" align="stretch">
-      <surface variant="card" direction="column" gap="xs" padding="md" grow="1">
+      <div direction="column" gap="xs" padding="md" grow="1">
+        <slot name="display-background" />
         <label role="heading">{{ props.host.col1Title() }}</label>
         <slot name="col1-body" />
-      </surface>
-      <surface variant="card" direction="column" gap="xs" padding="md" grow="1">
+      </div>
+      <div direction="column" gap="xs" padding="md" grow="1">
+        <slot name="controls-background" />
         <label role="heading">{{ props.host.col2Title() }}</label>
         <slot name="col2-body" />
-      </surface>
-      <surface variant="card" direction="column" gap="xs" padding="md" grow="1">
+      </div>
+      <div direction="column" gap="xs" padding="md" grow="1">
+        <slot name="keys-background" />
         <label role="heading">{{ props.host.col3Title() }}</label>
         <slot name="col3-body" />
         <button variant="secondary" @click="onResetKeys">
           {{ props.host.resetKeysLabel() }}
         </button>
-      </surface>
+      </div>
     </div>
   </form>
 </template>

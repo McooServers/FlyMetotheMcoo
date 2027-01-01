@@ -71,6 +71,8 @@ final class AboutTabBuilder {
         };
 
         this.aotScene = new AboutPageAotScene(host)
+                .slot("intro-background", StudioBackdrop::new)
+                .slot("credits-background", StudioBackdrop::new)
                 .slot("brand-hero", BrandHero::new)
                 .slot("intro-body", ctx -> new WrappedParagraph(ctx, intro, CARD_TEXT_WIDTH))
                 .slot("license-body", ctx -> new WrappedParagraph(ctx, license, CARD_TEXT_WIDTH))

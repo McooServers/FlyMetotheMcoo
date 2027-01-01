@@ -27,6 +27,7 @@ import dev.flymetothemcoo.core.VehicleToggle;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
 import dev.flymetothemcoo.core.physics.VehicleTuning;
 import dev.flymetothemcoo.core.input.ModalInputGuard;
+import dev.hiore.adapter262.Fabric26InputBridge;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.adapter262.HiOreModHubScreen;
 import dev.hiore.adapter262.OreFonts;
@@ -36,12 +37,12 @@ import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
+import dev.hiore.components.platform.IInputEvent;
+import dev.hiore.components.platform.IInputSink;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
 import dev.hiore.theme.Space;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.ToDoubleFunction;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.Minecraft;
@@ -52,7 +53,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Eight-screen garage shell: 800×450 CONTAIN scene, shared title/tab strip, three tab pages and
+ * Eight-screen garage shell: 880×495 CONTAIN scene, shared title/tab strip, three tab pages and
  * the modal stack (list → unlock L2, maintenance, stats) plus the HiOre cross-mod drawer.
  *
  * <p>State refreshes call {@link #updateState(GuiStatePayload)} in place; the screen and any open
@@ -74,6 +75,8 @@ public final class VehicleGarageScreen extends Screen {
     private GuiStatePayload state;
     private int tab;
     private HiOreHost host;
+    private Fabric26InputBridge captureBridge;
+    private SettingsTabBuilder settingsTab;
     private OreFonts.Snapshot previousFont;
     private GarageContext garageContext;
     private OreWidget root;
@@ -81,7 +84,6 @@ public final class VehicleGarageScreen extends Screen {
     private OreWidget activePage;
     private WarehouseTabBuilder warehouseTab;
     private GarageFeedbackBar feedbackBar;
-    private final Map<Integer, OreWidget> pages = new HashMap<>();
     private String selectedDefId = "";
     private String selectedInstanceId = "";
     private boolean showNextResult;
@@ -129,6 +131,14 @@ public final class VehicleGarageScreen extends Screen {
                 .fitMargin(SCENE_FIT_MARGIN)
                 .build()
                 .withTransparentRoot();
+        // Bind before the main HiOre tree so an active keybind can take a navigation key.
+        if (captureBridge != null) {
+            captureBridge.stop();
+        }
+        captureBridge = new Fabric26InputBridge(this, (IInputSink.Routing) event ->
+                event.kind() == IInputEvent.Kind.KEY_DOWN
+                        && StudioKeybind.routeNavigationKey(capturingKeybind(), event),
+                PREFERRED_GUI_SCALE);
         host = HiOreHost.mount(this, scene, garageContext.theme(),
                 new FlyMeModelPreviewRenderer());
         // Runs after HiOre's own afterForeground listener (mounted above), so the transient banner
@@ -158,11 +168,11 @@ public final class VehicleGarageScreen extends Screen {
 
     private OreWidget buildPage(int index) {
         ComponentContext context = garageContext.context();
+        settingsTab = null;
         return switch (index) {
             case 1 -> {
-                SettingsTabBuilder settings = new SettingsTabBuilder(this, context);
-                settingsPollTarget = settings;
-                yield settings.page();
+                settingsTab = new SettingsTabBuilder(this, context);
+                yield settingsTab.page();
             }
             case 2 -> new AboutTabBuilder(context).page();
             default -> {
@@ -181,7 +191,6 @@ public final class VehicleGarageScreen extends Screen {
         if (activePage != null) {
             root.removeChild(activePage);
         }
-        pages.remove(target);
         warehouseTab = null;
         activePage = buildPage(target);
         root.addChild(activePage);
@@ -204,7 +213,6 @@ public final class VehicleGarageScreen extends Screen {
         if (activePage != null) {
             root.removeChild(activePage);
         }
-        pages.clear();
         warehouseTab = null;
         activePage = buildPage(tab);
         root.addChild(activePage);
@@ -229,7 +237,8 @@ public final class VehicleGarageScreen extends Screen {
         ensureSelection();
         boolean selectionChanged = !previousDef.equals(selectedDefId)
                 || !previousInstance.equals(selectedInstanceId);
-        if (root != null) {
+        // A server refresh must not detach the focused keybind between click and key down.
+        if (root != null && (settingsTab == null || settingsTab.capturingKeybind() == null)) {
             // A fuel/health delta is not a selection change: update the warehouse in place so the
             // user's auto-rotation phase and manual drag survive hold-to-refuel and every state
             // refresh. Only switching vehicles (or another tab) rebuilds the preview.
@@ -365,16 +374,7 @@ public final class VehicleGarageScreen extends Screen {
         if (maintenanceModal != null) {
             maintenanceModal.tick();
         }
-        if (tab == 1) {
-            // The segmented control has no callback; poll its selection for the HUD corner.
-            SettingsTabBuilder builder = settingsPollTarget;
-            if (builder != null) {
-                builder.poll();
-            }
-        }
     }
-
-    private SettingsTabBuilder settingsPollTarget;
 
     private void ensureSelection() {
         GarageViewLogic.Selection selection = GarageViewLogic.resolveSelection(
@@ -443,6 +443,7 @@ public final class VehicleGarageScreen extends Screen {
             modalBlurOverlay = new ModalBlurOverlay(garageContext.context());
         }
         overlays.remove(modalBlurOverlay);
+        modalBlurOverlay.setTopModal(overlays.topModal());
         List<OreWidget> modals = new java.util.ArrayList<>();
         for (OreWidget w : overlays.overlays()) {
             if (w instanceof OreModal m && m.isOpen()) {
@@ -780,6 +781,10 @@ public final class VehicleGarageScreen extends Screen {
     @Override
     public void removed() {
         try {
+            if (captureBridge != null) {
+                captureBridge.stop();
+                captureBridge = null;
+            }
             if (previousFont != null) {
                 OreFonts.restore(previousFont);
                 previousFont = null;
@@ -797,17 +802,17 @@ public final class VehicleGarageScreen extends Screen {
         return false;
     }
 
-    /**
-     * ESC must cancel an active key-binding capture instead of closing the garage. HiOre's
-     * {@code OreKeybind} consumes the ESC press only when it is already capturing.
-     */
+    private StudioKeybind capturingKeybind() {
+        if (hasOpenModal()) {
+            return cameraSettingsModal != null && overlayManager().topModal() == cameraSettingsModal.modal()
+                    ? cameraSettingsModal.capturingKeybind() : null;
+        }
+        return settingsTab == null ? null : settingsTab.capturingKeybind();
+    }
+
     @Override
     public boolean shouldCloseOnEsc() {
-        boolean settingsCapturing = tab == 1 && settingsPollTarget != null
-                && settingsPollTarget.isCapturingKeybind();
-        boolean cameraCapturing = cameraSettingsModal != null && cameraSettingsModal.isOpen()
-                && cameraSettingsModal.isCapturingKeybind();
-        return !settingsCapturing && !cameraCapturing;
+        return capturingKeybind() == null;
     }
 
     /** Bottom-centre transient result banner; rendered in the final screen stratum, never input. */

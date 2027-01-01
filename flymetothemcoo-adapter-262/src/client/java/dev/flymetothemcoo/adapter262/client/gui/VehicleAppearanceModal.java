@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.client.gui;
 import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore;
 import dev.flymetothemcoo.adapter262.client.gui.vue.AppearanceWorkshopShellAotScene;
 import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore.AppearanceSlot;
+import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.core.VehicleType;
@@ -38,7 +39,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Standalone 680×380 Advanced Appearance Workshop modal (Phase 7A, sister window to
+ * Standalone 680×392 Advanced Appearance Workshop modal (Phase 7A, sister window to
  * {@link VehicleTuningModal}).
  *
  * <p>Left column provides three focused tabs — Lights, Ambient Underglow, and AIR Performance Smoke
@@ -47,24 +48,22 @@ import java.util.Objects;
  * preview synced with {@link AppearanceColorMath}. All recoloring is free and server-validated.</p>
  */
 final class VehicleAppearanceModal {
-    static final float WIDTH = 680f;
-    static final float HEIGHT = 392f;
-    static final float CONTENT_HEIGHT = HEIGHT - StudioModalFrame.HEADER_HEIGHT;
+    static final float WIDTH = WorkshopLayout.WIDTH;
+    static final float HEIGHT = WorkshopLayout.HEIGHT;
+    static final float CONTENT_HEIGHT = WorkshopLayout.CONTENT_HEIGHT;
 
-    static final float LEFT_X = 10f;
-    static final float LEFT_WIDTH = 342f;
-    static final float TAB_TOP = 6f;
+    static final float LEFT_X = WorkshopLayout.INSET;
+    static final float LEFT_WIDTH = WorkshopLayout.LEFT_WIDTH;
+    static final float TAB_TOP = WorkshopLayout.TOP;
     static final float TAB_HEIGHT = 20f;
-    static final float BODY_TOP = 32f;
+    static final float BODY_TOP = TAB_TOP + TAB_HEIGHT + 6f;
     static final float BODY_HEIGHT = 286f;
 
-    static final float DIVIDER_X = 358f;
-    static final float RIGHT_X = 366f;
-    static final float RIGHT_TOP = 6f;
+    static final float RIGHT_X = WorkshopLayout.RIGHT_X;
 
-    static final float FOOTER_LINE_Y = 324f;
-    static final float ACTION_BUTTON_TOP = 332f;
-    static final float ACTION_BUTTON_HEIGHT = 20f;
+    static final float FOOTER_LINE_Y = WorkshopLayout.FOOTER_LINE;
+    static final float ACTION_BUTTON_TOP = WorkshopLayout.BUTTON_TOP;
+    static final float ACTION_BUTTON_HEIGHT = WorkshopLayout.BUTTON_HEIGHT;
 
     private static final int TAB_LIGHTS = 0;
     private static final int TAB_AMBIENT = 1;
@@ -72,7 +71,7 @@ final class VehicleAppearanceModal {
     private static final int TAB_PRESETS = 3;
 
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
-    private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int CARD_BORDER = MoonlightTheme.BORDER_SUBTLE;
     private static final int TAB_BG = MoonlightTheme.BG_SUNKEN;
     private static final int TAB_ACTIVE_BG = MoonlightTheme.ACCENT_TITANIUM;
     private static final int TAB_HOVER_BG = 0x22FFFFFF;
@@ -98,6 +97,8 @@ final class VehicleAppearanceModal {
     private final OreBox tabBody;
     private final List<OreWidget> tabChildren = new ArrayList<>();
     private final AppearancePreviewPanel previewPanel;
+    private final String ambientKey;
+    private final String smokeKey;
     private final WorkshopChrome chrome;
     private final OreButton resetAllButton;
     private final OreButton cancelButton;
@@ -151,20 +152,17 @@ final class VehicleAppearanceModal {
         GaragePlacement.place(tabBody, 0f, BODY_TOP - TAB_TOP, LEFT_WIDTH, BODY_HEIGHT);
         leftColumn.addChild(tabBody);
 
-        this.previewPanel = new AppearancePreviewPanel(context);
+        this.ambientKey = VehicleKeyBindings.TOGGLE_AMBIENT_LIGHT_KEY.getTranslatedKeyMessage().getString();
+        this.smokeKey = VehicleKeyBindings.TOGGLE_SMOKE_KEY.getTranslatedKeyMessage().getString();
+        this.previewPanel = new AppearancePreviewPanel(context, ambientKey, smokeKey);
         this.previewPanel.style().width(AppearancePreviewPanel.WIDTH)
                 .height(AppearancePreviewPanel.HEIGHT).flexShrink(0f);
-
-        OreBox footerBar = new OreBox(context);
-        footerBar.style().width(WIDTH - 16f).height(ACTION_BUTTON_HEIGHT + 4f).flexShrink(0f);
 
         AppearanceWorkshopShellAotScene shell = new AppearanceWorkshopShellAotScene(
                 () -> buildModalTitle(def))
                 .slot("left-column", ctx -> leftColumn)
-                .slot("right-panel", ctx -> previewPanel)
-                .slot("footer-bar", ctx -> footerBar);
-        VuePageBridge.Mounted shellMounted = VuePageBridge.mount(shell.scene(), context,
-                WIDTH, CONTENT_HEIGHT, new dev.hiore.core.geom.Insets(0f, 0f, 0f, 0f), 0f);
+                .slot("right-panel", ctx -> previewPanel);
+        VuePageBridge.Mounted shellMounted = WorkshopLayout.mount(shell.scene(), context);
         GaragePlacement.place(shellMounted.root(), 0f, 0f, WIDTH, CONTENT_HEIGHT);
         content.addChild(shellMounted.root());
         shell.sync(shellMounted.tree());
@@ -375,7 +373,7 @@ final class VehicleAppearanceModal {
                 GarageTexts.tr("flymetothemcoo.gui.appearance.ambient_toggle_title",
                         "底盘氛围灯"),
                 GarageTexts.tr("flymetothemcoo.gui.appearance.ambient_toggle_sub",
-                        "纯视觉柔光效果，驾驶中按 U 一键开关"));
+                        "纯视觉柔光效果，驾驶中按 %s 一键开关", ambientKey));
         GaragePlacement.place(header, 0f, 0f, LEFT_WIDTH, 32f);
         addTabChild(header);
 
@@ -457,7 +455,7 @@ final class VehicleAppearanceModal {
         ToggleCardHeader header = new ToggleCardHeader(context,
                 GarageTexts.tr("flymetothemcoo.gui.appearance.smoke_toggle_title", "航空表演拉烟"),
                 GarageTexts.tr("flymetothemcoo.gui.appearance.smoke_toggle_sub",
-                        "飞行中按 J 一键开关，仅装端玩家可见"));
+                        "飞行中按 %s 一键开关，仅装端玩家可见", smokeKey));
         GaragePlacement.place(header, 0f, 0f, LEFT_WIDTH, 32f);
         addTabChild(header);
 
@@ -662,27 +660,32 @@ final class VehicleAppearanceModal {
 
     private void buildColorEditor(float topY, boolean showFactoryHint) {
         PaletteGrid palette = new PaletteGrid(context);
-        GaragePlacement.place(palette, 0f, topY, LEFT_WIDTH, 60f);
+        // Preserve the same bottom baseline when a dual-colour selector reduces available space.
+        float paletteHeight = topY <= 108f ? 72f : 60f;
+        GaragePlacement.place(palette, 0f, topY, LEFT_WIDTH, paletteHeight);
         addTabChild(palette);
 
-        float slidersTop = topY + 66f;
-        RgbChannelBackdrop backdrop = new RgbChannelBackdrop(context, showFactoryHint);
-        GaragePlacement.place(backdrop, 0f, slidersTop, LEFT_WIDTH, 82f);
+        float slidersTop = topY + paletteHeight + 6f;
+        float readoutTop = BODY_HEIGHT - 20f;
+        float step = (readoutTop - slidersTop) / 3f;
+        RgbChannelBackdrop backdrop = new RgbChannelBackdrop(context, showFactoryHint, step);
+        GaragePlacement.place(backdrop, 0f, slidersTop, LEFT_WIDTH, BODY_HEIGHT - slidersTop);
         addTabChild(backdrop);
 
-        redSlider = buildChannelSlider(slidersTop + 6f, 0);
-        greenSlider = buildChannelSlider(slidersTop + 26f, 1);
-        blueSlider = buildChannelSlider(slidersTop + 46f, 2);
+        float first = slidersTop + (step - 14f) * 0.5f;
+        redSlider = buildChannelSlider(first, 0);
+        greenSlider = buildChannelSlider(first + step, 1);
+        blueSlider = buildChannelSlider(first + 2f * step, 2);
         addTabChild(redSlider);
         addTabChild(greenSlider);
         addTabChild(blueSlider);
 
         colorReadout = new ColorReadoutStrip(context);
-        GaragePlacement.place(colorReadout, 0f, slidersTop + 64f, LEFT_WIDTH - 104f, 20f);
+        GaragePlacement.place(colorReadout, 0f, readoutTop, LEFT_WIDTH - 104f, 20f);
         addTabChild(colorReadout);
 
         hexField = GarageContext.newTextField(context, InputValidation.SEARCH, 7);
-        GaragePlacement.place(hexField, LEFT_WIDTH - 96f, slidersTop + 64f, 96f, 18f);
+        GaragePlacement.place(hexField, LEFT_WIDTH - 96f, readoutTop + 1f, 96f, 18f);
         addTabChild(hexField);
     }
 
@@ -896,21 +899,21 @@ final class VehicleAppearanceModal {
         public void renderBackground(IRenderContext ctx) {
             float x = bounds().x();
             float y = bounds().y();
-            // Center vertical divider
-            rect(ctx, x + DIVIDER_X, y + 6f, 1f, 312f, MoonlightTheme.BORDER_SUBTLE);
-            // Footer divider
-            rect(ctx, x + 10f, y + FOOTER_LINE_Y, WIDTH - 20f, 1f, MoonlightTheme.BORDER_SUBTLE);
+            rect(ctx, x + LEFT_X, y + FOOTER_LINE_Y, WIDTH - 2f * LEFT_X, 1f,
+                    MoonlightTheme.BORDER_SUBTLE);
             // Left footer status: anti-aliased HiOre circle indicator avoids missing Unicode glyphs
             // such as U+2713 (CHECK MARK) in HarmonyOS Sans.
             int dotColor = dirty ? ACCENT_AMBER : ACCENT_GREEN;
-            ctx.submitCircle(x + 15f, y + ACTION_BUTTON_TOP + 9f, 2.8f, dotColor, 0, 0f);
+            ctx.submitCircle(x + LEFT_X + 4f, y + ACTION_BUTTON_TOP + ACTION_BUTTON_HEIGHT * 0.5f,
+                    2.8f, dotColor, 0, 0f);
             String statusText = dirty
                     ? GarageTexts.tr("flymetothemcoo.gui.appearance.status_dirty",
                             "有未保存的外观更改")
                     : GarageTexts.tr("flymetothemcoo.gui.appearance.status_synced",
                             "当前外观已与服务端同步");
-            text(ctx, statusText, x + 22f, y + ACTION_BUTTON_TOP + 5f, TypeRole.CAPTION,
-                    dirty ? ACCENT_AMBER : MUTED);
+            text(ctx, statusText, x + 22f,
+                    centeredTop(y + ACTION_BUTTON_TOP, ACTION_BUTTON_HEIGHT, TypeRole.CAPTION),
+                    TypeRole.CAPTION, dirty ? ACCENT_AMBER : MUTED);
         }
     }
 
@@ -976,9 +979,10 @@ final class VehicleAppearanceModal {
                 boolean dim = (i == TAB_SMOKE && !isAir()) || (i == TAB_AMBIENT && isAir());
                 int bg = active ? TAB_ACTIVE_BG : hover ? 0x26FFFFFF : TAB_BG;
                 ctx.submitSdfRect(rect(tx, y, w, h), bg, h * 0.5f, 0f);
-                int textColor = dim ? TEXT_DISABLED
-                        : active ? MoonlightTheme.TEXT_ON_TITANIUM : TEXT_SECONDARY;
-                textCentered(ctx, labels[i], tx + w * 0.5f, y + 4f, TypeRole.CAPTION, textColor);
+                int textColor = active ? MoonlightTheme.TEXT_ON_TITANIUM
+                        : dim ? TEXT_DISABLED : TEXT_SECONDARY;
+                textCentered(ctx, labels[i], tx + w * 0.5f, centeredTop(y, h, TypeRole.CAPTION),
+                        TypeRole.CAPTION, textColor);
             }
         }
     }
@@ -1051,18 +1055,19 @@ final class VehicleAppearanceModal {
                                     int idx, boolean selected, String title, int rgb,
                                     int factoryRgb) {
             int bg = selected ? TAB_ACTIVE_BG : hovered == idx ? TAB_HOVER_BG : CARD_BG;
-            rect(ctx, x, y, w, h, bg);
-            outline(ctx, x, y, w, h, 1f, selected ? ACCENT_GREEN : CARD_BORDER);
+            roundedPanel(ctx, x, y, w, h, MoonlightTheme.RADIUS_MD, bg,
+                    selected ? MoonlightTheme.BORDER_HOVER : CARD_BORDER);
             boolean custom = rgb >= 0;
             int displayRgb = custom ? rgb : factoryRgb;
-            rect(ctx, x + 8f, y + 12f, 22f, 22f, 0xFF000000 | (displayRgb & 0xFFFFFF));
-            outline(ctx, x + 8f, y + 12f, 22f, 22f, 1f, custom ? WHITE : 0xFF565D6D);
-            text(ctx, title, x + 36f, y + 9f, TypeRole.BODY,
-                    selected ? TEXT_PRIMARY : TEXT_SECONDARY);
+            roundedPanel(ctx, x + 10f, y + (h - 24f) * 0.5f, 24f, 24f, 6f,
+                    0xFF000000 | (displayRgb & 0xFFFFFF), selected ? 0x66101218 : 0x80FFFFFF);
+            text(ctx, title, x + 42f, y + 11f, TypeRole.BODY,
+                    selected ? MoonlightTheme.TEXT_ON_TITANIUM : TEXT_PRIMARY);
             String sub = custom
                     ? AppearancePreviewPanel.formatHex(rgb)
                     : GarageTexts.tr("flymetothemcoo.gui.appearance.factory", "原厂色");
-            text(ctx, sub, x + 36f, y + 25f, TypeRole.CAPTION, custom ? ACCENT_GREEN : MUTED);
+            text(ctx, sub, x + 42f, y + 27f, TypeRole.CAPTION,
+                    selected ? 0xFF384152 : custom ? 0xFF79E6AC : MUTED);
         }
     }
 
@@ -1131,11 +1136,10 @@ final class VehicleAppearanceModal {
                 float mx = x + i * (w + 4f);
                 boolean active = draft.ambientMode() == modes[i];
                 int bg = active ? TAB_ACTIVE_BG : hovered == i ? TAB_HOVER_BG : CARD_BG;
-                rect(ctx, mx, y, w, h, bg);
-                outline(ctx, mx, y, w, h, 1f, active ? ACCENT_CYAN : CARD_BORDER);
+                ctx.submitSdfRect(rect(mx, y, w, h), bg, h * 0.5f, 0f);
                 textCentered(ctx, AppearancePreviewPanel.modeShortLabel(modes[i]),
-                        mx + w * 0.5f, y + 6f, TypeRole.CAPTION,
-                        active ? TEXT_PRIMARY : TEXT_SECONDARY);
+                        mx + w * 0.5f, centeredTop(y, h, TypeRole.LABEL), TypeRole.LABEL,
+                        active ? MoonlightTheme.TEXT_ON_TITANIUM : TEXT_SECONDARY);
             }
         }
     }
@@ -1200,12 +1204,13 @@ final class VehicleAppearanceModal {
 
         private void renderDualButton(IRenderContext ctx, float x, float y, float w, float h,
                                       int idx, boolean selected, String label, int rgb) {
-            rect(ctx, x, y, w, h, selected ? TAB_ACTIVE_BG : hovered == idx ? TAB_HOVER_BG : CARD_BG);
-            outline(ctx, x, y, w, h, 1f, selected ? ACCENT_GREEN : CARD_BORDER);
-            rect(ctx, x + 6f, y + 5f, 12f, 12f, 0xFF000000 | (rgb & 0xFFFFFF));
-            outline(ctx, x + 6f, y + 5f, 12f, 12f, 1f, WHITE);
-            text(ctx, label + "  " + AppearancePreviewPanel.formatHex(rgb),
-                    x + 24f, y + 5f, TypeRole.CAPTION, selected ? TEXT_PRIMARY : TEXT_SECONDARY);
+            roundedPanel(ctx, x, y, w, h, 8f,
+                    selected ? TAB_ACTIVE_BG : hovered == idx ? TAB_HOVER_BG : CARD_BG, CARD_BORDER);
+            roundedPanel(ctx, x + 6f, y + 5f, 12f, 12f, 4f, 0xFF000000 | (rgb & 0xFFFFFF),
+                    selected ? 0x66101218 : 0x80FFFFFF);
+            text(ctx, label + "  " + AppearancePreviewPanel.formatHex(rgb), x + 24f,
+                    centeredTop(y, h, TypeRole.CAPTION), TypeRole.CAPTION,
+                    selected ? MoonlightTheme.TEXT_ON_TITANIUM : TEXT_SECONDARY);
         }
     }
 
@@ -1245,7 +1250,7 @@ final class VehicleAppearanceModal {
             float y0 = bounds().y() + 18f;
             float gap = 4f;
             float cellW = (bounds().width() - 12f - gap * (COLS - 1)) / COLS;
-            float cellH = 16f;
+            float cellH = (bounds().height() - 24f - gap) * 0.5f;
             for (int r = 0; r < ROWS; r++) {
                 float cy = y0 + r * (cellH + gap);
                 if (py < cy || py > cy + cellH) {
@@ -1267,8 +1272,7 @@ final class VehicleAppearanceModal {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            rect(ctx, x, y, w, h, CARD_BG);
-            outline(ctx, x, y, w, h, 1f, CARD_BORDER);
+            roundedPanel(ctx, x, y, w, h, MoonlightTheme.RADIUS_MD, CARD_BG, CARD_BORDER);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.palette_title",
                     "原版 16 色快捷预设"), x + 6f, y + 4f, TypeRole.CAPTION, MUTED);
 
@@ -1278,7 +1282,7 @@ final class VehicleAppearanceModal {
             float y0 = y + 18f;
             float gap = 4f;
             float cellW = (w - 12f - gap * (COLS - 1)) / COLS;
-            float cellH = 16f;
+            float cellH = (bounds().height() - 24f - gap) * 0.5f;
             for (int i = 0; i < colors.size(); i++) {
                 int r = i / COLS;
                 int c = i % COLS;
@@ -1286,18 +1290,22 @@ final class VehicleAppearanceModal {
                 float cy = y0 + r * (cellH + gap);
                 int rgb = colors.get(i).rgb();
                 boolean selected = activeRgb == rgb;
-                rect(ctx, cx, cy, cellW, cellH, 0xFF000000 | rgb);
-                outline(ctx, cx, cy, cellW, cellH, selected ? 2f : 1f,
-                        selected ? WHITE : hovered == i ? 0xFFB8C0CC : 0xFF1A1C20);
+                if (selected) {
+                    ctx.submitSdfRect(rect(cx - 1f, cy - 1f, cellW + 2f, cellH + 2f), WHITE, 5f, 0f);
+                }
+                roundedPanel(ctx, cx, cy, cellW, cellH, 4f, 0xFF000000 | rgb,
+                        hovered == i && !selected ? WHITE : 0xB0131620);
             }
         }
     }
 
     private final class RgbChannelBackdrop extends GarageWidget {
         private final boolean showFactoryHint;
+        private final float step;
 
-        RgbChannelBackdrop(ComponentContext context, boolean showFactoryHint) {
+        RgbChannelBackdrop(ComponentContext context, boolean showFactoryHint, float step) {
             super(context);
+            this.step = step;
             this.showFactoryHint = showFactoryHint;
         }
 
@@ -1310,21 +1318,23 @@ final class VehicleAppearanceModal {
             int g = AppearanceColorMath.green(rgb);
             int b = AppearanceColorMath.blue(rgb);
 
-            renderChannelLabel(ctx, x, y + 6f, "R", 0xFFEF4444, r);
-            renderChannelLabel(ctx, x, y + 26f, "G", 0xFF22C55E, g);
-            renderChannelLabel(ctx, x, y + 46f, "B", 0xFF3B82F6, b);
+            float first = y + (step - 14f) * 0.5f;
+            renderChannelLabel(ctx, x, first, "R", 0xFFFF6569, r);
+            renderChannelLabel(ctx, x, first + step, "G", 0xFF46DC91, g);
+            renderChannelLabel(ctx, x, first + 2f * step, "B", 0xFF64A5FF, b);
             if (showFactoryHint && isCurrentSlotFactory()) {
                 text(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.factory_tag", "原厂"),
-                        x + LEFT_WIDTH - 130f, y + 66f, TypeRole.CAPTION, MUTED);
+                        x + LEFT_WIDTH - 130f, centeredTop(bounds().bottom() - 20f, 20f, TypeRole.CAPTION),
+                        TypeRole.CAPTION, MUTED);
             }
         }
 
         private void renderChannelLabel(IRenderContext ctx, float x, float y, String tag,
                                         int badgeColor, int value) {
-            rect(ctx, x + 2f, y + 2f, 10f, 10f, badgeColor);
-            text(ctx, tag, x + 16f, y + 1f, TypeRole.CAPTION, TEXT_SECONDARY);
-            text(ctx, String.format(Locale.ROOT, "%3d", value),
-                    x + 300f, y + 1f, TypeRole.CAPTION, TEXT_PRIMARY);
+            ctx.submitCircle(x + 7f, y + 7f, 4f, badgeColor, 0, 0f);
+            float top = centeredTop(y, 14f, TypeRole.CAPTION);
+            text(ctx, tag, x + 16f, top, TypeRole.CAPTION, TEXT_SECONDARY);
+            textCentered(ctx, Integer.toString(value), x + 318f, top, TypeRole.CAPTION, TEXT_PRIMARY);
         }
     }
 
@@ -1345,14 +1355,15 @@ final class VehicleAppearanceModal {
         public void renderBackground(IRenderContext ctx) {
             float x = bounds().x();
             float y = bounds().y();
-            rect(ctx, x + 2f, y + 1f, 34f, 16f, 0xFF000000 | rgb);
-            outline(ctx, x + 2f, y + 1f, 34f, 16f, 1f, factory ? 0xFF6B7280 : WHITE);
+            roundedPanel(ctx, x + 2f, y + 2f, 34f, 16f, 5f, 0xFF000000 | rgb,
+                    factory ? 0xFF6B7280 : WHITE);
             String caption = factory
                     ? GarageTexts.tr("flymetothemcoo.gui.appearance.hex_factory",
                             "当前使用原厂色（调色即覆盖）")
                     : GarageTexts.tr("flymetothemcoo.gui.appearance.hex_label",
                             "RGB 自由调色 / Hex");
-            text(ctx, caption, x + 42f, y + 3f, TypeRole.CAPTION, MUTED);
+            text(ctx, caption, x + 42f, centeredTop(y, bounds().height(), TypeRole.CAPTION),
+                    TypeRole.CAPTION, MUTED);
         }
     }
 
@@ -1370,8 +1381,7 @@ final class VehicleAppearanceModal {
         public void renderBackground(IRenderContext ctx) {
             float x = bounds().x();
             float y = bounds().y();
-            rect(ctx, x, y, bounds().width(), bounds().height(), CARD_BG);
-            outline(ctx, x, y, bounds().width(), bounds().height(), 1f, CARD_BORDER);
+            roundedPanel(ctx, x, y, bounds().width(), bounds().height(), 8f, CARD_BG, CARD_BORDER);
             text(ctx, title, x + 8f, y + 4f, TypeRole.BODY, TEXT_PRIMARY);
             text(ctx, subtitle, x + 8f, y + 18f, TypeRole.CAPTION, MUTED);
         }
@@ -1389,8 +1399,7 @@ final class VehicleAppearanceModal {
         public void renderBackground(IRenderContext ctx) {
             float x = bounds().x();
             float y = bounds().y();
-            rect(ctx, x, y, bounds().width(), bounds().height(), CARD_BG);
-            outline(ctx, x, y, bounds().width(), bounds().height(), 1f, CARD_BORDER);
+            roundedPanel(ctx, x, y, bounds().width(), bounds().height(), 8f, CARD_BG, CARD_BORDER);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.cycle_label", "渐变周期"),
                     x + 8f, y + 5f, TypeRole.CAPTION, active ? TEXT_PRIMARY : TEXT_DISABLED);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.cycle_guard",
@@ -1419,8 +1428,9 @@ final class VehicleAppearanceModal {
             String value = active
                     ? String.format(Locale.ROOT, "%.1f s", seconds)
                     : GarageTexts.tr("flymetothemcoo.gui.appearance.cycle_na", "常亮");
-            text(ctx, value, bounds().x(), bounds().y() + 1f, TypeRole.CAPTION,
-                    active ? ACCENT_CYAN : TEXT_DISABLED);
+            textCentered(ctx, value, bounds().x() + bounds().width() * 0.5f,
+                    centeredTop(bounds().y(), bounds().height(), TypeRole.CAPTION),
+                    TypeRole.CAPTION, active ? ACCENT_CYAN : TEXT_DISABLED);
         }
     }
 
@@ -1435,8 +1445,7 @@ final class VehicleAppearanceModal {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            rect(ctx, x, y, w, h, CARD_BG);
-            outline(ctx, x, y, w, h, 1f, CARD_BORDER);
+            roundedPanel(ctx, x, y, w, h, MoonlightTheme.RADIUS_MD, CARD_BG, CARD_BORDER);
             // Smooth rainbow gradient preview bar
             int steps = 48;
             float barX = x + 16f;
@@ -1469,8 +1478,7 @@ final class VehicleAppearanceModal {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            rect(ctx, x, y, w, h, CARD_BG);
-            outline(ctx, x, y, w, h, 1f, CARD_BORDER);
+            roundedPanel(ctx, x, y, w, h, MoonlightTheme.RADIUS_MD, CARD_BG, CARD_BORDER);
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.air_only_title",
                     "仅飞行载具支持表演拉烟"), x + w * 0.5f, y + 108f, TypeRole.BODY, TEXT_PRIMARY);
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.air_only_desc",
@@ -1490,8 +1498,7 @@ final class VehicleAppearanceModal {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            rect(ctx, x, y, w, h, CARD_BG);
-            outline(ctx, x, y, w, h, 1f, CARD_BORDER);
+            roundedPanel(ctx, x, y, w, h, MoonlightTheme.RADIUS_MD, CARD_BG, CARD_BORDER);
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.ground_only_title",
                     "仅地面载具支持底盘氛围灯"), x + w * 0.5f, y + 108f, TypeRole.BODY, TEXT_PRIMARY);
             textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.ground_only_desc",
@@ -1510,7 +1517,8 @@ final class VehicleAppearanceModal {
 
         @Override
         public void renderBackground(IRenderContext ctx) {
-            text(ctx, message, bounds().x() + 2f, bounds().y() + 1f, TypeRole.CAPTION, TEXT_DISABLED);
+            text(ctx, message, bounds().x() + 2f, centeredTop(bounds().y(), bounds().height(), TypeRole.CAPTION),
+                    TypeRole.CAPTION, MUTED);
         }
     }
 }

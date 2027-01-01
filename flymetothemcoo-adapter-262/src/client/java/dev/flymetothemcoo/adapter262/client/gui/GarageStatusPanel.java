@@ -142,13 +142,12 @@ final class GarageStatusPanel extends GarageWidget {
         String typeText = ground
                 ? GarageTexts.tr("flymetothemcoo.gui.filter.ground", "地面载具")
                 : GarageTexts.tr("flymetothemcoo.gui.filter.air", "飞行载具");
-        int typeColor = ground ? MoonlightTheme.TELEMETRY_GREEN : MoonlightTheme.TELEMETRY_SILVER;
+        int typeColor = ground ? 0xFF8AF1C2 : 0xFFCAE4FF;
         float typeW = textWidth(typeText, TypeRole.CAPTION) + 12f;
-        ctx.submitSdfRect(rect(x, badgeY, typeW, 15f),
-                0x20000000 | (typeColor & 0xFFFFFF), 7.5f, 0f);
-        ctx.submitSdfRect(rect(x, badgeY, typeW, 15f),
-                0x44000000 | (typeColor & 0xFFFFFF), 7.5f, 1f);
-        textCentered(ctx, typeText, x + typeW * 0.5f, badgeY + 3.5f, TypeRole.CAPTION, typeColor);
+        roundedPanel(ctx, x, badgeY, typeW, 15f, 7.5f, ground ? 0xB2143B34 : 0xB21D334E,
+                0x44000000 | (typeColor & 0xFFFFFF));
+        float textY = centeredTop(badgeY, 15f, TypeRole.CAPTION);
+        textCentered(ctx, typeText, x + typeW * 0.5f, textY, TypeRole.CAPTION, typeColor);
 
         String stateText;
         int stateColor;
@@ -166,7 +165,7 @@ final class GarageStatusPanel extends GarageWidget {
         float stateW = textWidth(stateText, TypeRole.CAPTION) + 20f;
         ctx.submitSdfRect(rect(sxBadge, badgeY, stateW, 15f), 0x18FFFFFF, 7.5f, 0f);
         ctx.submitCircle(sxBadge + 7f, badgeY + 7.5f, 2.3f, stateColor, 0, 0f);
-        text(ctx, stateText, sxBadge + 13f, badgeY + 3.5f, TypeRole.CAPTION, stateColor);
+        text(ctx, stateText, sxBadge + 13f, textY, TypeRole.CAPTION, stateColor);
     }
 
     private void renderTitle(IRenderContext ctx, String name, float x, float y, float maxWidth) {

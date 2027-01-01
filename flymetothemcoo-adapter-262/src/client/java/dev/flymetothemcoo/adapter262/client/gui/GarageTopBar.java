@@ -196,7 +196,7 @@ final class GarageTopBar extends GarageWidget {
         // 1) Left brand pill — tightly hugs measured text with symmetric padding.
         float nameW = textWidth(BRAND_NAME, TypeRole.BODY);
         float brandW = 10f + 18f + 7f + nameW + 14f;
-        drawAcrylicPill(ctx, bx + MARGIN_X, by, brandW, PILL_H, PILL_RADIUS,
+        floatingPanel(ctx, bx + MARGIN_X, by, brandW, PILL_H, PILL_RADIUS,
                 MoonlightTheme.BG_GLASS, MoonlightTheme.BORDER_GLASS);
         GarageBrandLogo.draw(ctx, bx + MARGIN_X + 10f, by + 8f, 18f);
         text(ctx, BRAND_NAME, bx + MARGIN_X + 35f,
@@ -204,7 +204,7 @@ final class GarageTopBar extends GarageWidget {
                 TypeRole.BODY, MoonlightTheme.TEXT_PRIMARY);
 
         // 2) Center tab pill strip — spring-animated Titanium White capsule (single border=0 pass).
-        drawAcrylicPill(ctx, bx + TABS_X, by, TABS_W, PILL_H, PILL_RADIUS,
+        floatingPanel(ctx, bx + TABS_X, by, TABS_W, PILL_H, PILL_RADIUS,
                 MoonlightTheme.BG_GLASS, MoonlightTheme.BORDER_GLASS);
 
         float pillPos = Math.max(-0.15f, Math.min(2.15f, pillSpring.value()));
@@ -267,12 +267,6 @@ final class GarageTopBar extends GarageWidget {
         }
     }
 
-    private void drawAcrylicPill(IRenderContext ctx, float x, float y, float w, float h, float r,
-                                 int bg, int rim) {
-        ctx.submitSdfRect(rect(x, y, w, h), rim, r, 1f);
-        ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), bg, Math.max(0f, r - 1f), 0f);
-    }
-
     private void drawCircleButton(IRenderContext ctx, float x, float y, boolean hovered,
                                   boolean closeStyle) {
         int bg = hovered
@@ -281,9 +275,7 @@ final class GarageTopBar extends GarageWidget {
         int border = hovered
                 ? (closeStyle ? 0xFFF87171 : MoonlightTheme.BORDER_HOVER)
                 : MoonlightTheme.BORDER_GLASS;
-        ctx.submitSdfRect(rect(x, y, UTIL_SIZE, UTIL_SIZE), border, UTIL_SIZE * 0.5f, 1f);
-        ctx.submitSdfRect(rect(x + 1f, y + 1f, UTIL_SIZE - 2f, UTIL_SIZE - 2f),
-                bg, UTIL_SIZE * 0.5f - 1f, 0f);
+        floatingPanel(ctx, x, y, UTIL_SIZE, UTIL_SIZE, UTIL_SIZE * 0.5f, bg, border);
     }
 
     private void drawTooltip(IRenderContext ctx, float centerX, float top, String label) {

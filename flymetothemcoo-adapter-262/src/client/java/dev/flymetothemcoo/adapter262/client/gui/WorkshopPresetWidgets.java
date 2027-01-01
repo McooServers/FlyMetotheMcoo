@@ -22,7 +22,7 @@ import java.util.function.IntConsumer;
  * </ul></p>
  */
 final class WorkshopPresetWidgets {
-    static final float COLUMN_WIDTH = 342f;
+    static final float COLUMN_WIDTH = WorkshopLayout.LEFT_WIDTH;
     static final float OFFICIAL_HEADER_Y = 0f;
     static final float OFFICIAL_HEADER_H = 14f;
     static final float OFFICIAL_GRID_Y = 18f;
@@ -39,7 +39,7 @@ final class WorkshopPresetWidgets {
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
     private static final int CARD_HOVER_BG = 0xB826262C;
     private static final int CARD_ACTIVE_BG = 0x28FFFFFF;
-    private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int CARD_BORDER = MoonlightTheme.BORDER_SUBTLE;
     private static final int ACCENT_GREEN = MoonlightTheme.TELEMETRY_GREEN;
     private static final int ACCENT_CYAN = MoonlightTheme.TELEMETRY_SILVER;
     private static final int ACCENT_RED = MoonlightTheme.TELEMETRY_RED;
@@ -102,21 +102,23 @@ final class WorkshopPresetWidgets {
             float x = bounds().x();
             float y = bounds().y();
             float w = bounds().width();
-            rect(ctx, x, y + 2f, 2f, 10f, accentColor);
-            text(ctx, title, x + 6f, y + 1f, TypeRole.LABEL, TEXT_PRIMARY);
+            ctx.submitSdfRect(rect(x, y + 2f, 2f, 10f), accentColor, 1f, 0f);
+            text(ctx, title, x + 6f, centeredTop(y, bounds().height(), TypeRole.LABEL),
+                    TypeRole.LABEL, TEXT_PRIMARY);
 
             if (!badge.isEmpty()) {
                 float titleW = textWidth(title, TypeRole.LABEL);
                 float bx = x + 12f + titleW;
                 float bw = textWidth(badge, TypeRole.CAPTION) + 10f;
-                ctx.submitSdfRect(rect(bx, y + 0.5f, bw, 13f), 0xFF232830, 3f, 0f);
-                ctx.submitSdfRect(rect(bx, y + 0.5f, bw, 13f), accentColor, 3f, 1f);
-                textCentered(ctx, badge, bx + bw * 0.5f, y + 3.5f, TypeRole.CAPTION, accentColor);
+                roundedPanel(ctx, bx, y + 0.5f, bw, 13f, 6.5f, 0xFF18272A, accentColor);
+                textCentered(ctx, badge, bx + bw * 0.5f, centeredTop(y, bounds().height(), TypeRole.CAPTION),
+                        TypeRole.CAPTION, accentColor);
             }
 
             if (!rightHint.isEmpty()) {
                 float hintW = textWidth(rightHint, TypeRole.CAPTION);
-                text(ctx, rightHint, x + w - hintW, y + 2f, TypeRole.CAPTION, TEXT_DISABLED);
+                text(ctx, rightHint, x + w - hintW, centeredTop(y, bounds().height(), TypeRole.CAPTION),
+                        TypeRole.CAPTION, MUTED);
             }
         }
     }
@@ -226,12 +228,8 @@ final class WorkshopPresetWidgets {
                 boolean active = item.active();
                 boolean hover = i == hovered;
                 int bg = active ? CARD_ACTIVE_BG : hover ? CARD_HOVER_BG : CARD_BG;
-                rect(ctx, cx, cy, cardW, CARD_H, bg);
-                outline(ctx, cx, cy, cardW, CARD_H, 1f,
-                        active ? accentColor : hover ? 0xFF565D6D : CARD_BORDER);
-                if (active) {
-                    rect(ctx, cx + 1f, cy + 1f, 2f, CARD_H - 2f, accentColor);
-                }
+                roundedPanel(ctx, cx, cy, cardW, CARD_H, 8f, bg,
+                        active ? accentColor : hover ? MoonlightTheme.BORDER_HOVER : CARD_BORDER);
 
                 // Optional right-aligned 3-color preview dots (Appearance presets)
                 int[] swatches = item.previewSwatches();
@@ -245,16 +243,11 @@ final class WorkshopPresetWidgets {
                     for (int s = 0; s < swatches.length; s++) {
                         float dx = sx + s * (dotSize + dotGap);
                         int rgb = swatches[s];
-                        if (rgb >= 0) {
-                            rect(ctx, dx, cy + 8f, dotSize, dotSize, 0xFF000000 | (rgb & 0xFFFFFF));
-                            outline(ctx, dx, cy + 8f, dotSize, dotSize, 1f, 0xFF8A93A5);
-                        } else {
-                            rect(ctx, dx, cy + 8f, dotSize, dotSize, 0xFF1A1C21);
-                            outline(ctx, dx, cy + 8f, dotSize, dotSize, 1f, 0xFF474C56);
-                        }
+                        roundedPanel(ctx, dx, cy + 8f, dotSize, dotSize, 4f,
+                                rgb >= 0 ? 0xFF000000 | (rgb & 0xFFFFFF) : 0xFF1A1C21, 0x88FFFFFF);
                     }
                 } else if (active) {
-                    rect(ctx, cx + cardW - 12f, cy + 10f, 5f, 5f, accentColor);
+                    ctx.submitCircle(cx + cardW - 10f, cy + 12f, 2.5f, accentColor, 0, 0f);
                     titleRight = cx + cardW - 16f;
                 }
 
@@ -435,17 +428,13 @@ final class WorkshopPresetWidgets {
                 boolean rowHover = i == hoveredRow;
                 boolean active = item.occupied() && item.active();
                 int bg = active ? CARD_ACTIVE_BG : rowHover ? CARD_HOVER_BG : CARD_BG;
-                rect(ctx, x, ry, w, ROW_H, bg);
-                outline(ctx, x, ry, w, ROW_H, 1f,
-                        active ? ACCENT_GREEN : CARD_BORDER);
-
-                // Slot index badge (#1 .. #4)
+                roundedPanel(ctx, x, ry, w, ROW_H, 8f, bg, active ? ACCENT_GREEN : CARD_BORDER);
                 float badgeX = x + 6f;
                 float badgeY = ry + 5f;
-                rect(ctx, badgeX, badgeY, 22f, 17f, active ? 0xFF1F382A : PILL_BG);
-                outline(ctx, badgeX, badgeY, 22f, 17f, 1f,
-                        active ? ACCENT_GREEN : 0xFF474C56);
-                textCentered(ctx, "#" + (item.index() + 1), badgeX + 11f, badgeY + 3f,
+                roundedPanel(ctx, badgeX, badgeY, 22f, 17f, 6f, active ? 0xFF1F382A : PILL_BG,
+                        active ? ACCENT_GREEN : CARD_BORDER);
+                textCentered(ctx, "#" + (item.index() + 1), badgeX + 11f,
+                        centeredTop(badgeY, 17f, TypeRole.CAPTION),
                         TypeRole.CAPTION, active ? ACCENT_GREEN : TEXT_SECONDARY);
 
                 float cursorX = badgeX + 28f;
@@ -455,9 +444,8 @@ final class WorkshopPresetWidgets {
                     for (int s = 0; s < swatches.length; s++) {
                         int rgb = swatches[s];
                         float sx = cursorX + s * 10f;
-                        rect(ctx, sx, ry + 10f, 7f, 7f,
-                                rgb >= 0 ? (0xFF000000 | (rgb & 0xFFFFFF)) : 0xFF1A1C21);
-                        outline(ctx, sx, ry + 10f, 7f, 7f, 1f,
+                        roundedPanel(ctx, sx, ry + 10f, 7f, 7f, 3.5f,
+                                rgb >= 0 ? (0xFF000000 | (rgb & 0xFFFFFF)) : 0xFF1A1C21,
                                 rgb >= 0 ? 0xFF8A93A5 : 0xFF474C56);
                     }
                     cursorX += swatches.length * 10f + 4f;
@@ -497,9 +485,9 @@ final class WorkshopPresetWidgets {
 
         private void drawPill(IRenderContext ctx, float x, float y, float w, float h, String label,
                               boolean hover, int hoverAccent) {
-            rect(ctx, x, y, w, h, hover ? PILL_HOVER_BG : PILL_BG);
-            outline(ctx, x, y, w, h, 1f, hover ? hoverAccent : 0xFF474C56);
-            textCentered(ctx, label, x + w * 0.5f, y + 3f, TypeRole.CAPTION,
+            roundedPanel(ctx, x, y, w, h, h * 0.5f, hover ? PILL_HOVER_BG : PILL_BG,
+                    hover ? hoverAccent : CARD_BORDER);
+            textCentered(ctx, label, x + w * 0.5f, centeredTop(y, h, TypeRole.CAPTION), TypeRole.CAPTION,
                     hover ? hoverAccent : TEXT_SECONDARY);
         }
     }

@@ -125,6 +125,8 @@ final class StudioModalFrame extends GarageWidget {
             float y = bounds().y();
             float w = bounds().width();
 
+            topLight(ctx, x, y, w, bounds().height(), MoonlightTheme.RADIUS_LG);
+
             // Subtle header bottom divider.
             ctx.submitSdfRect(rect(x + 14f, y + HEADER_HEIGHT - 1f, Math.max(0f, w - 28f), 1f),
                     MoonlightTheme.BORDER_SUBTLE, 0f, 0f);

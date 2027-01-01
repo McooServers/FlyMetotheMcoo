@@ -166,10 +166,8 @@ final class ShowroomDock extends GarageWidget {
     public void renderBackground(IRenderContext ctx) {
         float bx = bounds().x();
         float by = bounds().y();
-        ctx.submitSdfRect(rect(bx, by, DOCK_W, DOCK_H),
-                MoonlightTheme.BORDER_GLASS, DOCK_RADIUS, 1f);
-        ctx.submitSdfRect(rect(bx + 1f, by + 1f, DOCK_W - 2f, DOCK_H - 2f),
-                MoonlightTheme.BG_GLASS, DOCK_RADIUS - 1f, 0f);
+        floatingPanel(ctx, bx, by, DOCK_W, DOCK_H, DOCK_RADIUS,
+                MoonlightTheme.BG_GLASS, MoonlightTheme.BORDER_GLASS);
 
         drawIconPill(ctx, bx, by, INDEX_CATALOG, GarageIcons.CATALOG, MoonlightTheme.TEXT_PRIMARY);
         drawIconPill(ctx, bx, by, INDEX_FAVORITES, GarageIcons.STAR_FILLED,

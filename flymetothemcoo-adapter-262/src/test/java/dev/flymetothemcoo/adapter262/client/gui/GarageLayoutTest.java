@@ -18,19 +18,28 @@ import dev.flymetothemcoo.core.net.VehicleViews.DefView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningBoundsView;
 import dev.flymetothemcoo.core.net.VehicleViews.TuningStockView;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.components.ComponentTree;
 import dev.hiore.components.IconKey;
+import dev.hiore.components.KeyCodes;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
+import dev.hiore.components.OreBox;
 import dev.hiore.components.OreLabel;
+import dev.hiore.components.OreModal;
+import dev.hiore.components.OreWidget;
+import dev.hiore.components.OverlayManager;
 import dev.hiore.components.SvgDocument;
 import dev.hiore.components.platform.IClipboard;
+import dev.hiore.components.platform.IInputEvent;
 import dev.hiore.components.platform.IKeybindBridge;
+import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.platform.ISoundPlayer;
 import dev.hiore.components.platform.ITextMeasurer;
 import dev.hiore.components.platform.ITextSource;
 import dev.hiore.components.platform.ITimeSource;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.geom.Insets;
+import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonAppearance;
 import dev.hiore.theme.ButtonVariant;
@@ -68,19 +77,175 @@ class GarageLayoutTest {
         assertTrue(SettingsTabBuilder.controlsLastBottom() < SettingsTabBuilder.modelHeadingTop(),
                 "controls and model blocks must not overlap in the left column");
         for (int index = 0; index < SettingsTabBuilder.keybindCount(); index++) {
+            assertTrue(SettingsTabBuilder.keybindControlTop(index)
+                            >= SettingsTabBuilder.keybindCellTop(index) + TypeRole.BODY.lineHeight() + 4f,
+                    "allow a full line of text and four logical pixels above each key");
             assertTrue(SettingsTabBuilder.keybindCellBottom(index) < SettingsTabBuilder.resetButtonTop(),
                     "keybind cell " + index + " overlaps the reset button");
         }
         for (int index = 0; index + 2 < SettingsTabBuilder.keybindCount(); index++) {
             assertTrue(SettingsTabBuilder.keybindCellBottom(index)
-                            < SettingsTabBuilder.keybindCellTop(index + 2),
+                            <= SettingsTabBuilder.keybindCellTop(index + 2) - 4f,
                     "keybind rows " + (index / 2) + " and " + ((index + 2) / 2)
                             + " must not overlap");
         }
-        assertTrue(SettingsTabBuilder.resetButtonBottom() < SettingsTabBuilder.dividerBottom(),
-                "the reset button must stay above the divider bottom");
-        assertTrue(SettingsTabBuilder.dividerBottom() < SettingsTabBuilder.pageBottom(),
-                "the divider must stay inside the 800x450 page");
+        assertTrue(SettingsTabBuilder.resetButtonBottom() < SettingsTabBuilder.columnBodyHeight(),
+                "the reset button must fit inside the card");
+        assertTrue(SettingsTabBuilder.columnBodyHeight() < SettingsTabBuilder.pageBottom(),
+                "the card content must fit on the settings page");
+    }
+
+    private static ComponentContext garageContext() {
+        return new ComponentContext(MoonlightTheme.THEME, stub(ITextSource.class),
+                stub(ITextMeasurer.class), stub(IClipboard.class), stub(ISoundPlayer.class),
+                stub(IKeybindBridge.class), stub(ITimeSource.class), null);
+    }
+
+    private static void clickKey(ComponentTree tree, StudioKeybind key) {
+        Rect2f b = key.bounds();
+        float x = b.x() + b.width() * 0.5f;
+        float y = b.y() + b.height() * 0.5f;
+        assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_DOWN, x, y, 0, 0, 0)));
+        assertTrue(tree.dispatch(new InputEvent(IInputEvent.Kind.POINTER_UP, x, y, 0, 0, 0)));
+        assertTrue(key.isCapturing());
+    }
+
+    private static InputEvent keyDown(int code) {
+        return new InputEvent(IInputEvent.Kind.KEY_DOWN, 0f, 0f, code, 0, 0);
+    }
+
+    @Test
+    void keybindClicksFocusTheHiOreControlAndOnlyOneMappingCanChange() {
+        ComponentContext ctx = garageContext();
+        OreBox root = new OreBox(ctx);
+        StudioKeybind first = new StudioKeybind(ctx);
+        StudioKeybind second = new StudioKeybind(ctx);
+        GaragePlacement.place(first, 2f, 2f, 122f, 18f);
+        GaragePlacement.place(second, 132f, 2f, 122f, 18f);
+        root.addChild(first).addChild(second);
+        List<Integer> changes = new ArrayList<>();
+        first.control().setOnChanged(changes::add);
+        second.control().setOnChanged(changes::add);
+        ComponentTree tree = new ComponentTree(root);
+        tree.layout(new Rect2f(0f, 0f, 256f, 24f));
+        clickKey(tree, first);
+        assertEquals(first.control(), tree.focused());
+        assertFalse(StudioKeybind.routeNavigationKey(first, keyDown(KeyCodes.A)));
+        assertTrue(tree.dispatch(keyDown(KeyCodes.A)));
+        assertEquals(KeyCodes.A, first.control().keyCode());
+        assertFalse(first.isCapturing());
+        clickKey(tree, first);
+        clickKey(tree, second);
+        tree.update(0.02f);
+        assertFalse(first.control().isCapturing());
+        assertTrue(tree.dispatch(keyDown(KeyCodes.SPACE)));
+        assertEquals(List.of(KeyCodes.A, KeyCodes.SPACE), changes);
+        assertEquals(KeyCodes.A, first.control().keyCode());
+        assertFalse(second.isCapturing());
+        assertFalse(StudioKeybind.routeNavigationKey(second, keyDown(KeyCodes.TAB)));
+        assertTrue(tree.failures().isEmpty());
+    }
+
+    @Test
+    void modalKeyCapturePrecedesNavigationAndOnlyTheSecondEscapeDismisses() {
+        ComponentContext ctx = garageContext();
+        ComponentTree tree = new ComponentTree(new OreBox(ctx));
+        StudioKeybind key = new StudioKeybind(ctx);
+        OreModal modal = new OreModal(ctx, new LiteralText(""), key, 120f, 20f).setShowHeader(false);
+        modal.setOpen(true);
+        tree.overlayManager().push(modal, OverlayManager.Layer.MODAL);
+        tree.layout(new Rect2f(0f, 0f, 320f, 190f));
+        List<Integer> changes = new ArrayList<>();
+        key.control().setOnChanged(changes::add);
+        List<Integer> codes = List.of(KeyCodes.LEFT, KeyCodes.RIGHT, KeyCodes.UP, KeyCodes.DOWN, KeyCodes.TAB);
+        for (int code : codes) {
+            clickKey(tree, key);
+            assertTrue(StudioKeybind.routeNavigationKey(key, keyDown(code)));
+        }
+        clickKey(tree, key);
+        assertTrue(StudioKeybind.routeNavigationKey(key, keyDown(KeyCodes.ESCAPE)));
+        assertEquals(codes, changes);
+        assertEquals(KeyCodes.TAB, key.control().keyCode());
+        assertTrue(modal.isOpen());
+        assertFalse(StudioKeybind.routeNavigationKey(key, keyDown(KeyCodes.ESCAPE)));
+        assertTrue(tree.dispatch(keyDown(KeyCodes.ESCAPE)));
+        assertFalse(modal.isOpen());
+        assertTrue(tree.failures().isEmpty());
+    }
+
+    @Test
+    void showroomUsesGroundStockSpeedWithoutReplacingAircraftSpeedOrLegacyValues() {
+        TuningStockView stock = new TuningStockView(36f, 7.5f, 0.9f, 14f, 0.55f, 90f, 3.2f, 0f);
+        assertEquals(36f, WarehouseTabBuilder.showroomSpeed(defView("GROUND", "GROUND_BASIC", stock)));
+        assertEquals(30f, WarehouseTabBuilder.showroomSpeed(defView("AIR", "HELICOPTER", stock)));
+        assertEquals(30f, WarehouseTabBuilder.showroomSpeed(
+                defView("GROUND", "GROUND_BASIC", TuningStockView.EMPTY)));
+    }
+
+    @Test
+    void showroomUsesTheRemainingHeightForTheGaugesWithTwoOrThreeToggles() {
+        ComponentContext ctx = garageContext();
+        OreBox rows = new OreBox(ctx);
+        MoonlightArcGauge hull = new MoonlightArcGauge(ctx, MoonlightArcGauge.Kind.HULL, "");
+        MoonlightArcGauge fuel = new MoonlightArcGauge(ctx, MoonlightArcGauge.Kind.FUEL, "");
+        for (OreWidget gauge : List.of(hull, fuel)) {
+            gauge.style().width(106f).minHeight(84f).flexGrow(1f);
+        }
+        ShowroomCardAotScene card = new ShowroomCardAotScene(() -> "Quick Settings")
+                .slot("card-background", StudioBackdrop::new)
+                .slot("card-header", GarageStatusPanel::new)
+                .slot("spec-strip", WarehouseTabBuilder.SpecStrip::new)
+                .slot("hull-gauge", c -> hull)
+                .slot("fuel-gauge", c -> fuel)
+                .slot("quick-background", StudioBackdrop::quickSettings)
+                .slot("toggles-list", c -> rows);
+        float w = WarehouseTabBuilder.CARD_W;
+        float h = WarehouseTabBuilder.CARD_H;
+        var mounted = VuePageBridge.mount(card.scene(), ctx, w, h, Insets.uniform(0f), 0f);
+        card.sync(mounted.tree());
+        float previous = 0f;
+        for (int count : List.of(2, 3)) {
+            rows.style().width(216f).height(count * WarehouseTabBuilder.TOGGLE_ROW_HEIGHT).flexShrink(0f);
+            rows.markDirty();
+            mounted.tree().layout(new Rect2f(0f, 0f, w, h));
+            Rect2f quick = rows.parent().bounds();
+            assertEquals(8f, quick.x());
+            assertEquals(8f, w - quick.right());
+            assertEquals(8f, h - quick.bottom());
+            assertEquals(8f, quick.y() - hull.bounds().bottom());
+            assertEquals(hull.bounds().height(), fuel.bounds().height());
+            assertTrue(hull.bounds().height() >= 84f);
+            if (count == 3) {
+                assertEquals(WarehouseTabBuilder.TOGGLE_ROW_HEIGHT, previous - hull.bounds().height());
+            }
+            previous = hull.bounds().height();
+            assertTrue(mounted.tree().failures().isEmpty());
+        }
+    }
+
+    @Test
+    void workshopVueSlotsAlignWithTheFooterAndLeaveAnOpenGutter() {
+        ComponentContext ctx = garageContext();
+        for (boolean tuning : List.of(true, false)) {
+            OreBox left = new OreBox(ctx);
+            left.style().width(WorkshopLayout.LEFT_WIDTH).height(WorkshopLayout.PANEL_HEIGHT).flexShrink(0f);
+            OreWidget right = tuning ? new TuningTelemetryPanel(ctx) : new AppearancePreviewPanel(ctx, "U", "J");
+            var scene = tuning
+                    ? new TuningWorkshopShellAotScene(() -> "").slot("left-column", c -> left)
+                            .slot("right-panel", c -> right).scene()
+                    : new AppearanceWorkshopShellAotScene(() -> "").slot("left-column", c -> left)
+                            .slot("right-panel", c -> right).scene();
+            var mounted = WorkshopLayout.mount(scene, ctx);
+            mounted.tree().layout(new Rect2f(0f, 0f, WorkshopLayout.WIDTH, WorkshopLayout.CONTENT_HEIGHT));
+            assertEquals(WorkshopLayout.INSET, left.bounds().x());
+            assertEquals(WorkshopLayout.INSET, WorkshopLayout.WIDTH - right.bounds().right());
+            assertEquals(12f, right.bounds().x() - left.bounds().right());
+            assertEquals(WorkshopLayout.TOP, left.bounds().y());
+            assertEquals(left.bounds().y(), right.bounds().y());
+            assertEquals(left.bounds().bottom(), right.bounds().bottom());
+            assertEquals(6f, WorkshopLayout.FOOTER_LINE - right.bounds().bottom());
+            assertTrue(mounted.tree().failures().isEmpty());
+        }
     }
 
     /**
@@ -167,11 +332,10 @@ class GarageLayoutTest {
         assertEquals(680f, VehicleTuningModal.WIDTH);
         assertEquals(392f, VehicleTuningModal.HEIGHT);
         assertEquals(360f, VehicleTuningModal.CONTENT_HEIGHT);
-        assertTrue(VehicleTuningModal.LEFT_X + VehicleTuningModal.LEFT_WIDTH
-                        < VehicleTuningModal.DIVIDER_X,
-                "left parameter column must stay left of the vertical divider");
-        assertTrue(VehicleTuningModal.DIVIDER_X < VehicleTuningModal.RIGHT_X,
-                "telemetry panel must sit to the right of the vertical divider");
+        assertEquals(12f, VehicleTuningModal.RIGHT_X - VehicleTuningModal.LEFT_X
+                - VehicleTuningModal.LEFT_WIDTH, "the column gap must be clear");
+        assertEquals(VehicleTuningModal.LEFT_X, VehicleTuningModal.WIDTH
+                - VehicleTuningModal.RIGHT_X - VehicleTuningModal.RIGHT_WIDTH);
         assertTrue(VehicleTuningModal.RIGHT_X + VehicleTuningModal.RIGHT_WIDTH
                         <= VehicleTuningModal.WIDTH - 10f,
                 "telemetry panel must fit inside the 680px modal");
@@ -279,10 +443,10 @@ class GarageLayoutTest {
     void advancedCameraEntryAndFeedbackStayInsideTheLeftColumn() {
         assertTrue(SettingsTabBuilder.cameraButtonBottom() < SettingsTabBuilder.feedbackHeadingTop(),
                 "the advanced camera button must not overlap the feedback group");
-        assertTrue(SettingsTabBuilder.leftColumnLastBottom() < SettingsTabBuilder.dividerBottom(),
-                "the left column must stay above the vertical divider bottom");
-        assertTrue(SettingsTabBuilder.dividerBottom() < SettingsTabBuilder.pageBottom(),
-                "the divider must stay inside the 800x450 page");
+        assertTrue(SettingsTabBuilder.leftColumnLastBottom() < SettingsTabBuilder.columnBodyHeight(),
+                "the last toggle must stay inside the display card");
+        assertTrue(SettingsTabBuilder.columnBodyHeight() < SettingsTabBuilder.pageBottom(),
+                "the card content must fit on the settings page");
     }
 
     @Test
@@ -413,7 +577,7 @@ class GarageLayoutTest {
         TuningTelemetryPanel telemetry = new TuningTelemetryPanel(ctx);
         assertEquals(LayoutStyle.Position.RELATIVE, telemetry.style().position(),
                 "TuningTelemetryPanel must stay RELATIVE so it never overlaps left sliders");
-        AppearancePreviewPanel preview = new AppearancePreviewPanel(ctx);
+        AppearancePreviewPanel preview = new AppearancePreviewPanel(ctx, "U", "J");
         assertEquals(LayoutStyle.Position.RELATIVE, preview.style().position(),
                 "AppearancePreviewPanel must stay RELATIVE so it never overlaps left tabs");
     }

@@ -19,15 +19,15 @@ import java.util.Locale;
  * readouts comparing stock vs. tuned curves at every sample point.</p>
  */
 final class TuningTelemetryPanel extends GarageWidget {
-    static final float WIDTH = 304f;
-    static final float HEIGHT = 312f;
+    static final float WIDTH = WorkshopLayout.RIGHT_WIDTH;
+    static final float HEIGHT = WorkshopLayout.PANEL_HEIGHT;
 
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
-    private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int CARD_BORDER = MoonlightTheme.BORDER_SUBTLE;
     private static final int CHART_BG = MoonlightTheme.BG_SUNKEN;
     private static final int GRID_COLOR = 0x1AFFFFFF;
     private static final int AXIS_COLOR = 0x33FFFFFF;
-    private static final int STOCK_LINE = 0xFF8C93A1;
+    private static final int STOCK_LINE = 0xFFB7C2D4;
     private static final int TUNED_LINE = 0xFF4ADE80;
     private static final int TUNED_GLOW = 0x384ADE80;
     private static final int TUNED_AREA_TOP = 0x444ADE80;
@@ -38,7 +38,7 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final int ACCENT_SKY = 0xFF38BDF8;
     private static final int DELTA_GOOD = 0xFF4ADE80;
     private static final int DELTA_BAD = 0xFFF87171;
-    private static final int TAB_ACTIVE_BG = 0x28FFFFFF;
+    private static final int TAB_ACTIVE_BG = MoonlightTheme.ACCENT_TITANIUM;
     private static final int TAB_HOVER_BG = 0x22FFFFFF;
     private static final int TOOLTIP_BG = 0xEE0E0E12;
     private static final int TOOLTIP_BORDER = 0x33FFFFFF;
@@ -47,7 +47,7 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final float CARD_H = 34f;
     private static final float CARD_GAP_X = 8f;
     private static final float CARD_GAP_Y = 6f;
-    private static final float CARD_RADIUS = 3f;
+    private static final float CARD_RADIUS = 8f;
 
     private static final float BALANCE_TOP = 80f;
     private static final float BALANCE_H = 22f;
@@ -292,11 +292,13 @@ final class TuningTelemetryPanel extends GarageWidget {
         String rightLabel = String.format(Locale.ROOT, "%s %d%%",
                 GarageTexts.tr("flymetothemcoo.gui.tuning.aero.assist_guard", "护栏"),
                 Math.round(assist * 100f));
-        text(ctx, leftLabel, x + 7f, y + 5f, TypeRole.CAPTION, MUTED);
+        text(ctx, leftLabel, x + 8f, centeredTop(y, BALANCE_H, TypeRole.CAPTION),
+                TypeRole.CAPTION, MUTED);
         float rightW = textWidth(rightLabel, TypeRole.CAPTION);
         int barColor = assist < 0.25f ? ACCENT_AMBER
                 : (assist > 0.70f ? ACCENT_SKY : TUNED_LINE);
-        text(ctx, rightLabel, x + WIDTH - 7f - rightW, y + 5f, TypeRole.CAPTION, barColor);
+        text(ctx, rightLabel, x + WIDTH - 8f - rightW, centeredTop(y, BALANCE_H, TypeRole.CAPTION),
+                TypeRole.CAPTION, barColor);
 
         float trackX = x + 36f;
         float trackW = Math.max(40f, WIDTH - 48f - rightW);
@@ -355,21 +357,23 @@ final class TuningTelemetryPanel extends GarageWidget {
                             String subText, int subColor) {
         renderCard(ctx, x, y, CARD_W, CARD_H, CARD_BG, CARD_BORDER);
         if (subColor == DELTA_GOOD || subColor == DELTA_BAD || subColor == ACCENT_AMBER) {
-            ctx.submitSdfRect(rect(x + 1f, y + 6f, 2f, CARD_H - 12f), subColor, 1f, 0f);
+            ctx.submitSdfRect(rect(x + 3f, y + 8f, 2f, CARD_H - 16f), subColor, 1f, 0f);
         }
-        text(ctx, label, x + 7f, y + 4f, TypeRole.CAPTION, MUTED);
+        text(ctx, label, x + 9f, y + 5f, TypeRole.CAPTION, MUTED);
         float subW = textWidth(subText, TypeRole.CAPTION);
-        text(ctx, subText, x + CARD_W - 7f - subW, y + 4f, TypeRole.CAPTION, subColor);
-        text(ctx, value, x + 7f, y + 17f, TypeRole.LABEL, TEXT_PRIMARY);
+        text(ctx, subText, x + CARD_W - 9f - subW, y + 5f, TypeRole.CAPTION, subColor);
+        text(ctx, value, x + 9f, y + 17f, TypeRole.BODY, TEXT_PRIMARY);
     }
 
     private void renderHandlingBalance(IRenderContext ctx, float x, float y) {
         renderCard(ctx, x, y, WIDTH, BALANCE_H, CARD_BG, CARD_BORDER);
         String leftLabel = GarageTexts.tr("flymetothemcoo.gui.tuning.balance.understeer", "推头");
         String rightLabel = GarageTexts.tr("flymetothemcoo.gui.tuning.balance.oversteer", "甩尾");
-        text(ctx, leftLabel, x + 7f, y + 5f, TypeRole.CAPTION, MUTED);
+        text(ctx, leftLabel, x + 8f, centeredTop(y, BALANCE_H, TypeRole.CAPTION),
+                TypeRole.CAPTION, MUTED);
         float rightW = textWidth(rightLabel, TypeRole.CAPTION);
-        text(ctx, rightLabel, x + WIDTH - 7f - rightW, y + 5f, TypeRole.CAPTION, MUTED);
+        text(ctx, rightLabel, x + WIDTH - 8f - rightW, centeredTop(y, BALANCE_H, TypeRole.CAPTION),
+                TypeRole.CAPTION, MUTED);
 
         float trackX = x + 38f;
         float trackW = WIDTH - 76f;
@@ -420,14 +424,9 @@ final class TuningTelemetryPanel extends GarageWidget {
             float tx = x + i * (tabW + 4f);
             boolean active = i == activeChart;
             int bg = active ? TAB_ACTIVE_BG : (i == hoveredTab ? TAB_HOVER_BG : CARD_BG);
-            renderCard(ctx, tx, y, tabW, CHART_TAB_H, bg,
-                    active ? MoonlightTheme.BORDER_HOVER : CARD_BORDER);
-            if (active) {
-                ctx.submitSdfRect(rect(tx + 3f, y + CHART_TAB_H - 2f, tabW - 6f, 2f),
-                        TUNED_LINE, 1f, 0f);
-            }
-            textCentered(ctx, labels[i], tx + tabW * 0.5f, y + 3f, TypeRole.CAPTION,
-                    active ? TEXT_PRIMARY : TEXT_SECONDARY);
+            ctx.submitSdfRect(rect(tx, y, tabW, CHART_TAB_H), bg, CHART_TAB_H * 0.5f, 0f);
+            textCentered(ctx, labels[i], tx + tabW * 0.5f, centeredTop(y, CHART_TAB_H, TypeRole.CAPTION),
+                    TypeRole.CAPTION, active ? MoonlightTheme.TEXT_ON_TITANIUM : TEXT_SECONDARY);
         }
     }
 
@@ -742,8 +741,7 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     private void renderCard(IRenderContext ctx, float x, float y, float w, float h,
                             int bg, int border) {
-        ctx.submitSdfRect(rect(x, y, w, h), border, CARD_RADIUS, 1f);
-        ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), bg, Math.max(0f, CARD_RADIUS - 1f), 0f);
+        roundedPanel(ctx, x, y, w, h, CARD_RADIUS, bg, border);
     }
 
     private static int deltaColor(float delta, boolean higherIsBetter, float epsilon) {

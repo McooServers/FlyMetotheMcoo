@@ -16,16 +16,18 @@ const props = defineProps<{
     <div direction="column" align="center" gap="md">
       <slot name="brand-hero" />
       <div direction="row" gap="md" align="stretch">
-        <surface variant="card" direction="column" gap="xs" padding="md" grow="1">
+        <div direction="column" gap="xs" padding="md" grow="1">
+        <slot name="intro-background" />
           <label role="heading">{{ props.host.introHeading() }}</label>
           <slot name="intro-body" />
-        </surface>
-        <surface variant="card" direction="column" gap="xs" padding="md" grow="1">
+        </div>
+        <div direction="column" gap="xs" padding="md" grow="1">
+        <slot name="credits-background" />
           <label role="heading">{{ props.host.licenseHeading() }}</label>
           <slot name="license-body" />
           <label role="heading">{{ props.host.creditsHeading() }}</label>
           <slot name="credits-body" />
-        </surface>
+        </div>
       </div>
       <label role="label">{{ props.host.authorsLine() }}</label>
     </div>

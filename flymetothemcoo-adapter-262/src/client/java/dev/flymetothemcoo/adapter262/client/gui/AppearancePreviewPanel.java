@@ -19,8 +19,8 @@ import java.util.Locale;
  * billowing multi-puff smoke trails with zero stepped rectangle artifacts and zero raw OpenGL.</p>
  */
 final class AppearancePreviewPanel extends GarageWidget {
-    static final float WIDTH = 304f;
-    static final float HEIGHT = 312f;
+    static final float WIDTH = WorkshopLayout.RIGHT_WIDTH;
+    static final float HEIGHT = WorkshopLayout.PANEL_HEIGHT;
 
     private static final long START_NANOS = System.nanoTime();
 
@@ -28,7 +28,7 @@ final class AppearancePreviewPanel extends GarageWidget {
     private static final int STAGE_BORDER = MoonlightTheme.BORDER_GLASS;
     private static final int STAGE_GRID = 0x14FFFFFF;
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
-    private static final int CARD_BORDER = MoonlightTheme.BORDER_GLASS;
+    private static final int CARD_BORDER = MoonlightTheme.BORDER_SUBTLE;
     private static final int BADGE_BG = 0xAA1C1C22;
     private static final int BADGE_BORDER = 0x26FFFFFF;
 
@@ -39,8 +39,8 @@ final class AppearancePreviewPanel extends GarageWidget {
     private static final int NAV_PORT_RED = 0xFF2B2B;
     private static final int NAV_STARBOARD_GREEN = 0x22E55B;
 
-    private static final float STAGE_TOP = 24f;
-    private static final float STAGE_HEIGHT = 198f;
+    private static final float STAGE_TOP = 26f;
+    private static final float STAGE_HEIGHT = 196f;
     private static final float SUMMARY_TOP = 228f;
     private static final float CARD_W = 148f;
     private static final float CARD_H = 38f;
@@ -48,11 +48,15 @@ final class AppearancePreviewPanel extends GarageWidget {
     private static final float CARD_GAP_Y = 8f;
 
     private final GarageGameObjectRenderer nativeScissors;
+    private final String ambientTitle;
+    private final String smokeTitle;
     private boolean air;
     private VehicleAppearance appearance = VehicleAppearance.DEFAULT;
 
-    AppearancePreviewPanel(ComponentContext context) {
+    AppearancePreviewPanel(ComponentContext context, String ambientKey, String smokeKey) {
         super(context);
+        ambientTitle = GarageTexts.tr("flymetothemcoo.gui.appearance.card_ambient", "氛围底灯 [%s]", ambientKey);
+        smokeTitle = GarageTexts.tr("flymetothemcoo.gui.appearance.card_smoke", "表演拉烟 [%s]", smokeKey);
         this.nativeScissors = context.gameObjectRenderer()
                 instanceof GarageGameObjectRenderer renderer ? renderer : null;
         // Must stay RELATIVE so Vue flex <slot name="right-panel"/> places it beside leftColumn.
@@ -78,14 +82,14 @@ final class AppearancePreviewPanel extends GarageWidget {
 
     private void renderHeader(IRenderContext ctx, float x, float y) {
         text(ctx, GarageTexts.tr("flymetothemcoo.gui.appearance.preview_title", "实时预览"),
-                x + 2f, y + 4f, TypeRole.BODY, TEXT_PRIMARY);
+                x + 2f, centeredTop(y, 20f, TypeRole.BODY), TypeRole.BODY, TEXT_PRIMARY);
 
         String badge = buildStatusBadge();
         float badgeW = Math.min(188f, textWidth(badge, TypeRole.CAPTION) + 14f);
         float badgeX = x + WIDTH - badgeW;
-        rect(ctx, badgeX, y + 2f, badgeW, 17f, BADGE_BG);
-        outline(ctx, badgeX, y + 2f, badgeW, 17f, 1f, BADGE_BORDER);
-        textCentered(ctx, badge, badgeX + badgeW * 0.5f, y + 5f, TypeRole.CAPTION, TEXT_SECONDARY);
+        roundedPanel(ctx, badgeX, y + 1f, badgeW, 18f, 9f, BADGE_BG, BADGE_BORDER);
+        textCentered(ctx, badge, badgeX + badgeW * 0.5f, centeredTop(y, 20f, TypeRole.CAPTION),
+                TypeRole.CAPTION, TEXT_SECONDARY);
     }
 
     private String buildStatusBadge() {
@@ -109,7 +113,7 @@ final class AppearancePreviewPanel extends GarageWidget {
 
     private void renderStage(IRenderContext ctx, float x, float y, float w, float h,
                              double timeSeconds) {
-        rect(ctx, x, y, w, h, STAGE_BG);
+        roundedPanel(ctx, x, y, w, h, MoonlightTheme.RADIUS_MD, STAGE_BG, STAGE_BORDER);
         for (float gx = x + 24f; gx < x + w - 4f; gx += 24f) {
             rect(ctx, gx, y + 1f, 1f, h - 2f, STAGE_GRID);
         }
@@ -134,13 +138,12 @@ final class AppearancePreviewPanel extends GarageWidget {
             }
         }
 
-        outline(ctx, x, y, w, h, 1f, STAGE_BORDER);
         String hint = air
                 ? GarageTexts.tr("flymetothemcoo.gui.appearance.stage_hint_air",
                         "俯视示意 · 航行灯锁定原厂红绿")
                 : GarageTexts.tr("flymetothemcoo.gui.appearance.stage_hint_ground",
                         "俯视示意 · 刹车/转向灯锁定原厂色");
-        text(ctx, hint, x + 8f, y + h - 14f, TypeRole.CAPTION, TEXT_DISABLED);
+        text(ctx, hint, x + 10f, y + h - 16f, TypeRole.CAPTION, MUTED);
     }
 
     private void renderGroundPreview(IRenderContext ctx, float x, float y, float w, float h,
@@ -331,7 +334,7 @@ final class AppearancePreviewPanel extends GarageWidget {
                 : String.format(Locale.ROOT, "%s · %.1fs",
                 modeShortLabel(appearance.ambientMode()), appearance.ambientCycleSeconds());
         summaryCard(ctx, x, row2Y,
-                GarageTexts.tr("flymetothemcoo.gui.appearance.card_ambient", "氛围底灯 [U]"),
+                ambientTitle,
                 ambientValue, ambientSwatch, ambientOn);
 
         // Card 4: Performance smoke
@@ -343,18 +346,17 @@ final class AppearancePreviewPanel extends GarageWidget {
                 + formatHex(appearance.smokeRgb())
                 : GarageTexts.tr("flymetothemcoo.gui.appearance.off", "已关闭");
         summaryCard(ctx, x + CARD_W + CARD_GAP_X, row2Y,
-                GarageTexts.tr("flymetothemcoo.gui.appearance.card_smoke", "表演拉烟 [J]"),
+                smokeTitle,
                 smokeValue, air ? appearance.smokeRgb() : 0x353942, smokeOn);
     }
 
     private void summaryCard(IRenderContext ctx, float x, float y, String title, String value,
                              int rgb, boolean active) {
-        rect(ctx, x, y, CARD_W, CARD_H, CARD_BG);
-        outline(ctx, x, y, CARD_W, CARD_H, 1f, CARD_BORDER);
-        rect(ctx, x + 7f, y + 9f, 20f, 20f, withAlpha(rgb, 255));
-        outline(ctx, x + 7f, y + 9f, 20f, 20f, 1f, active ? 0xFFB5BDCB : 0xFF474C56);
-        text(ctx, title, x + 33f, y + 6f, TypeRole.CAPTION, MUTED);
-        text(ctx, value, x + 33f, y + 20f, TypeRole.BODY, active ? TEXT_PRIMARY : TEXT_DISABLED);
+        roundedPanel(ctx, x, y, CARD_W, CARD_H, 8f, CARD_BG, CARD_BORDER);
+        roundedPanel(ctx, x + 8f, y + 9f, 20f, 20f, 5f, withAlpha(rgb, 255),
+                active ? 0xAAFFFFFF : 0x448C9AB0);
+        text(ctx, title, x + 35f, y + 6f, TypeRole.CAPTION, MUTED);
+        text(ctx, value, x + 35f, y + 19f, TypeRole.BODY, active ? TEXT_PRIMARY : TEXT_SECONDARY);
     }
 
     static String modeShortLabel(AmbientLightMode mode) {

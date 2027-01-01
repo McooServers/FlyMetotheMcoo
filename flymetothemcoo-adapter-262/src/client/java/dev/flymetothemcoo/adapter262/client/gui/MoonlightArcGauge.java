@@ -25,6 +25,7 @@ final class MoonlightArcGauge extends GarageWidget {
     private float targetRatio;
     private float displayRatio;
     private boolean initialized;
+    private String percentage = "0%";
     private String readout = "0 / 0";
 
     MoonlightArcGauge(ComponentContext context, Kind kind, String label) {
@@ -39,6 +40,7 @@ final class MoonlightArcGauge extends GarageWidget {
         float clampedCur = Math.max(0f, current);
         float next = clampedMax <= 1e-4f ? 0f : Math.max(0f, Math.min(1f, clampedCur / clampedMax));
         this.targetRatio = next;
+        this.percentage = Math.round(next * 100f) + "%";
         if (!initialized || context.theme().reducedMotion()) {
             this.displayRatio = next;
             this.initialized = true;
@@ -91,13 +93,12 @@ final class MoonlightArcGauge extends GarageWidget {
                     accent, stroke, true);
         }
 
-        String pct = Math.round(targetRatio * 100f) + "%";
-        textCentered(ctx, pct, cx, cy - 6f, TypeRole.BODY, MoonlightTheme.TEXT_PRIMARY);
+        textCentered(ctx, percentage, cx, cy - 6f, TypeRole.BODY, MoonlightTheme.TEXT_PRIMARY);
         textCentered(ctx, readout, cx, cy + radius * 0.62f, TypeRole.CAPTION,
                 MoonlightTheme.TEXT_SECONDARY);
         if (!label.isEmpty()) {
-            textCentered(ctx, label, cx, bounds().bottom() - 12f, TypeRole.CAPTION,
-                    MoonlightTheme.TEXT_MUTED);
+            textCentered(ctx, label, cx, bounds().bottom() - 13f, TypeRole.LABEL,
+                    MoonlightTheme.TEXT_SECONDARY);
         }
     }
 

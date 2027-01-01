@@ -15,24 +15,20 @@ import dev.hiore.theme.ToggleAppearance;
 /**
  * Obsidian Acrylic &amp; Titanium Studio design tokens.
  *
- * <p>Balances translucent dark acrylic surfaces ({@code ~41%–65%} alpha) with specular white rims,
- * emerald ON toggles (distinct from the white thumb), visible OFF rails, frosted raised secondary
- * buttons and high-contrast Titanium White primary actions.</p>
+ * <p>Floating plates use a cool translucent tint. Recessed controls sit on a darker base so
+ * their text stays readable over bright scenery and the titanium selection stands out.</p>
  */
 final class MoonlightTheme {
-    // Transparent backdrop: GPU Gaussian blur + edge-to-edge scrim are drawn by ModalBlurOverlay.
     static final int BG_BACKDROP = 0x00000000;
-    static final int BG_GLASS = 0x6E1E1E26;
-    static final int BG_CARD = 0x6824242E;
-    static final int BG_MODAL = 0xA618181F;
-    static final int BG_SUNKEN = 0x66121218;
-    static final int BG_RAISED = 0xB8383844;
-    static final int BG_RAISED_HOVER = 0xD8484856;
-
-    // Specular white micro-borders instead of muddy blue/grey outlines.
-    static final int BORDER_GLASS = 0x30FFFFFF;
-    static final int BORDER_SUBTLE = 0x1AFFFFFF;
-    static final int BORDER_HOVER = 0x52FFFFFF;
+    static final int BG_GLASS = 0x99151A24;
+    static final int BG_CARD = 0xAC242935;
+    static final int BG_MODAL = 0xC0121620;
+    static final int BG_SUNKEN = 0x800C1019;
+    static final int BG_RAISED = 0xCF424857;
+    static final int BG_RAISED_HOVER = 0xE3566073;
+    static final int BORDER_GLASS = 0x48F0F6FF;
+    static final int BORDER_SUBTLE = 0x24EAF3FF;
+    static final int BORDER_HOVER = 0x77F1F7FF;
 
     // Primary button accent: crisp Titanium White (solid pass, never border>0 which darkens SDF!).
     static final int ACCENT_TITANIUM = 0xFFF4F4F5;
@@ -55,10 +51,10 @@ final class MoonlightTheme {
     static final int TELEMETRY_SILVER = 0xFFD4D4D8;
 
     // 4-step neutral typography scale.
-    static final int TEXT_PRIMARY = 0xFFF4F4F5;
-    static final int TEXT_SECONDARY = 0xFFC2C2CA;
-    static final int TEXT_MUTED = 0xFF94949E;
-    static final int TEXT_DISABLED = 0xFF72727C;
+    static final int TEXT_PRIMARY = 0xFFFAFBFF;
+    static final int TEXT_SECONDARY = 0xFFE0E5EE;
+    static final int TEXT_MUTED = 0xFFBFC8D7;
+    static final int TEXT_DISABLED = 0xFF9CA7B9;
     static final int TEXT_ON_LIGHT = 0xFF0B0B0D;
 
     // Concentric radius scale.
@@ -83,7 +79,7 @@ final class MoonlightTheme {
                 .override(ColorRole.SURFACE_RAISED_DEFAULT, BG_RAISED)
                 .override(ColorRole.SURFACE_RAISED_HOVER, BG_RAISED_HOVER)
                 .override(ColorRole.SURFACE_RAISED_PRESSED, 0xCC2A2A34)
-                .override(ColorRole.SURFACE_RAISED_DISABLED, 0x66202028)
+                .override(ColorRole.SURFACE_RAISED_DISABLED, 0x99313743)
                 .override(ColorRole.BORDER_OUTER, BORDER_GLASS)
                 .override(ColorRole.DIVIDER_DARK, BORDER_SUBTLE)
                 .override(ColorRole.DIVIDER_LIGHT, BORDER_GLASS)
@@ -92,13 +88,13 @@ final class MoonlightTheme {
                 .override(ColorRole.ACCENT_HOVER, TELEMETRY_GREEN_HOVER)
                 .override(ColorRole.ACCENT_PRESSED, 0xFF16A34A)
                 .override(ColorRole.ACCENT_HIGHLIGHT, ACCENT_TITANIUM_HOVER)
-                .override(ColorRole.ACCENT_DISABLED, 0x552E2E38)
+                .override(ColorRole.ACCENT_DISABLED, 0x99313743)
                 .override(ColorRole.ACCENT_LIP, 0xFF15803D)
                 // Primary buttons reuse Titanium White tokens via overrideState below.
                 .override(ColorRole.SECONDARY_DEFAULT, BG_RAISED)
                 .override(ColorRole.SECONDARY_HOVER, BG_RAISED_HOVER)
                 .override(ColorRole.SECONDARY_PRESSED, 0xCC2A2A34)
-                .override(ColorRole.SECONDARY_DISABLED, 0x66202028)
+                .override(ColorRole.SECONDARY_DISABLED, 0x99313743)
                 .override(ColorRole.SECONDARY_HIGHLIGHT, ACCENT_TITANIUM)
                 .override(ColorRole.SECONDARY_HIGHLIGHT_PRESSED, ACCENT_TITANIUM_PRESSED)
                 .override(ColorRole.SECONDARY_LIP, BORDER_GLASS)

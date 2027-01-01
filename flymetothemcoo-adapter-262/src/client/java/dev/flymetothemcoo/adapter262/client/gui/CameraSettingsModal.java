@@ -18,10 +18,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import net.minecraft.client.KeyMapping;
 
 /**
- * {@code 360×316} Moonlight advanced camera modal powered by Vue 3 AOT
+ * {@code 360×330} Moonlight advanced camera modal powered by Vue 3 AOT
  * ({@code CameraSettingsModal.vue}).
  */
 final class CameraSettingsModal {
@@ -86,9 +85,9 @@ final class CameraSettingsModal {
                 ClientSettings.get()::setMouseFlightAttitudeSync);
 
         this.cameraKeybind = new StudioKeybind(context);
-        cameraKeybind.setKeyCode(VehicleKeyBindings.boundKeyCode(
+        cameraKeybind.control().setKeyCode(VehicleKeyBindings.boundKeyCode(
                 VehicleKeyBindings.TOGGLE_FREE_CAMERA_KEY));
-        cameraKeybind.setOnChanged(code -> {
+        cameraKeybind.control().setOnChanged(code -> {
             VehicleKeyBindings.rebind(VehicleKeyBindings.TOGGLE_FREE_CAMERA_KEY, code);
             refreshKeybindConflict();
             screen.refreshCurrentPage();
@@ -143,8 +142,8 @@ final class CameraSettingsModal {
         screen.closeModal(modal);
     }
 
-    boolean isCapturingKeybind() {
-        return cameraKeybind.isCapturing();
+    StudioKeybind capturingKeybind() {
+        return cameraKeybind.isCapturing() ? cameraKeybind : null;
     }
 
     void refresh() {
@@ -179,16 +178,11 @@ final class CameraSettingsModal {
     }
 
     private void refreshKeybindConflict() {
-        Map<Integer, Integer> counts = new HashMap<>();
-        for (KeyMapping mapping : VehicleKeyBindings.ALL) {
-            int code = VehicleKeyBindings.boundKeyCode(mapping);
-            if (code != 0) {
-                counts.merge(code, 1, Integer::sum);
-            }
-        }
-        int code = VehicleKeyBindings.boundKeyCode(
-                VehicleKeyBindings.TOGGLE_FREE_CAMERA_KEY);
-        cameraKeybind.setConflict(code != 0 && counts.getOrDefault(code, 0) > 1);
+        int current = cameraKeybind.control().keyCode();
+        boolean conflict = current > 0 && VehicleKeyBindings.ALL.stream()
+                .anyMatch(key -> key != VehicleKeyBindings.TOGGLE_FREE_CAMERA_KEY
+                        && VehicleKeyBindings.boundKeyCode(key) == current);
+        cameraKeybind.control().setConflict(conflict);
     }
 
     private OreToggle toggle(ComponentContext context, OreBox parent, int row, String text,

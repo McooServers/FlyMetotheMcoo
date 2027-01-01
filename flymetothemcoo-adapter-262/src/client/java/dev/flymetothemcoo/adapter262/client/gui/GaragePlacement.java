@@ -3,8 +3,6 @@ package dev.flymetothemcoo.adapter262.client.gui;
 import dev.hiore.components.OreButton;
 import dev.hiore.components.OreWidget;
 import dev.hiore.layout.LayoutStyle;
-import dev.hiore.theme.ControlState;
-import dev.hiore.theme.OreTokens;
 
 /** Absolute placement helpers shared by the garage pages and modals. */
 final class GaragePlacement {
@@ -16,14 +14,8 @@ final class GaragePlacement {
                 .left(x).top(y).width(width).height(height);
     }
 
-    /**
-     * HiOre's disabled button state uses {@code offsetY = 2}, which shortens the visible face and
-     * creates a 2px step against an enabled sibling. Compensate the bounds so both faces align.
-     */
+    /** Rounded HiOre buttons use the whole frame in every state, including DISABLED. */
     static void button(OreButton button, float x, float y, float width, float height) {
-        float offset = button.isEnabled()
-                ? 0f
-                : OreTokens.DARK.state(button.variant(), ControlState.DISABLED).offsetY();
-        place(button, x, y - offset, width, height + offset);
+        place(button, x, y, width, height);
     }
 }
