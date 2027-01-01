@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.hiore;
 
+import dev.flymetothemcoo.adapter262.client.gui.GarageBrandLogo;
 import dev.flymetothemcoo.adapter262.client.gui.VehicleGarageScreen;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
@@ -38,8 +39,8 @@ final class HiOreScreens {
         HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry(
                 "flymetothemcoo:garage",
                 new LiteralText("Fly Me to the Mcoo"),
-                null,
-                "flymetothemcoo:textures/gui/icons/tab_warehouse.png",
+                GarageBrandLogo.ensureRegistered(),
+                "flymetothemcoo:icon.png",
                 100,
                 () -> HiOreSupport.isAvailable()
                         && Minecraft.getInstance().player != null

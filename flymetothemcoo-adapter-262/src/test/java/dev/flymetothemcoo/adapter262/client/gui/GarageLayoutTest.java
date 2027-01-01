@@ -358,6 +358,12 @@ class GarageLayoutTest {
         assertEquals(1.85f, GarageWidget.titleScale(false, true), 1.0E-4f);
         assertTrue(AboutTabBuilder.TITLE_BLOCK_HEIGHT >= 9f * AboutTabBuilder.TITLE_SCALE + 6f,
                 "Minecraft Ten title row must leave clear breathing room above the version line");
+        var logoDoc = GarageBrandLogo.document();
+        assertTrue(logoDoc != null && !logoDoc.usesCurrentColor(),
+                "Moonlight vector logo must parse cleanly and preserve its original multi-colour fills");
+        Path iconPath = Path.of("../flymetothemcoo-mod/src/main/resources/assets/flymetothemcoo/icon.png");
+        assertTrue(Files.isRegularFile(iconPath),
+                "Fabric mod icon.png must be present in flymetothemcoo-mod resources");
     }
 
     @Test

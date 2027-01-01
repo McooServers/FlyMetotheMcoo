@@ -4,6 +4,7 @@
   "version": "${version}",
   "name": "Fly Me to the Mcoo",
   "description": "服务端权威载具平台，支持载具包热加载、陆空驾驶、机库3D预览、改装与幻化灯光。",
+  "icon": "assets/flymetothemcoo/icon.png",
   "authors": [
     "McooServers"
   ],

@@ -14,7 +14,9 @@ import net.fabricmc.loader.api.FabricLoader;
 /** About tab: centred 343-wide notice with licence, acknowledgements and author credits. */
 final class AboutTabBuilder {
     private static final float PANEL_WIDTH = 343f;
-    private static final float PANEL_HEIGHT = 220f;
+    private static final float PANEL_HEIGHT = 296f;
+    private static final float LOGO_SIZE = 52f;
+    private static final float LOGO_GAP = 8f;
     static final float TITLE_SCALE = 1.9f;
     static final float TITLE_BLOCK_HEIGHT = 25f;
 
@@ -26,7 +28,7 @@ final class AboutTabBuilder {
                 .left(0f).top(41f).width(800f).height(409f);
         AboutPanel panel = new AboutPanel(context);
         panel.style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(229f).top(72f).width(PANEL_WIDTH).height(PANEL_HEIGHT);
+                .left(229f).top(46f).width(PANEL_WIDTH).height(PANEL_HEIGHT);
         page.addChild(panel);
     }
 
@@ -60,11 +62,15 @@ final class AboutTabBuilder {
                     "作者：DoubleSpirit121 & McooServers\nCopyright © McooServers"));
 
             float lineHeight = TypeRole.BODY.lineHeight();
-            float total = TITLE_BLOCK_HEIGHT + 11f + 8f + intro.size() * lineHeight + 8f
+            float total = LOGO_SIZE + LOGO_GAP + TITLE_BLOCK_HEIGHT + 11f + 8f
+                    + intro.size() * lineHeight + 8f
                     + license.size() * lineHeight + 8f + credits.size() * lineHeight + 8f
                     + authors.size() * lineHeight;
             float centerX = bounds().x() + PANEL_WIDTH * 0.5f;
             float y = bounds().y() + Math.max(0f, (PANEL_HEIGHT - total) * 0.5f);
+
+            GarageBrandLogo.draw(ctx, centerX - LOGO_SIZE * 0.5f, y, LOGO_SIZE);
+            y += LOGO_SIZE + LOGO_GAP;
 
             boolean drewMinecraftTen = context.gameObjectRenderer()
                     instanceof GarageGameObjectRenderer renderer

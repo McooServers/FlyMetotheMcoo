@@ -40,6 +40,7 @@ final class GarageChrome extends GarageWidget {
             rect(ctx, 0f, 21f, 800f, 20f, TAB_STRIP);
         }
         outline(ctx, 0f, 0f, 800f, 450f, 1f, BORDER);
-        text(ctx, title, 24f, (20f - TypeRole.BODY.lineHeight()) * 0.5f, TypeRole.BODY, WHITE);
+        GarageBrandLogo.draw(ctx, 22f, 3f, 14f);
+        text(ctx, title, 39f, (20f - TypeRole.BODY.lineHeight()) * 0.5f, TypeRole.BODY, WHITE);
     }
 }

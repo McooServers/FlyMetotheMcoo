@@ -105,6 +105,7 @@ tasks.register('verifyReleaseJar') {
                 "META-INF/jars/flymetothemcoo-core-" + releaseVersion + ".jar",
                 "META-INF/jars/flymetothemcoo-api-" + releaseVersion + ".jar",
                 'META-INF/jars/MathParser.org-mXparser-5.2.1.jar',
+                'assets/flymetothemcoo/icon.png',
                 'assets/flymetothemcoo/lang/en_us.json',
                 'assets/flymetothemcoo/lang/zh_cn.json',
                 'assets/flymetothemcoo/sounds.json'

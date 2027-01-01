@@ -1,4 +1,6 @@
-# Fly Me to the Mcoo
+<p align="center">
+  <img src="docs/assets/readme-banner.png" alt="Fly Me to the Mcoo — 面向 Minecraft Java Edition 26.2 的通用陆空载具平台" width="100%"/>
+</p>
 
 <p align="center">
   <strong>面向 Minecraft Java Edition 26.2（Fabric）的通用载具平台</strong><br/>
@@ -9,7 +11,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.80.155+26.2" src="https://img.shields.io/badge/Version-26.80.155%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.82.155+26.2" src="https://img.shields.io/badge/Version-26.82.155%2B26.2-2F80ED?style=flat-square"/>
   <img alt="API 1.13" src="https://img.shields.io/badge/Public%20API-1.13-6E56CF?style=flat-square"/>
   <img alt="License GPL-3.0-only" src="https://img.shields.io/badge/License-GPL--3.0--only-B42318?style=flat-square"/>
 </p>
