@@ -51,7 +51,7 @@
 
 | 项目 | 类型 | 一句话简介 |
 | :--- | :--- | :--- |
-| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | Minecraft Fabric 下的 Ore 风格 UI 库；用于机库与双工坊界面（需 `>= 26.74.100+26.2`，服务端无需安装） |
+| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | Minecraft Fabric 下的 Ore 风格 UI 库；用于机库与双工坊界面（需 `>= 26.74.104+26.2`，服务端无需安装） |
 | [Mcoo Like Jagger](https://github.com/RSEGordon/Mcoo-Like-Jagger) | 客户端附属 | 面向本平台的特技飞控与地面高级驾驶附属，提供特技轴操纵、辅助回正、悬停、漂移控制与跟踪镜头 |
 | [Mcoo Flight Simulator](https://github.com/RSDPolarbear/Mcoo-Flight-Simulator) | 生态附属 | 提供 Minecraft 模拟飞行相关的插件与扩展支持 |
 | [Clair de Mcoo](https://github.com/RSEGordon/Clair-de-Mcoo) | 客户端光影附属 | 面向 Fabric 与 Iris 的光影视觉增强附属，提供体积光、PBR 反射、折射与飞行尾迹效果 |
@@ -66,7 +66,7 @@
 | Java | **25** | 运行环境 |
 | Fabric Loader | **>= 0.19.3** | 服务端与装 Mod 客户端 |
 | Fabric API | **>= 0.153.0+26.2** | 服务端与装 Mod 客户端 |
-| HiOre（可选） | **>= 26.74.100+26.2** | 仅客户端机库 GUI 需要，独立下载、从不内置 |
+| HiOre（可选） | **>= 26.74.104+26.2** | 仅客户端机库 GUI 需要，独立下载、从不内置 |
 
 > 专用服务器**不需要、也不应安装** HiOre。未安装 HiOre 的客户端仍可正常看见载具模型、驾驶与使用 HUD，仅打开机库时会提示安装。
 
@@ -83,7 +83,7 @@
 4. 启动服务器或在游戏内执行 `/flymetothemcoo reload`。
 
 ### 装了 Mod 的客户端（连接多人服务器）
-1. 安装 Fabric Loader `0.19.3+`、Fabric API `0.153.0+26.2+`、本 Mod 与 HiOre `>= 26.74.100+26.2`。
+1. 安装 Fabric Loader `0.19.3+`、Fabric API `0.153.0+26.2+`、本 Mod 与 HiOre `>= 26.74.104+26.2`。
 2. 直接进服即可自动同步服务端载具包，**无需在客户端手动投放载具包**。
 
 ### 单人存档 / 局域网联机

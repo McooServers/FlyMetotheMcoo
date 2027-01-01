@@ -228,7 +228,9 @@ final class VehicleStatsModal {
         private static final int GRID_COLOR = 0xFF343943;
         private static final int SPOKE_COLOR = 0xFF3A404B;
         private static final int STOCK_COLOR = 0xFF8C93A1;
+        private static final int STOCK_FILL = 0x1A8C93A1;
         private static final int TUNED_COLOR = 0xFF4ADE80;
+        private static final int TUNED_FILL = 0x384ADE80;
         private static final int TUNED_GLOW = 0x384ADE80;
         private static final int ACCENT_SKY = 0xFF38BDF8;
         private static final int ACCENT_AMBER = 0xFFF5B041;
@@ -437,15 +439,17 @@ final class VehicleStatsModal {
                         hot ? 1.5f : 1f, 0f, 0f);
             }
 
-            // Stock dashed polygon (closed 6-point polyline)
+            // Stock subtle translucent fill + dashed polygon (closed 6-point polyline)
             RadarProfile profile = radar != null ? radar : computeRadarProfile(null, null);
             fillPolygonRing(cx, cy, radius, profile.stockNorm());
+            ctx.submitPolygon(polyX, polyY, AXES, STOCK_FILL, 0, 0f);
             polyX[AXES] = polyX[0];
             polyY[AXES] = polyY[0];
             ctx.submitPolyline(polyX, polyY, AXES + 1, STOCK_COLOR, 1.4f, 4f, 3f);
 
-            // Tuned glowing green polygon + anti-aliased vertex dots
+            // Tuned translucent emerald fill + glowing green polygon + anti-aliased vertex dots
             fillPolygonRing(cx, cy, radius, profile.tunedNorm());
+            ctx.submitPolygon(polyX, polyY, AXES, TUNED_FILL, 0, 0f);
             polyX[AXES] = polyX[0];
             polyY[AXES] = polyY[0];
             ctx.submitPolyline(polyX, polyY, AXES + 1, TUNED_GLOW, 4.0f, 0f, 0f);

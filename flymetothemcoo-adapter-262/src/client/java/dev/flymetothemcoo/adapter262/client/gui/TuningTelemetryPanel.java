@@ -30,6 +30,8 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final int STOCK_LINE = 0xFF8C93A1;
     private static final int TUNED_LINE = 0xFF4ADE80;
     private static final int TUNED_GLOW = 0x384ADE80;
+    private static final int TUNED_AREA_TOP = 0x444ADE80;
+    private static final int TUNED_AREA_BOTTOM = 0x064ADE80;
     private static final int SOFT_DRIVE_GREEN = 0xFF2E8B57;
     private static final int IDLE_WHEEL = 0xFF6B7280;
     private static final int ACCENT_AMBER = 0xFFF5B041;
@@ -487,9 +489,10 @@ final class TuningTelemetryPanel extends GarageWidget {
 
         // Zero reference line when curve crosses 0 (e.g. suspension oscillation)
         float ySpan = Math.max(1e-4f, series.yMax() - series.yMin());
+        float baselineY = plotY + plotH;
         if (series.yMin() < 0f && series.yMax() > 0f) {
-            float zeroY = plotY + plotH * (1f - (0f - series.yMin()) / ySpan);
-            rect(ctx, plotX, zeroY, plotW, 1f, 0xFF474C56);
+            baselineY = plotY + plotH * (1f - (0f - series.yMin()) / ySpan);
+            rect(ctx, plotX, baselineY, plotW, 1f, 0xFF474C56);
         }
 
         float[] stockVals = series.stockY();
@@ -504,12 +507,15 @@ final class TuningTelemetryPanel extends GarageWidget {
             plotTunedYs[i] = mapY(tunedVals[i], series.yMin(), ySpan, plotY, plotH);
         }
 
-        // Anti-aliased GPU SDF curves via HiOre 26.74.100+26.2 submitPolyline:
-        // 1) Stock dashed gray baseline
+        // Anti-aliased GPU area gradient + SDF curves via HiOre 26.74.104+26.2:
+        // 1) Smooth trapezoid vertical area gradient under the tuned curve
+        ctx.submitAreaGradient(plotXs, plotTunedYs, count, baselineY,
+                TUNED_AREA_TOP, TUNED_AREA_BOTTOM);
+        // 2) Stock dashed gray baseline
         ctx.submitPolyline(plotXs, plotStockYs, count, STOCK_LINE, 1.5f, 5f, 3.5f);
-        // 2) Subtle soft green glow underpass for tuned curve
+        // 3) Subtle soft green glow underpass for tuned curve
         ctx.submitPolyline(plotXs, plotTunedYs, count, TUNED_GLOW, 4.2f, 0f, 0f);
-        // 3) Crisp bright-green tuned curve on top
+        // 4) Crisp bright-green tuned curve on top
         ctx.submitPolyline(plotXs, plotTunedYs, count, TUNED_LINE, 2.0f, 0f, 0f);
 
         // Interactive hover crosshair, anti-aliased node dots & comparison readout
@@ -579,14 +585,14 @@ final class TuningTelemetryPanel extends GarageWidget {
         float cy = y + h * 0.5f;
         int wingColor = t.invertedLiftRatio() >= 0.85f ? ACCENT_SKY : TUNED_LINE;
 
-        // Swept main wing outline (6-point closed polygon)
+        // Swept main wing filled & stroked polygon (6-point closed planform)
         vecXs[0] = cx;        vecYs[0] = cy - 13f;
         vecXs[1] = cx + 29f;  vecYs[1] = cy + 2f;
         vecXs[2] = cx + 27f;  vecYs[2] = cy + 7f;
         vecXs[3] = cx;        vecYs[3] = cy + 2f;
         vecXs[4] = cx - 27f;  vecYs[4] = cy + 7f;
         vecXs[5] = cx - 29f;  vecYs[5] = cy + 2f;
-        ctx.submitPolygon(vecXs, vecYs, 6, 0, wingColor, 1.6f);
+        ctx.submitPolygon(vecXs, vecYs, 6, 0x2A000000 | (wingColor & 0xFFFFFF), wingColor, 1.6f);
 
         // Swept tailplane
         vecXs[0] = cx - 13f;  vecYs[0] = cy + 20f;
