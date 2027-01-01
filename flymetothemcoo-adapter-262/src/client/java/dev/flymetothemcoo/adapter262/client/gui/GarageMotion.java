@@ -24,8 +24,8 @@ final class GarageMotion extends GarageWidget {
     private final Spring y = new Spring();
     private float lastX = Float.NaN;
     private float lastY;
-    private static final float SHIFT_X = 6f;
-    private static final float SHIFT_Y = 4.5f;
+    private static final float SHIFT_X = 7f;
+    private static final float SHIFT_Y = 5.25f;
     private float elapsed;
     private boolean closing;
     private boolean dragging;
@@ -70,7 +70,7 @@ final class GarageMotion extends GarageWidget {
         if (dx == 0f && dy == 0f) return SceneTransform.IDENTITY;
         float u = Math.clamp(dx / SHIFT_X, -1f, 1f);
         float v = Math.clamp(dy / SHIFT_Y, -1f, 1f);
-        return new SceneTransform(dx, dy, 1f, -2.8f * v * Math.abs(v), 3.6f * u * Math.abs(u), 1350f);
+        return new SceneTransform(dx, dy, 1f, -3.25f * v * Math.abs(v), 4.2f * u * Math.abs(u), 1350f);
     }
 
     void close() {

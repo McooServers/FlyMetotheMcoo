@@ -765,8 +765,10 @@ class GarageLayoutTest {
             motion.pointer(0f, 1f, true);
             motion.update(1f / 60);
         }
-        assertTrue(frames.getLast().x() > 5.9f && frames.getLast().y() < -4.4f);
-        assertTrue(Math.abs(frames.getLast().rotationY()) > 3f);
+        assertEquals(new SceneTransform(7f, -5.25f, 1f, 3.25f, 4.2f, 1350f), frames.getLast());
+        motion.pointer(1f, 0f, true);
+        for (int i = 0; i < 90; i++) motion.update(1f / 60);
+        assertEquals(new SceneTransform(-7f, 5.25f, 1f, -3.25f, -4.2f, 1350f), frames.getLast());
         motion.leave();
         for (int i = 0; i < 90; i++) motion.update(1f / 60);
         assertEquals(SceneTransform.IDENTITY, frames.getLast());
