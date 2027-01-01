@@ -1,6 +1,5 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
-import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.core.VehicleToggle;
 import dev.flymetothemcoo.core.input.PressGate;
@@ -25,7 +24,6 @@ final class GarageStatusPanel extends GarageWidget {
     private static final float TITLE_CLIP_TOP_OFFSET = 2f;
     private static final float TITLE_CLIP_HEIGHT = 26f;
 
-    private final GarageGameObjectRenderer nativeScissors;
     private final Rect2f titleClip = new Rect2f();
     private final PressGate starGate = new PressGate();
     private DefView def;
@@ -38,8 +36,6 @@ final class GarageStatusPanel extends GarageWidget {
 
     GarageStatusPanel(ComponentContext context) {
         super(context);
-        this.nativeScissors = context.gameObjectRenderer()
-                instanceof GarageGameObjectRenderer renderer ? renderer : null;
         style().height(48f).flexShrink(0f);
     }
 
@@ -185,22 +181,14 @@ final class GarageStatusPanel extends GarageWidget {
         float offset = marqueeOffset(width, maxWidth, elapsedSeconds);
         float cycle = width + MARQUEE_GAP_PX;
         titleClip.set(x, y + TITLE_CLIP_TOP_OFFSET, maxWidth, TITLE_CLIP_HEIGHT);
-        boolean nativeScissor = nativeScissors != null
-                && nativeScissors.pushNativeScissor(titleClip);
-        if (!nativeScissor) {
-            ctx.pushClip(titleClip);
-        }
+        ctx.pushClip(titleClip);
         try {
             title(ctx, name, x - offset, y + 3f, MoonlightTheme.TEXT_PRIMARY);
             if (x - offset + cycle < x + maxWidth) {
                 title(ctx, name, x - offset + cycle, y + 3f, MoonlightTheme.TEXT_PRIMARY);
             }
         } finally {
-            if (nativeScissor) {
-                nativeScissors.popNativeScissor();
-            } else {
-                ctx.popClip();
-            }
+            ctx.popClip();
         }
     }
 

@@ -16,20 +16,27 @@ const props = defineProps<{
     <div direction="column" align="center" gap="md">
       <slot name="brand-hero" />
       <div direction="row" gap="md" align="stretch">
-        <div direction="column" gap="xs" padding="md" grow="1">
-        <slot name="intro-background" />
+        <surface class="glass" direction="column" gap="xs" padding="md" grow="1">
           <label role="heading">{{ props.host.introHeading() }}</label>
           <slot name="intro-body" />
-        </div>
-        <div direction="column" gap="xs" padding="md" grow="1">
-        <slot name="credits-background" />
+        </surface>
+        <surface class="glass" direction="column" gap="xs" padding="md" grow="1">
           <label role="heading">{{ props.host.licenseHeading() }}</label>
           <slot name="license-body" />
           <label role="heading">{{ props.host.creditsHeading() }}</label>
           <slot name="credits-body" />
-        </div>
+        </surface>
       </div>
       <label role="label">{{ props.host.authorsLine() }}</label>
     </div>
   </form>
 </template>
+
+<style scoped>
+.glass {
+  border-radius: var(--radius-lg);
+  background: var(--material-glass);
+  border: var(--border-glass);
+  box-shadow: var(--shadow-floating);
+}
+</style>

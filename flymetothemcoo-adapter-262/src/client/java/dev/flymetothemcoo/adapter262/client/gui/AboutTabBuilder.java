@@ -71,13 +71,11 @@ final class AboutTabBuilder {
         };
 
         this.aotScene = new AboutPageAotScene(host)
-                .slot("intro-background", StudioBackdrop::new)
-                .slot("credits-background", StudioBackdrop::new)
                 .slot("brand-hero", BrandHero::new)
                 .slot("intro-body", ctx -> new WrappedParagraph(ctx, intro, CARD_TEXT_WIDTH))
                 .slot("license-body", ctx -> new WrappedParagraph(ctx, license, CARD_TEXT_WIDTH))
                 .slot("credits-body", ctx -> new WrappedParagraph(ctx, credits, CARD_TEXT_WIDTH));
-        this.mounted = VuePageBridge.mount(aotScene.scene(), context, PAGE_WIDTH, PAGE_HEIGHT,
+        this.mounted = VuePageBridge.mount(aotScene.scene(context.theme()), context, PAGE_WIDTH, PAGE_HEIGHT,
                 new Insets(12f, GarageTopBar.MARGIN_X, 12f, GarageTopBar.MARGIN_X), 12f);
         this.mounted.root().style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(0f).top(52f).width(PAGE_WIDTH).height(PAGE_HEIGHT);

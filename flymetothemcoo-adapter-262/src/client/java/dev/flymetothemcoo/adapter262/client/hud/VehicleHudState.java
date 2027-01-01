@@ -186,6 +186,7 @@ public final class VehicleHudState {
 
     public static void clear() {
         PILOT.clear();
+        VehicleHud.clearAlerts();
         payload = null;
         mountedProxy = null;
     }

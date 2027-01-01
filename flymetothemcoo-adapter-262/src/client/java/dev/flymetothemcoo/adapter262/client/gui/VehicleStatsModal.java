@@ -16,7 +16,6 @@ import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.geom.Insets;
-import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 import java.util.Locale;
 
@@ -453,7 +452,7 @@ final class VehicleStatsModal {
             float y = bounds().y();
             float w = bounds().width();
             float h = bounds().height();
-            glassPanel(ctx, x, y, w, h, 8f, ColorRole.SURFACE_SUNKEN, ColorRole.DIVIDER_DARK);
+            surface(ctx, x, y, w, h, GarageMaterials.WELL);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.radar.title", "性能轮廓"),
                     x + 10f, y + 6f, TypeRole.CAPTION, MoonlightTheme.TEXT_PRIMARY);
 

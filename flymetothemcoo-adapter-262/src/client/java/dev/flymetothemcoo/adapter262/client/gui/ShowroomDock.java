@@ -2,10 +2,10 @@ package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.core.input.PressGate;
 import dev.hiore.components.ComponentContext;
+import dev.hiore.core.anim.Spring;
 import dev.hiore.components.IconKey;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
-import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 
 /**
@@ -13,8 +13,7 @@ import dev.hiore.theme.TypeRole;
  *
  * <p>Exact mathematical concentricity: outer capsule {@code 398×44} ({@code R=22}), uniform
  * {@code 5px} padding on all four edges, inner circular buttons {@code 34×34} ({@code R=17}).
- * Primary Summon CTA uses a single {@code border=0} Titanium White SDF pass so {@code ore_sdf.fsh}
- * never darkens its fill.</p>
+ * The hero button transitions between titanium and coral on server confirmation.</p>
  */
 final class ShowroomDock extends GarageWidget {
     static final float PAD = 5f;
@@ -28,7 +27,6 @@ final class ShowroomDock extends GarageWidget {
     static final float DOCK_H = PAD + ICON_BTN + PAD;
     static final float DOCK_X = (VehicleGarageScreen.SCENE_WIDTH - DOCK_W) * 0.5f;
     static final float DOCK_Y = 382f;
-    private static final float DOCK_RADIUS = DOCK_H * 0.5f;
 
     private static final int INDEX_CATALOG = 0;
     private static final int INDEX_FAVORITES = 1;
@@ -45,6 +43,10 @@ final class ShowroomDock extends GarageWidget {
     private int pressed = -1;
     private boolean canSummon;
     private boolean canStore;
+    private final Spring hero = new Spring();
+    private final Spring hover = new Spring();
+    private boolean ready;
+    private float glint;
     private boolean tuningEnabled;
     private boolean appearanceEnabled;
 
@@ -58,6 +60,13 @@ final class ShowroomDock extends GarageWidget {
     void setState(boolean canSummon, boolean canStore, boolean tuningEnabled,
                   boolean appearanceEnabled) {
         this.canSummon = canSummon;
+        if (!ready || context.theme().reducedMotion()) {
+            hero.snap(canStore ? 1f : 0f);
+        } else if (this.canStore != canStore) {
+            hero.setTarget(canStore ? 1f : 0f);
+            glint = 1f;
+        }
+        ready = true;
         this.canStore = canStore;
         this.tuningEnabled = tuningEnabled;
         this.appearanceEnabled = appearanceEnabled;
@@ -147,6 +156,7 @@ final class ShowroomDock extends GarageWidget {
             case INDEX_FAVORITES -> screen.openFavorites();
             case INDEX_STATS -> screen.openStats();
             case INDEX_HERO -> {
+                if (!context.theme().reducedMotion()) glint = 1f;
                 if (canStore) {
                     screen.storeSelected();
                 } else if (canSummon) {
@@ -167,8 +177,7 @@ final class ShowroomDock extends GarageWidget {
     public void renderBackground(IRenderContext ctx) {
         float bx = bounds().x();
         float by = bounds().y();
-        floatingPanel(ctx, bx, by, DOCK_W, DOCK_H, DOCK_RADIUS,
-                ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
+        surface(ctx, bx, by, DOCK_W, DOCK_H, GarageMaterials.FLOATING);
 
         drawIconPill(ctx, bx, by, INDEX_CATALOG, GarageIcons.CATALOG, MoonlightTheme.TEXT_PRIMARY);
         drawIconPill(ctx, bx, by, INDEX_FAVORITES, GarageIcons.STAR_FILLED,
@@ -226,38 +235,59 @@ final class ShowroomDock extends GarageWidget {
                 sy + (ICON_BTN - iconSize) * 0.5f, iconSize, iconColor);
     }
 
+    @Override
+    public void update(float dt) {
+        boolean reduce = context.theme().reducedMotion();
+        hover.setTarget(hovered == INDEX_HERO && isEnabled(INDEX_HERO) ? 1f : 0f);
+        hover.advance(dt, reduce ? 0 : 190);
+        hero.advance(dt, reduce ? 0 : 350);
+        glint = reduce ? 0f : Math.max(0f, glint - dt / 0.3f);
+        super.update(dt);
+    }
+
     private void drawHero(IRenderContext ctx, float bx, float by) {
         float sx = bx + slotLeft(INDEX_HERO);
         float sy = by + PAD;
         boolean enabled = isEnabled(INDEX_HERO);
-        boolean hot = enabled && hovered == INDEX_HERO;
-        boolean storing = canStore;
-
-        int fill;
-        int fg;
-        if (!enabled) {
-            fill = 0x772E2E38;
-            fg = MoonlightTheme.TEXT_DISABLED;
-        } else if (storing) {
-            fill = hot ? 0xFFEF4444 : 0xFFDC2626;
-            fg = 0xFFFFFFFF;
+        float t = Math.clamp(hero.value(), 0f, 1f);
+        float shimmer = Math.max(0f, glint * 0.74f + hover.value() * 0.18f);
+        if (enabled) {
+            surface(ctx, sx, sy, HERO_W, HERO_H, GarageMaterials.SELECTED);
+            if (t > 0f) {
+                ctx.pushOpacity(t);
+                try {
+                    surface(ctx, sx, sy, HERO_W, HERO_H, GarageMaterials.STORE);
+                } finally {
+                    ctx.popOpacity();
+                }
+            }
+            if (shimmer > 0f) {
+                ctx.pushOpacity(shimmer);
+                try {
+                    surface(ctx, sx, sy, HERO_W, HERO_H, GarageMaterials.PEARL);
+                } finally {
+                    ctx.popOpacity();
+                }
+            }
         } else {
-            fill = hot ? MoonlightTheme.ACCENT_TITANIUM_HOVER : MoonlightTheme.ACCENT_TITANIUM;
-            fg = MoonlightTheme.TEXT_ON_TITANIUM;
+            surface(ctx, sx, sy, HERO_W, HERO_H, GarageMaterials.TRACK);
         }
-        // Single border=0 pass so ore_sdf.fsh never multiplies interior RGB by 0.32x!
-        ctx.submitSdfRect(rect(sx, sy, HERO_W, HERO_H), fill, HERO_H * 0.5f, 0f);
-
+        // Only the server-confirmed state moves the label and changes the action.
+        boolean storing = t >= 0.5f;
+        int fg = !enabled ? TEXT_DISABLED : storing ? WHITE : MoonlightTheme.TEXT_ON_TITANIUM;
+        float amount = Math.abs(t * 2f - 1f);
+        float offset = (storing ? 1f : -1f) * (1f - amount) * 5f;
         String label = storing
                 ? GarageTexts.tr("flymetothemcoo.gui.store", "收纳载具")
                 : GarageTexts.tr("flymetothemcoo.gui.summon", "召唤载具");
-        IconKey icon = storing ? GarageIcons.STORE : GarageIcons.SUMMON;
-        float iconSize = 13f;
-        float gap = 6f;
-        float tw = textWidth(label, TypeRole.LABEL);
-        float startX = sx + (HERO_W - (iconSize + gap + tw)) * 0.5f;
-        GarageIcons.draw(ctx, icon, startX, sy + (HERO_H - iconSize) * 0.5f, iconSize, fg);
-        text(ctx, label, startX + iconSize + gap,
-                sy + (HERO_H - TypeRole.LABEL.lineHeight()) * 0.5f, TypeRole.LABEL, fg);
+        float start = sx + (HERO_W - 19f - textWidth(label, TypeRole.LABEL)) * 0.5f;
+        ctx.pushOpacity(amount);
+        try {
+            GarageIcons.draw(ctx, storing ? GarageIcons.STORE : GarageIcons.SUMMON,
+                    start, sy + (HERO_H - 13f) * 0.5f + offset, 13f, fg);
+            text(ctx, label, start + 19f, centeredTop(sy, HERO_H, TypeRole.LABEL) + offset, TypeRole.LABEL, fg);
+        } finally {
+            ctx.popOpacity();
+        }
     }
 }

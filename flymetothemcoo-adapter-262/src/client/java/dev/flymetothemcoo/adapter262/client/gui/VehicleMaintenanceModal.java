@@ -162,7 +162,7 @@ final class VehicleMaintenanceModal {
                 .slot("fuel-gauge", ctx -> fuelGauge)
                 .slot("fuel-slots", ctx -> fuelTray)
                 .slot("refuel-action", ctx -> refuelButton);
-        this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, contentBottom(),
+        this.mounted = VuePageBridge.mount(aotScene.scene(context.theme()), context, WIDTH, contentBottom(),
                 new Insets(0f, 0f, 0f, 0f), 0f);
         String title = GarageTexts.tr("flymetothemcoo.gui.maintenance.title", "载具维护");
         StudioModalFrame frame = new StudioModalFrame(context, title, mounted.root(),
@@ -323,7 +323,7 @@ final class VehicleMaintenanceModal {
     }
 
     private void addSlot(OreBox tray, MatView material, float x) {
-        OreItemSlot slot = new OreItemSlot(context, SlotStyle.STANDARD_18);
+        OreItemSlot slot = new OreItemSlot(context, SlotStyle.STANDARD_18).setChromeVisible(false);
         slot.setItem(GuiItemHelper.handleFor(material.itemOrTag(), material.required()));
         slot.setShowSingleCount(true);
         slot.setCountArgb(GarageViewLogic.slotCountColor(material));
@@ -335,7 +335,7 @@ final class VehicleMaintenanceModal {
     }
 
     private void addFuelSlot(OreBox tray, FuelView fuel, float x) {
-        OreItemSlot slot = new OreItemSlot(context, SlotStyle.STANDARD_18);
+        OreItemSlot slot = new OreItemSlot(context, SlotStyle.STANDARD_18).setChromeVisible(false);
         slot.setItem(GuiItemHelper.handleFor(fuel.itemOrTag(), fuel.required()));
         slot.setShowSingleCount(true);
         slot.setCountArgb(GarageViewLogic.slotCountColor(fuel));

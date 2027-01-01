@@ -13,12 +13,13 @@ import java.util.function.ToDoubleFunction;
  * Kept free of Minecraft/HiOre types so the pixel math is unit-testable without a client.</p>
  */
 final class GarageFeedbackLayout {
-    static final float MIN_WIDTH = 140f;
+    static final float MIN_WIDTH = 160f;
     static final float MAX_WIDTH = 620f;
     static final float SCREEN_MARGIN = 24f;
-    static final float HORIZONTAL_PADDING = 24f;
-    static final float VERTICAL_PADDING = 10f;
-    static final float MIN_HEIGHT = 22f;
+    static final float BADGE_RADIUS = 8f;
+    static final float TEXT_GAP = 8f;
+    static final float VERTICAL_PADDING = 14f;
+    static final float MIN_HEIGHT = 26f;
     static final int MAX_LINES = 3;
     static final String ELLIPSIS = "...";
 
@@ -30,13 +31,25 @@ final class GarageFeedbackLayout {
         Plan {
             lines = lines == null ? List.of() : List.copyOf(lines);
         }
+
+        float radius() {
+            return height * 0.5f;
+        }
+
+        float textCenter() {
+            return (width + BADGE_RADIUS + TEXT_GAP) * 0.5f;
+        }
+
+        float textWidth() {
+            return width - height - BADGE_RADIUS - TEXT_GAP;
+        }
     }
 
     /**
      * Plans one banner.
      *
      * @param text        full feedback text
-     * @param screenWidth design-canvas width in logical pixels (800 for the garage)
+     * @param screenWidth design-canvas width in logical pixels (880 for the garage)
      * @param lineHeight  font line height in logical pixels
      * @param measure     text width function in logical pixels
      * @return clamped width, dynamic height and wrapped/truncated display lines
@@ -48,15 +61,23 @@ final class GarageFeedbackLayout {
             return new Plan(MIN_WIDTH, MIN_HEIGHT, List.of());
         }
         float maxWidth = clamp(Math.max(0f, screenWidth) - SCREEN_MARGIN, MIN_WIDTH, MAX_WIDTH);
-        float maxTextWidth = Math.max(1f, maxWidth - HORIZONTAL_PADDING);
-        List<String> lines = wrap(normalized, maxTextWidth, measure);
+        // Each extra line increases both end radii. Reflow until the line count fits its own capsule.
+        float height;
+        float padding;
+        List<String> lines;
+        int rows = 1;
+        while (true) {
+            height = Math.max(MIN_HEIGHT, VERTICAL_PADDING + rows * lineHeight);
+            padding = height + BADGE_RADIUS + TEXT_GAP;
+            lines = wrap(normalized, Math.max(1f, maxWidth - padding), measure);
+            if (lines.size() <= rows) break;
+            rows = lines.size();
+        }
         float widest = 0f;
         for (String line : lines) {
             widest = Math.max(widest, measured(measure, line));
         }
-        float width = clamp(widest + HORIZONTAL_PADDING, MIN_WIDTH, maxWidth);
-        float height = Math.max(MIN_HEIGHT,
-                VERTICAL_PADDING + Math.max(1, lines.size()) * lineHeight);
+        float width = clamp(widest + padding, MIN_WIDTH, maxWidth);
         return new Plan(width, height, lines);
     }
 

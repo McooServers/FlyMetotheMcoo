@@ -8,7 +8,6 @@ import dev.hiore.components.platform.IModelPreviewHandle;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.geom.Rect2f;
 import dev.hiore.layout.LayoutStyle;
-import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
@@ -141,11 +140,7 @@ final class VehicleCardWidget extends GarageWidget {
         float w = CARD_WIDTH;
         float h = CARD_HEIGHT;
 
-        ColorRole bg = hovered ? ColorRole.SURFACE_RAISED_HOVER : ColorRole.SURFACE_BASE;
-        ColorRole border = hovered ? ColorRole.FOCUS_RING : ColorRole.BORDER_OUTER;
-        float r = MoonlightTheme.RADIUS_MD + 2f;
-        glassPanel(ctx, x, y, w, h, r, bg, border);
-        reflect(ctx, x, y, w, h, r);
+        surface(ctx, x, y, w, h, hovered ? GarageMaterials.CARD_HOVER : GarageMaterials.CARD);
 
         // Clean unobstructed enlarged 3D preview (zero background circle halo).
         previewRect.set(x + 4f, y + 20f, w - 8f, 92f);

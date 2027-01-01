@@ -8,9 +8,9 @@ import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.platform.IText;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.geom.Rect2f;
-import dev.hiore.theme.Border;
 import dev.hiore.theme.ColorRole;
-import dev.hiore.theme.Space;
+import dev.hiore.theme.MaterialKey;
+import dev.hiore.theme.PanelStyle;
 import dev.hiore.theme.TypeRole;
 
 /**
@@ -26,7 +26,6 @@ abstract class GarageWidget extends OreWidget {
     protected static final int TEXT_DISABLED = MoonlightTheme.TEXT_DISABLED;
 
     private final Rect2f scratch = new Rect2f();
-    private final GlassReflection reflection = new GlassReflection();
 
     protected GarageWidget(ComponentContext context) {
         super(context);
@@ -37,44 +36,16 @@ abstract class GarageWidget extends OreWidget {
         return scratch;
     }
 
-    /** Two HiOre passes keep the rim from dimming the face, including fully opaque swatches. */
+    /** HiOre strokes only the edge. Use the same outline as the fill to avoid a translucent seam. */
     protected void roundedPanel(IRenderContext ctx, float x, float y, float w, float h,
                                 float radius, int fill, int rim) {
         float r = Math.min(radius, Math.min(w, h) * 0.5f);
-        ctx.submitSdfRect(rect(x, y, w, h), rim, r, 1f);
-        ctx.submitSdfRect(rect(x + 1f, y + 1f, w - 2f, h - 2f), fill, Math.max(0f, r - 1f), 0f);
+        ctx.submitSdfRect(rect(x, y, w, h), fill, r, 0f);
+        if (rim != 0) ctx.submitSdfRect(rect(x, y, w, h), rim, r, 1f);
     }
 
-    /** HiOre uses the same two concentric, borderless fills for rounded modals. */
-    protected void glassPanel(IRenderContext ctx, float x, float y, float w, float h,
-                              float radius, ColorRole fill, ColorRole rim) {
-        float r = Math.min(radius, Math.min(w, h) * 0.5f);
-        float edge = context.theme().border(Border.HAIRLINE);
-        fillRounded(ctx, rim, x, y, w, h, r);
-        fillRounded(ctx, fill, x + edge, y + edge, w - 2f * edge, h - 2f * edge, Math.max(0f, r - edge));
-    }
-
-    protected void floatingPanel(IRenderContext ctx, float x, float y, float w, float h,
-                                 float radius, ColorRole fill, ColorRole rim) {
-        shadow(ctx, x, y, w, h, radius);
-        glassPanel(ctx, x, y, w, h, radius, fill, rim);
-        reflect(ctx, x, y, w, h, radius);
-    }
-
-    protected void reflect(IRenderContext ctx, float x, float y, float w, float h, float radius) {
-        customRender(ctx, reflection.at(rect(x, y, w, h), radius));
-    }
-
-    /** Low-opacity ambient and contact shadows keep the scenery visible through the face. */
-    protected void shadow(IRenderContext ctx, float x, float y, float w, float h, float r) {
-        float outer = context.theme().space(Space.XS);
-        float inner = context.theme().space(Space.XXS);
-        float edge = context.theme().border(Border.HAIRLINE);
-        fillRounded(ctx, ColorRole.BEVEL_DARK, x - outer, y - outer * 0.5f,
-                w + 2f * outer, h + 2f * outer, r + outer);
-        fillRounded(ctx, ColorRole.BEVEL_DARK, x - inner, y - inner * 0.5f,
-                w + 2f * inner, h + 2f * inner, r + inner);
-        fillRounded(ctx, ColorRole.WELL_SHADOW, x - edge, y, w + 2f * edge, h + 2f * edge, r + edge);
+    protected final void surface(IRenderContext ctx, float x, float y, float w, float h, PanelStyle style) {
+        panel(ctx, rect(x, y, w, h), style, MaterialKey.NONE);
     }
 
     protected static float centeredTop(float y, float height, TypeRole role) {

@@ -21,59 +21,29 @@ import org.joml.Vector2f;
 /**
  * Game-object renderer for the FlyMe-built HiOre component tree.
  *
- * <p>The HiOre adapter's own {@code Fabric26GameObjectRenderer} maps fit transforms manually and
- * cannot see the scroll translation applied by {@code OreScrollPane}. This renderer derives the
- * screen-space rectangle from the live {@link GuiGraphicsExtractor} pose, so items and PIP model
- * previews stay inside scrolled containers and are clipped by the active scissor rectangle.</p>
+ * <p>Factory-built widgets in the 880×495 scene use a separate HiOre ComponentContext.
+ * Map its local preview rectangles through the live fit/scroll pose. The host composites
+ * perspective and group opacity later, so neither belongs in this calculation.</p>
  */
 public final class GarageGameObjectRenderer implements IGameObjectRenderer {
     private static final Style MINECRAFT_TEN_STYLE = Style.EMPTY.withFont(
             new FontDescription.Resource(Identifier.fromNamespaceAndPath("hiore", "minecraft_ten")));
 
+    private final Vector2f topLeft = new Vector2f();
+    private final Vector2f bottomRight = new Vector2f();
     private GuiGraphicsExtractor extractor;
     private float partialTick;
-    private boolean blurredThisFrame;
     private String cachedTitleText;
     private Component cachedTitleComponent;
 
     public void bind(GuiGraphicsExtractor extractor, float partialTick) {
         this.extractor = extractor;
         this.partialTick = partialTick;
-        this.blurredThisFrame = false;
     }
 
     public void unbind() {
         this.extractor = null;
         this.partialTick = 0f;
-        this.blurredThisFrame = false;
-    }
-
-    /** Records that the screen background already executed this frame's single GPU blur pass. */
-    public void markFrameBlurred() {
-        this.blurredThisFrame = true;
-    }
-
-    /**
-     * Blurs everything rendered so far (live world + primary garage + lower modals) once per frame
-     * and paints a seamless edge-to-edge full-screen scrim in identity GUI coordinates.
-     */
-    public void blurBeforeModal(int fullScreenScrimArgb) {
-        if (extractor == null) {
-            return;
-        }
-        if (!blurredThisFrame) {
-            extractor.nextStratum();
-            extractor.blurBeforeThisStratum();
-            blurredThisFrame = true;
-        }
-        Matrix3x2fStack pose = extractor.pose();
-        pose.pushMatrix();
-        try {
-            pose.identity();
-            extractor.fill(0, 0, extractor.guiWidth(), extractor.guiHeight(), fullScreenScrimArgb);
-        } finally {
-            pose.popMatrix();
-        }
     }
 
     @Override
@@ -83,12 +53,13 @@ public final class GarageGameObjectRenderer implements IGameObjectRenderer {
         }
         Matrix3x2fStack pose = extractor.pose();
         pose.pushMatrix();
-        pose.translate(rect.x(), rect.y());
-        if (scale != 1f) {
-            pose.scale(scale, scale);
+        try {
+            pose.translate(rect.x(), rect.y());
+            if (scale != 1f) pose.scale(scale, scale);
+            extractor.item(item.stack(), 0, 0);
+        } finally {
+            pose.popMatrix();
         }
-        extractor.item(item.stack(), 0, 0);
-        pose.popMatrix();
     }
 
     @Override
@@ -115,8 +86,8 @@ public final class GarageGameObjectRenderer implements IGameObjectRenderer {
         Matrix3x2fStack pose = extractor.pose();
         // The live pose already contains the scroll translation and HiOre scale. Map the logical
         // preview rect into vanilla GUI-scaled pixels and let ModelPreviewState auto-fit the model.
-        Vector2f topLeft = pose.transformPosition(rect.x(), rect.y(), new Vector2f());
-        Vector2f bottomRight = pose.transformPosition(rect.right(), rect.bottom(), new Vector2f());
+        pose.transformPosition(rect.x(), rect.y(), topLeft);
+        pose.transformPosition(rect.right(), rect.bottom(), bottomRight);
         int x0 = Math.round(Math.min(topLeft.x, bottomRight.x));
         int y0 = Math.round(Math.min(topLeft.y, bottomRight.y));
         int x1 = Math.round(Math.max(topLeft.x, bottomRight.x));
@@ -164,44 +135,6 @@ public final class GarageGameObjectRenderer implements IGameObjectRenderer {
             pose.popMatrix();
         }
         return true;
-    }
-
-    /**
-     * Pushes exactly one vanilla scissor layer for a HiOre logical rectangle.
-     *
-     * <p>HiOre's {@code Fabric26RenderContext.popClip()} re-enables the parent clip through
-     * {@code enableScissor} instead of popping the nested layer. Because 26.2's
-     * {@code GuiGraphicsExtractor.enableScissor} intersects the new rectangle with the current
-     * stack top, that leaves the nested scissor latched for the rest of the frame (the list
-     * viewport clipped out the search row below it). Callers that need a nested clip push and pop
-     * the native layer themselves so the stack stays balanced.</p>
-     *
-     * <p>{@code enableScissor(x0, y0, x1, y1)} takes the same logical (pre-pose) coordinates as
-     * HiOre's {@code pushClip} and applies the live pose transform itself, so no manual pose
-     * multiplication is performed here (doing both would double-scale the rectangle).</p>
-     *
-     * @return {@code true} when a layer was pushed; pass the result to {@link #popNativeScissor()}
-     */
-    public boolean pushNativeScissor(Rect2f logicalRect) {
-        if (extractor == null || logicalRect == null || logicalRect.isEmpty()) {
-            return false;
-        }
-        int x0 = Math.round(logicalRect.x());
-        int y0 = Math.round(logicalRect.y());
-        int x1 = Math.round(logicalRect.right());
-        int y1 = Math.round(logicalRect.bottom());
-        if (x1 <= x0 || y1 <= y0) {
-            return false;
-        }
-        extractor.enableScissor(x0, y0, x1, y1);
-        return true;
-    }
-
-    /** Pops exactly one layer pushed by {@link #pushNativeScissor(Rect2f)}. */
-    public void popNativeScissor() {
-        if (extractor != null) {
-            extractor.disableScissor();
-        }
     }
 
     /** Preview handle for a distributed or classpath model id; ready only when it parsed. */

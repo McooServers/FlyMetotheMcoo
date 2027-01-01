@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.ComponentTree;
+import dev.hiore.components.OreButton;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.scene.SceneInstance;
@@ -44,6 +45,7 @@ final class VuePageBridge {
      * custom slots (otherwise settings/keybind/slider labels collapse to 0px!).
      */
     static void normalizeFlexLabels(OreWidget widget) {
+        if (widget instanceof OreButton button) GarageMaterials.style(button);
         if (widget instanceof OreLabel
                 && widget.style().position() != LayoutStyle.Position.ABSOLUTE) {
             widget.style().width(Float.NaN).flexShrink(1f);

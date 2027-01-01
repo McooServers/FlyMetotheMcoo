@@ -10,13 +10,13 @@ import java.util.List;
 import java.util.function.IntConsumer;
 
 /**
- * Concentric acrylic pill segmented control with spring-animated Titanium White active pill,
- * replacing HiOre's legacy 0px-radius {@code OreSegmentedControl}.
+ * HiOre spring and panel materials shared by dynamic workshop, chart and catalog filters.
  */
-final class StudioSegmentedPills extends GarageWidget {
+class StudioSegmentedPills extends GarageWidget {
     private static final float OUTER_PAD = 2f;
 
-    private final List<String> labels;
+    private List<String> labels;
+    private int dimmed = -1;
     private int selected;
     private int hovered = -1;
     private int pressed = -1;
@@ -29,6 +29,26 @@ final class StudioSegmentedPills extends GarageWidget {
         this.labels = List.copyOf(labels);
         this.selected = Math.max(0, Math.min(this.labels.size() - 1, initialSelected));
         this.pillSpring.snap(this.selected);
+    }
+
+    void setOptions(List<String> next, int index) {
+        boolean changed = !labels.equals(next);
+        if (changed) {
+            labels = List.copyOf(next);
+            hovered = pressed = -1;
+        }
+        if (labels.isEmpty()) {
+            selected = 0;
+        } else {
+            select(Math.clamp(index, 0, labels.size() - 1));
+        }
+        if (changed) {
+            pillSpring.snap(selected);
+        }
+    }
+
+    void dim(int index) {
+        dimmed = index;
     }
 
     int selected() {
@@ -113,31 +133,29 @@ final class StudioSegmentedPills extends GarageWidget {
         float y = bounds().y();
         float w = bounds().width();
         float h = bounds().height();
-        float outerR = h * 0.5f;
-        glassPanel(ctx, x, y, w, h, outerR, ColorRole.SURFACE_SUNKEN, ColorRole.DIVIDER_DARK);
+        surface(ctx, x, y, w, h, GarageMaterials.TRACK);
         if (labels.isEmpty()) {
             return;
         }
         float innerW = w - OUTER_PAD * 2f;
         float innerH = h - OUTER_PAD * 2f;
-        float innerR = innerH * 0.5f;
         float segW = innerW / labels.size();
-
-        float pillPos = Math.max(-0.15f, Math.min(labels.size() - 0.85f, pillSpring.value()));
+        float pillPos = Math.clamp(pillSpring.value(), 0f, labels.size() - 1f);
         float stretch = Math.min(8f, Math.abs(pillSpring.velocity()) * 1.2f);
-        ctx.submitSdfRect(rect(x + OUTER_PAD + pillPos * segW - stretch * 0.5f, y + OUTER_PAD,
-                segW + stretch, innerH), MoonlightTheme.ACCENT_TITANIUM, innerR, 0f);
+        float left = Math.max(0f, pillPos * segW - stretch * 0.5f);
+        float right = Math.min(innerW, (pillPos + 1f) * segW + stretch * 0.5f);
+        surface(ctx, x + OUTER_PAD + left, y + OUTER_PAD, right - left, innerH, GarageMaterials.SELECTED);
 
         for (int i = 0; i < labels.size(); i++) {
             float sx = x + OUTER_PAD + i * segW;
             float sy = y + OUTER_PAD;
             boolean hot = i != selected && i == hovered;
             if (hot) {
-                ctx.submitSdfRect(rect(sx, sy, segW, innerH), 0x1EFFFFFF, innerR, 0f);
+                fillRounded(ctx, ColorRole.SLOT_HOVER, sx, sy, segW, innerH, innerH * 0.5f);
             }
             boolean onPill = Math.abs(pillPos - i) < 0.45f;
             int fg = onPill ? MoonlightTheme.TEXT_ON_TITANIUM
-                    : hot ? MoonlightTheme.TEXT_PRIMARY : MoonlightTheme.TEXT_SECONDARY;
+                    : hot ? TEXT_PRIMARY : i == dimmed ? TEXT_DISABLED : TEXT_SECONDARY;
             textCentered(ctx, labels.get(i), sx + segW * 0.5f,
                     sy + (innerH - TypeRole.CAPTION.lineHeight()) * 0.5f, TypeRole.CAPTION, fg);
         }

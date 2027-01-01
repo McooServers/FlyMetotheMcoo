@@ -149,7 +149,7 @@ final class CameraSettingsModal {
     void refresh() {
         ClientSettings settings = ClientSettings.get();
         for (Map.Entry<OreToggle, Supplier<Boolean>> entry : setters.entrySet()) {
-            entry.getKey().setOn(entry.getValue().get());
+            GarageMaterials.syncToggle(entry.getKey(), entry.getValue().get());
         }
         for (OreToggle toggle : masterChildren) {
             toggle.setEnabled(settings.threeAxisFreeCamera());
@@ -192,9 +192,7 @@ final class CameraSettingsModal {
                 LabelOverflow.ELLIPSIS, Math.round(TOGGLES_W - 36f));
         GaragePlacement.place(label, 0f, y + 1f, TOGGLES_W - 36f, TypeRole.BODY.lineHeight());
         parent.addChild(label);
-        OreToggle toggle = new OreToggle(context);
-        toggle.setOn(getter.get());
-        toggle.setOnChanged(value -> {
+        OreToggle toggle = GarageMaterials.toggle(context, getter.get(), value -> {
             setter.accept(value);
             refresh();
         });

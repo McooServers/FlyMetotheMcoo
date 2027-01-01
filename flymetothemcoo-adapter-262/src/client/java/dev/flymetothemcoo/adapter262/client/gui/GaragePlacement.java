@@ -16,6 +16,7 @@ final class GaragePlacement {
 
     /** Rounded HiOre buttons use the whole frame in every state, including DISABLED. */
     static void button(OreButton button, float x, float y, float width, float height) {
+        GarageMaterials.style(button);
         place(button, x, y, width, height);
     }
 }

@@ -30,7 +30,8 @@ final class VehicleTuningImportModal {
     static final float LIST_TOP = 46f;
     static final float LIST_HEIGHT = 126f;
     static final float STATUS_TOP = 176f;
-    static final float BACK_TOP = 196f;
+    static final float BACK_INSET = MoonlightTheme.RADIUS_LG - 10f;
+    static final float BACK_TOP = HEIGHT - StudioModalFrame.HEADER_HEIGHT - BACK_INSET - 20f;
 
     @FunctionalInterface
     interface ImportConsumer {
@@ -102,7 +103,7 @@ final class VehicleTuningImportModal {
         OreButton back = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.tuning.import.back", "返回")),
                 this::close);
-        GaragePlacement.button(back, 8f, BACK_TOP, 304f, 20f);
+        GaragePlacement.button(back, BACK_INSET, BACK_TOP, WIDTH - BACK_INSET * 2f, 20f);
         content.addChild(back);
     }
 

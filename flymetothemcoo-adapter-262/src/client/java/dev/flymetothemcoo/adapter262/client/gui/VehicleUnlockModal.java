@@ -165,7 +165,7 @@ final class VehicleUnlockModal {
                 .slot("description-box", ctx -> descriptionBox)
                 .slot("xp-badge", ctx -> xpBadge)
                 .slot("material-slots", ctx -> materialTray);
-        this.mounted = VuePageBridge.mount(aotScene.scene(), context, WIDTH, CONTENT_HEIGHT,
+        this.mounted = VuePageBridge.mount(aotScene.scene(context.theme()), context, WIDTH, CONTENT_HEIGHT,
                 new Insets(0f, 0f, 0f, 0f), 0f);
         String title = GarageTexts.tr("flymetothemcoo.gui.unlock.title", "载具解锁");
         StudioModalFrame frame = new StudioModalFrame(context, title, mounted.root(),
@@ -241,7 +241,7 @@ final class VehicleUnlockModal {
         int materialCount = Math.min(def.craftMaterials().size(), MAX_SINGLE_ROW_MATERIALS);
         for (int index = 0; index < materialCount; index++) {
             MatView material = def.craftMaterials().get(index);
-            OreItemSlot slot = new OreItemSlot(context, SlotStyle.STANDARD_18);
+            OreItemSlot slot = new OreItemSlot(context, SlotStyle.STANDARD_18).setChromeVisible(false);
             slot.setItem(GuiItemHelper.handleFor(material.itemOrTag(), material.required()));
             slot.setShowSingleCount(true);
             slot.setCountArgb(GarageViewLogic.slotCountColor(material));

@@ -6,7 +6,6 @@ import dev.hiore.components.IconKey;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.core.anim.Spring;
 import dev.hiore.layout.LayoutStyle;
-import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.TypeRole;
 import java.util.function.IntConsumer;
 
@@ -24,7 +23,6 @@ final class GarageTopBar extends GarageWidget {
 
     private static final String BRAND_NAME = "Fly Me to the Mcoo";
     private static final float PILL_H = 34f;
-    private static final float PILL_RADIUS = 17f;
 
     private static final float TABS_X = 304f;
     private static final float TABS_W = 272f;
@@ -197,23 +195,20 @@ final class GarageTopBar extends GarageWidget {
         // 1) Left brand pill — tightly hugs measured text with symmetric padding.
         float nameW = textWidth(BRAND_NAME, TypeRole.BODY);
         float brandW = 10f + 18f + 7f + nameW + 14f;
-        floatingPanel(ctx, bx + MARGIN_X, by, brandW, PILL_H, PILL_RADIUS,
-                ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
+        surface(ctx, bx + MARGIN_X, by, brandW, PILL_H, GarageMaterials.FLOATING);
         GarageBrandLogo.draw(ctx, bx + MARGIN_X + 10f, by + 8f, 18f);
         text(ctx, BRAND_NAME, bx + MARGIN_X + 35f,
                 by + (PILL_H - TypeRole.BODY.lineHeight()) * 0.5f,
                 TypeRole.BODY, MoonlightTheme.TEXT_PRIMARY);
 
         // 2) Center tab pill strip — spring-animated Titanium White capsule (single border=0 pass).
-        floatingPanel(ctx, bx + TABS_X, by, TABS_W, PILL_H, PILL_RADIUS,
-                ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
+        surface(ctx, bx + TABS_X, by, TABS_W, PILL_H, GarageMaterials.FLOATING);
 
         float pillPos = Math.max(-0.15f, Math.min(2.15f, pillSpring.value()));
         float stretch = Math.min(10f, Math.abs(pillSpring.velocity()) * 1.4f);
         float activeW = TAB_W + stretch;
         float activeX = bx + TABS_X + TAB_PAD + pillPos * (TAB_W + TAB_GAP) - stretch * 0.5f;
-        ctx.submitSdfRect(rect(activeX, by + TAB_PAD, activeW, TAB_H),
-                MoonlightTheme.ACCENT_TITANIUM, TAB_H * 0.5f, 0f);
+        surface(ctx, activeX, by + TAB_PAD, activeW, TAB_H, GarageMaterials.SELECTED);
 
         for (int i = 0; i < 3; i++) {
             float tx = bx + TABS_X + TAB_PAD + i * (TAB_W + TAB_GAP);
@@ -270,13 +265,8 @@ final class GarageTopBar extends GarageWidget {
 
     private void drawCircleButton(IRenderContext ctx, float x, float y, boolean hovered,
                                   boolean closeStyle) {
-        ColorRole bg = hovered
-                ? (closeStyle ? ColorRole.DANGER_DEFAULT : ColorRole.SURFACE_RAISED_HOVER)
-                : ColorRole.SURFACE_BASE;
-        ColorRole border = hovered
-                ? (closeStyle ? ColorRole.DANGER_HIGHLIGHT : ColorRole.FOCUS_RING)
-                : ColorRole.BORDER_OUTER;
-        floatingPanel(ctx, x, y, UTIL_SIZE, UTIL_SIZE, UTIL_SIZE * 0.5f, bg, border);
+        surface(ctx, x, y, UTIL_SIZE, UTIL_SIZE, !hovered ? GarageMaterials.FLOATING
+                : closeStyle ? GarageMaterials.CLOSE : GarageMaterials.HOVER);
     }
 
     private void drawTooltip(IRenderContext ctx, float centerX, float top, String label) {

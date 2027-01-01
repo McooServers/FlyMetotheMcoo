@@ -1,7 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientPresetSlotStore;
-import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.adapter262.client.gui.vue.WorkshopPresetsAotScene;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreWidget;
@@ -137,7 +136,6 @@ final class WorkshopPresetWidgets {
         private static final float GAP_X = 8f;
         private static final float GAP_Y = 6f;
 
-        private final GarageGameObjectRenderer nativeScissors;
         private final Rect2f subtitleClip = new Rect2f();
         private final long marqueeStartNanos = System.nanoTime();
         private final List<PresetCardItem> items;
@@ -148,8 +146,6 @@ final class WorkshopPresetWidgets {
         OfficialPresetGrid(ComponentContext context, List<PresetCardItem> items,
                            IntConsumer onSelect, int accentColor) {
             super(context);
-            this.nativeScissors = context.gameObjectRenderer()
-                    instanceof GarageGameObjectRenderer renderer ? renderer : null;
             this.items = items == null ? List.of() : List.copyOf(items);
             this.onSelect = onSelect;
             this.accentColor = accentColor;
@@ -233,8 +229,6 @@ final class WorkshopPresetWidgets {
                     titleRight = cx + cardW - 16f;
                 }
 
-                // Truncate with ellipsis in pure Java — never call HiOre ctx.pushClip/popClip
-                // inside a modal, because Fabric26RenderContext.popClip() latches the scissor.
                 String title = fitEllipsis(item.title(),
                         Math.max(10f, titleRight - (cx + 8f)), TypeRole.BODY);
                 text(ctx, title, cx + 8f, cy + 6f, TypeRole.BODY,
@@ -245,9 +239,7 @@ final class WorkshopPresetWidgets {
         }
 
         /**
-         * Renders the preset description cleanly; oversized descriptions scroll slowly and loop
-         * using the exact same marquee timing as {@link GarageStatusPanel} via balanced native
-         * scissors (never HiOre {@code pushClip/popClip}).
+         * Overflow descriptions use the same clipped marquee as the showroom title.
          */
         private void renderSubtitle(IRenderContext ctx, String subtitle, float x, float y,
                                     float maxWidth) {
@@ -259,25 +251,18 @@ final class WorkshopPresetWidgets {
                 text(ctx, subtitle, x, y, TypeRole.CAPTION, MUTED);
                 return;
             }
-            if (nativeScissors == null) {
-                text(ctx, fitEllipsis(subtitle, maxWidth, TypeRole.CAPTION), x, y,
-                        TypeRole.CAPTION, MUTED);
-                return;
-            }
             float elapsedSeconds = Math.max(0f, (System.nanoTime() - marqueeStartNanos) * 1.0E-9f);
             float offset = GarageStatusPanel.marqueeOffset(fullWidth, maxWidth, elapsedSeconds);
             float cycle = fullWidth + GarageStatusPanel.MARQUEE_GAP_PX;
             subtitleClip.set(x, y - 2f, maxWidth, 16f);
-            boolean clipped = nativeScissors.pushNativeScissor(subtitleClip);
+            ctx.pushClip(subtitleClip);
             try {
                 text(ctx, subtitle, x - offset, y, TypeRole.CAPTION, MUTED);
                 if (x - offset + cycle < x + maxWidth) {
                     text(ctx, subtitle, x - offset + cycle, y, TypeRole.CAPTION, MUTED);
                 }
             } finally {
-                if (clipped) {
-                    nativeScissors.popNativeScissor();
-                }
+                ctx.popClip();
             }
         }
 

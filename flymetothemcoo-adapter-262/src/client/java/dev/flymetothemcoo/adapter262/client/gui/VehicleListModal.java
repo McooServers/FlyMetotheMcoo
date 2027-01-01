@@ -1,6 +1,5 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
-import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.adapter262.client.gui.vue.CatalogModalAotScene;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
@@ -24,12 +23,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Unified {@code 780×430} Moonlight Spotlight Vehicle Catalog powered by Vue 3 AOT
+ * Unified {@code 780×444} Moonlight Spotlight Vehicle Catalog powered by Vue 3 AOT
  * ({@code CatalogModal.vue}).
  *
  * <p>Combines All Vehicles and Favorites into one fluid 4-column card catalog with inline star
  * toggling, live Chinese-IME search, {@link ScrollPhysics} momentum/rubber-band scrolling and
- * balanced native scissor clipping for pixel-aligned 3D PIP previews.</p>
+ * HiOre viewport clipping for pixel-aligned 3D PIP previews.</p>
  */
 final class VehicleListModal {
     static final float MODAL_W = 780f;
@@ -74,7 +73,7 @@ final class VehicleListModal {
         this.searchField.setLeadingIcon(GarageIcons.SEARCH);
         this.searchField.setPlaceholder(new LiteralText(
                 GarageTexts.tr("flymetothemcoo.gui.search_placeholder", "搜索载具...")));
-        this.searchField.style().width(336f).height(24f).flexShrink(0f);
+        this.searchField.style().width(328f).height(26f).flexShrink(0f);
 
         this.typeFilter = new StudioSegmentedPills(context,
                 List.of(GarageTexts.tr("flymetothemcoo.gui.filter.all", "全部"),
@@ -82,7 +81,7 @@ final class VehicleListModal {
                         GarageTexts.tr("flymetothemcoo.gui.filter.ground", "地面"),
                         GarageTexts.tr("flymetothemcoo.gui.catalog.only_favorites", "收藏")),
                 lastFilter);
-        this.typeFilter.style().width(292f).height(24f).flexShrink(0f);
+        this.typeFilter.style().width(300f).height(26f).flexShrink(0f);
 
         this.listContent = new ListContent(context);
         this.viewport = new ListViewport(context);
@@ -363,12 +362,9 @@ final class VehicleListModal {
 
     private static final class ListViewport extends GarageWidget {
         private final List<VehicleCardWidget> cards = new ArrayList<>();
-        private final GarageGameObjectRenderer nativeScissors;
 
         private ListViewport(ComponentContext context) {
             super(context);
-            this.nativeScissors = context.gameObjectRenderer()
-                    instanceof GarageGameObjectRenderer renderer ? renderer : null;
             style().position(LayoutStyle.Position.ABSOLUTE)
                     .left(0f).top(0f).width(VIEWPORT_W).height(VIEWPORT_H);
         }
@@ -419,11 +415,7 @@ final class VehicleListModal {
             if (isQuarantined()) {
                 return;
             }
-            boolean nativeScissor = nativeScissors != null
-                    && nativeScissors.pushNativeScissor(bounds());
-            if (!nativeScissor) {
-                ctx.pushClip(bounds());
-            }
+            ctx.pushClip(bounds());
             try {
                 for (VehicleCardWidget card : cards) {
                     if (!intersects(card)) {
@@ -436,11 +428,7 @@ final class VehicleListModal {
                     }
                 }
             } finally {
-                if (nativeScissor) {
-                    nativeScissors.popNativeScissor();
-                } else {
-                    ctx.popClip();
-                }
+                ctx.popClip();
             }
         }
     }

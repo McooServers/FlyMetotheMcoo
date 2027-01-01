@@ -18,8 +18,8 @@ import net.minecraft.network.chat.Component;
 
 /**
  * Lightweight speed/fuel/health/throttle/altitude HUD. Rotor telemetry adds collective, rotor
- * RPM, load and vertical speed rows. Uses only vanilla HUD APIs and plain text; no HiOre widget
- * is added for HUD.
+ * RPM, load and vertical speed rows. The optional HiOre adapter owns the warning banners.
+ * Vanilla clients without the dependency keep the existing text fallback.
  *
  * <p>The panel is laid out as three fixed-width, left-aligned columns (label, value, unit) so the
  * unit column never shifts as digits change and the total width never jumps.</p>
@@ -29,6 +29,26 @@ import net.minecraft.network.chat.Component;
  * owner's per-instance alert toggles into those two booleans, so a disabled toggle never fires.</p>
  */
 public final class VehicleHud implements HudElement {
+    /** Installed by the optional GUI adapter after the version gate succeeds. */
+    @FunctionalInterface
+    public interface Alerts {
+        void show(String fuel, String health, float top, float pulse);
+    }
+
+    private static Alerts display;
+    private static boolean showing;
+
+    public static void installAlerts(Alerts next) {
+        display = next;
+    }
+
+    static void clearAlerts() {
+        if (showing && display != null) {
+            display.show(null, null, 0, 0);
+            showing = false;
+        }
+    }
+
     private static final int PANEL_COLOR = 0x90000000;
     private static final int SPEED_COLOR = 0xFFFFFFFF;
     private static final int FUEL_COLOR = 0xFFFFC857;
@@ -68,6 +88,7 @@ public final class VehicleHud implements HudElement {
         MouseFlight.renderHud(extractor);
         VehicleNetworking.HudPayload payload = VehicleHudState.payload();
         if (payload == null) {
+            clearAlerts();
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -311,10 +332,18 @@ public final class VehicleHud implements HudElement {
             VehicleNetworking.HudPayload payload, float pulse, int panelRows) {
         List<AlertKind> alerts = activeAlerts(payload.lowFuelAlert(), payload.lowHealthAlert());
         if (alerts.isEmpty()) {
+            clearAlerts();
             return;
         }
         int fuelPercent = alertPercent(payload.fuel(), payload.maxFuel());
         int healthPercent = alertPercent(payload.health(), payload.maxHealth());
+        if (display != null) {
+            String fuel = payload.lowFuelAlert() ? alertText(AlertKind.LOW_FUEL, fuelPercent) : null;
+            String health = payload.lowHealthAlert() ? alertText(AlertKind.LOW_HEALTH, healthPercent) : null;
+            display.show(withoutIcon(fuel), withoutIcon(health), alertBannerTop(font, panelRows), pulse);
+            showing = true;
+            return;
+        }
         int guiWidth = extractor.guiWidth();
         int maxBannerWidth = Math.max(2, guiWidth - MARGIN * 2);
         int bannerHeight = font.lineHeight + ALERT_BANNER_PADDING_Y * 2;
@@ -354,6 +383,10 @@ public final class VehicleHud implements HudElement {
             }
         }
         return ALERT_BANNER_TOP;
+    }
+
+    private static String withoutIcon(String text) {
+        return text != null && text.startsWith("⚠") ? text.substring(1).stripLeading() : text;
     }
 
     private static String alertText(AlertKind kind, int percent) {

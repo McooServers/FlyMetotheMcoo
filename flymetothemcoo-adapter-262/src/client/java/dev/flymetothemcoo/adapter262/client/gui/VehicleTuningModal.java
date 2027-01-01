@@ -33,7 +33,6 @@ import dev.hiore.components.OreModal;
 import dev.hiore.components.OreSlider;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreWidget;
-import dev.hiore.components.SliderMode;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
@@ -894,7 +893,7 @@ final class VehicleTuningModal {
         AxisLabelWidget label = new AxisLabelWidget(context, labelText, locked);
         viewport.addEntry(label, LABEL_LEFT, y + 5f, LABEL_WIDTH, 12f);
 
-        OreSlider slider = new OreSlider(context, SliderMode.CONTINUOUS);
+        OreSlider slider = GarageMaterials.slider(context);
         slider.setValue(normalize(draft[axis], min, max));
         slider.setEnabled(!locked);
         slider.setOnChanged(next -> {
@@ -1271,89 +1270,28 @@ final class VehicleTuningModal {
         }
     }
 
-    /** Flat category tabs: 5 for ground, 4 for fixed-wing airplanes, 2 for rotorcraft/spaceship. */
-    private static final class CategoryStrip extends GarageWidget {
+    /** Elastic category tabs: 5 for ground, 4 for fixed-wing airplanes, 2 for rotorcraft/spaceship. */
+    private static final class CategoryStrip extends StudioSegmentedPills {
         enum TabMode {
             GROUND,
             FIXED_WING,
             SIMPLE_AIR
         }
 
-        private final java.util.function.IntConsumer onSelect;
-        private TabMode mode = TabMode.GROUND;
-        private int selected;
-        private int hovered = -1;
-        private String airSubtitle = "";
+        private TabMode mode;
 
         private CategoryStrip(ComponentContext context, java.util.function.IntConsumer onSelect) {
-            super(context);
-            this.onSelect = onSelect;
+            super(context, List.of(), 0);
+            setOnSelect(index -> onSelect.accept(index == switch (mode) {
+                case GROUND -> 4;
+                case FIXED_WING -> 3;
+                case SIMPLE_AIR -> 1;
+            } ? CATEGORY_PRESETS : index));
         }
 
         private void setState(TabMode mode, int selected, String airSubtitle) {
-            this.mode = mode == null ? TabMode.GROUND : mode;
-            this.selected = selected;
-            this.airSubtitle = airSubtitle == null ? "" : airSubtitle;
-        }
-
-        @Override
-        public boolean contains(float x, float y) {
-            return x >= bounds().x() && x <= bounds().right()
-                    && y >= bounds().y() && y <= bounds().bottom();
-        }
-
-        @Override
-        public boolean pointerMove(float x, float y) {
-            hovered = tabAt(x, y);
-            return hovered >= 0;
-        }
-
-        @Override
-        public boolean pointerDown(float x, float y) {
-            int idx = tabAt(x, y);
-            if (idx >= 0) {
-                int target = switch (mode) {
-                    case GROUND -> idx;
-                    case FIXED_WING -> idx == 3 ? CATEGORY_PRESETS : idx;
-                    case SIMPLE_AIR -> idx == 0 ? 0 : CATEGORY_PRESETS;
-                };
-                onSelect.accept(target);
-                return true;
-            }
-            return false;
-        }
-
-        private int tabAt(float px, float py) {
-            if (!contains(px, py)) {
-                return -1;
-            }
-            int count = switch (mode) {
-                case GROUND -> 5;
-                case FIXED_WING -> 4;
-                case SIMPLE_AIR -> 2;
-            };
-            float gap = mode == TabMode.SIMPLE_AIR ? 6f : 4f;
-            if (mode == TabMode.GROUND) {
-                gap = 3f;
-            }
-            float tabW = (bounds().width() - gap * (count - 1)) / count;
-            for (int i = 0; i < count; i++) {
-                float tx = bounds().x() + i * (tabW + gap);
-                if (px >= tx && px <= tx + tabW) {
-                    return i;
-                }
-            }
-            return -1;
-        }
-
-        @Override
-        public void renderBackground(IRenderContext ctx) {
-            float x = bounds().x();
-            float y = bounds().y();
-            float w = bounds().width();
-            float h = bounds().height();
+            this.mode = mode;
             String[] labels;
-            float gap;
             int activeIdx;
             switch (mode) {
                 case SIMPLE_AIR -> {
@@ -1363,7 +1301,6 @@ final class VehicleTuningModal {
                                     : airSubtitle,
                             tr("flymetothemcoo.gui.preset.tab", "预设方案")
                     };
-                    gap = 6f;
                     activeIdx = selected == CATEGORY_PRESETS ? 1 : 0;
                 }
                 case FIXED_WING -> {
@@ -1373,7 +1310,6 @@ final class VehicleTuningModal {
                             tr("flymetothemcoo.gui.tuning.cat.air_assist", "飞控辅助"),
                             tr("flymetothemcoo.gui.preset.tab", "预设方案")
                     };
-                    gap = 4f;
                     activeIdx = selected == CATEGORY_PRESETS ? 3 : Math.min(2, Math.max(0, selected));
                 }
                 default -> {
@@ -1384,25 +1320,10 @@ final class VehicleTuningModal {
                             tr("flymetothemcoo.gui.tuning.cat.aero_brake_short", "气动制动"),
                             tr("flymetothemcoo.gui.preset.tab", "预设方案")
                     };
-                    gap = 3f;
                     activeIdx = selected;
                 }
             }
-            int count = labels.length;
-            float tabW = (w - gap * (count - 1)) / count;
-            for (int i = 0; i < count; i++) {
-                float tx = x + i * (tabW + gap);
-                boolean active = i == activeIdx;
-                if (active) {
-                    ctx.submitSdfRect(rect(tx, y, tabW, h),
-                            MoonlightTheme.ACCENT_TITANIUM, h * 0.5f, 0f);
-                } else {
-                    int bg = i == hovered ? 0x26FFFFFF : MoonlightTheme.BG_SUNKEN;
-                    ctx.submitSdfRect(rect(tx, y, tabW, h), bg, h * 0.5f, 0f);
-                }
-                textCentered(ctx, labels[i], tx + tabW * 0.5f, centeredTop(y, h, TypeRole.CAPTION), TypeRole.CAPTION,
-                        active ? MoonlightTheme.TEXT_ON_TITANIUM : MoonlightTheme.TEXT_SECONDARY);
-            }
+            setOptions(List.of(labels), activeIdx);
         }
     }
 

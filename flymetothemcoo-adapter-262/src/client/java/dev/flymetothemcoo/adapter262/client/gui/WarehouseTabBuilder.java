@@ -1,7 +1,8 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
-import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
+import dev.flymetothemcoo.adapter262.client.gui.preview.BbModelPreviewHandle;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.PreviewExtents;
 import dev.flymetothemcoo.adapter262.client.gui.vue.ShowroomCardAotScene;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.core.VehicleToggle;
@@ -84,18 +85,19 @@ final class WarehouseTabBuilder {
         preview.setChromeVisible(false);
         preview.setInteractive(true);
         preview.setAutoRotate(ClientSettings.get().previewAutoRotate());
-        preview.setZoom(1.22f);
-        preview.setView(-35f, 18f);
+        preview.setZoom(1f);
+        preview.setView(PreviewExtents.YAW, PreviewExtents.PITCH);
         Identifier modelId = def == null ? null : GuiItemHelper.modelId(def.id());
         if (modelId != null) {
             previewModelId = modelId.toString();
-            preview.setModel(GarageGameObjectRenderer.handleFor(modelId));
+            preview.setModel(BbModelPreviewHandle.showroom(modelId, preview.isAutoRotate()));
         }
         preview.setPlaceholderText(new LiteralText(
                 GarageTexts.tr("flymetothemcoo.gui.warehouse.empty",
                         "点击底部「全部载具」解锁或制造载具")));
         GaragePlacement.place(preview, STAGE_X, STAGE_Y, STAGE_W, STAGE_H);
-        page.addChild(preview);
+        page.addChild(screen.motion().layer(preview, GarageMotion.MIDDLE,
+                STAGE_X + STAGE_W * 0.5f, STAGE_Y + STAGE_H * 0.5f));
 
         // 2) Right floating Obsidian Acrylic telemetry card (Vue 3 AOT + <slot>)
         headerPanel = new GarageStatusPanel(context);
@@ -124,22 +126,22 @@ final class WarehouseTabBuilder {
         ShowroomCardAotScene.ShowroomCardHost host = () -> GarageTexts.tr(
                 "flymetothemcoo.gui.showroom.toggles", "快捷设置");
         aotScene = new ShowroomCardAotScene(host)
-                .slot("card-background", StudioBackdrop::new)
                 .slot("card-header", ctx -> headerPanel)
                 .slot("spec-strip", ctx -> specStrip)
                 .slot("hull-gauge", ctx -> hullGauge)
                 .slot("fuel-gauge", ctx -> fuelGauge)
-                .slot("quick-background", StudioBackdrop::quickSettings)
                 .slot("toggles-list", ctx -> togglesBox);
-        cardMounted = VuePageBridge.mount(aotScene.scene(), context, CARD_W, CARD_H,
+        cardMounted = VuePageBridge.mount(aotScene.scene(context.theme()), context, CARD_W, CARD_H,
                 new Insets(0f, 0f, 0f, 0f), 0f);
         GaragePlacement.place(cardMounted.root(), CARD_X, CARD_Y, CARD_W, CARD_H);
-        page.addChild(cardMounted.root());
+        page.addChild(screen.motion().layer(cardMounted.root(), GarageMotion.MIDDLE,
+                CARD_X + CARD_W * 0.5f, CARD_Y + CARD_H * 0.5f));
         aotScene.sync(cardMounted.tree());
 
         // 3) Bottom centered unified capsule dock
         dock = new ShowroomDock(screen, context);
-        page.addChild(dock);
+        page.addChild(screen.motion().layer(dock, GarageMotion.BOTTOM, PAGE_WIDTH * 0.5f,
+                ShowroomDock.DOCK_Y + ShowroomDock.DOCK_H * 0.5f));
 
         refreshGaugesAndDock(def, instance);
     }
@@ -160,16 +162,14 @@ final class WarehouseTabBuilder {
             GaragePlacement.place(label, 0f, y, 178f, rowHeight);
             togglesBox.addChild(label);
 
-            OreToggle toggle = new OreToggle(context);
-            GaragePlacement.place(toggle, 188f, y + (rowHeight - 15f) * 0.5f, 28f, 15f);
-            toggle.setOn(readToggle(instance, row.toggle()));
-            toggle.setEnabled(instance != null);
-            toggle.setOnChanged(on -> {
+            OreToggle toggle = GarageMaterials.toggle(context, readToggle(instance, row.toggle()), on -> {
                 InstView current = screen.selectedInstance();
                 if (current != null) {
                     screen.sendToggle(current.instanceId(), row.toggle(), on);
                 }
             });
+            GaragePlacement.place(toggle, 188f, y + (rowHeight - 15f) * 0.5f, 28f, 15f);
+            toggle.setEnabled(instance != null);
             togglesBox.addChild(toggle);
             toggleBindings.add(new ToggleBinding(toggle, row.toggle()));
         }
@@ -185,14 +185,14 @@ final class WarehouseTabBuilder {
             buildToggles(def, instance);
         }
         for (ToggleBinding binding : toggleBindings) {
-            binding.widget().setOn(readToggle(instance, binding.toggle()));
+            GarageMaterials.syncToggle(binding.widget(), readToggle(instance, binding.toggle()));
             binding.widget().setEnabled(instance != null);
         }
         refreshGaugesAndDock(def, instance);
         Identifier modelId = def == null ? null : GuiItemHelper.modelId(def.id());
-        if (modelId != null && !modelId.toString().equals(previewModelId)) {
+        if (modelId != null && (!modelId.toString().equals(previewModelId) || !preview.model().isReady())) {
             previewModelId = modelId.toString();
-            preview.setModel(GarageGameObjectRenderer.handleFor(modelId));
+            preview.setModel(BbModelPreviewHandle.showroom(modelId, preview.isAutoRotate()));
         }
         aotScene.sync(cardMounted.tree());
     }

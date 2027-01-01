@@ -53,6 +53,11 @@ public final class BBModel {
     private final float centerZ;
     /** Max distance from the centre to any rendered vertex, clamped to a safe minimum. */
     private final float boundingRadius;
+    private final PreviewExtents previewExtents = new PreviewExtents();
+
+    public PreviewExtents previewExtents() {
+        return previewExtents;
+    }
     /** True when the outliner contains a real {@code lod1} bone; drives graceful LOD fallback. */
     public final boolean hasLod1Bone;
 
@@ -361,6 +366,7 @@ public final class BBModel {
                     float dx = world.x - centerX;
                     float dy = world.y - centerY;
                     float dz = world.z - centerZ;
+                    previewExtents.include(dx, dy, dz);
                     max[0] = Math.max(max[0], dx * dx + dy * dy + dz * dz);
                 }
             }

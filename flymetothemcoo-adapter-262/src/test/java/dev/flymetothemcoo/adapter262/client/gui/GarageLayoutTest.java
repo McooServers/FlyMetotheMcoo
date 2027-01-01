@@ -43,12 +43,16 @@ import dev.hiore.components.platform.InputEvent;
 import dev.hiore.components.platform.TextMetrics;
 import dev.hiore.core.geom.Insets;
 import dev.hiore.core.geom.Rect2f;
+import dev.hiore.core.geom.SceneProjection;
+import dev.hiore.core.geom.SceneTransform;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonAppearance;
 import dev.hiore.theme.ButtonVariant;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.ControlState;
 import dev.hiore.theme.FormAppearance;
+import dev.hiore.theme.LayerTransition;
+import dev.hiore.theme.MaterialKey;
 import dev.hiore.theme.OreTheme;
 import dev.hiore.theme.OreTokens;
 import dev.hiore.theme.Radius;
@@ -195,12 +199,10 @@ class GarageLayoutTest {
             gauge.style().width(106f).minHeight(84f).flexGrow(1f);
         }
         ShowroomCardAotScene card = new ShowroomCardAotScene(() -> "Quick Settings")
-                .slot("card-background", StudioBackdrop::new)
                 .slot("card-header", GarageStatusPanel::new)
                 .slot("spec-strip", WarehouseTabBuilder.SpecStrip::new)
                 .slot("hull-gauge", c -> hull)
                 .slot("fuel-gauge", c -> fuel)
-                .slot("quick-background", StudioBackdrop::quickSettings)
                 .slot("toggles-list", c -> rows);
         float w = WarehouseTabBuilder.CARD_W;
         float h = WarehouseTabBuilder.CARD_H;
@@ -227,66 +229,25 @@ class GarageLayoutTest {
     }
 
     @Test
-    void glassHasConcentricHiOreFillsAndIsolatedHighlights() {
+    void nativePanelsShareThemeAndClampRadiusToShortSide() {
         GarageWidget widget = new GarageWidget(garageContext()) { };
         List<Float> radii = new ArrayList<>();
-        List<Rect2f> shapes = new ArrayList<>();
-        List<Rect2f> highlights = new ArrayList<>();
-        List<int[]> pixels = new ArrayList<>();
         IRenderContext render = (IRenderContext) Proxy.newProxyInstance(IRenderContext.class.getClassLoader(),
                 new Class<?>[] {IRenderContext.class}, (proxy, method, args) -> {
-                    switch (method.getName()) {
-                        case "submitSdfRect" -> {
-                            Rect2f bounds = (Rect2f) args[0];
-                            shapes.add(new Rect2f(bounds.x(), bounds.y(), bounds.width(), bounds.height()));
-                            radii.add((float) args[2]);
-                            assertEquals(0f, (float) args[3], "the rim must not darken the glass");
-                        }
-                        case "submitSvg" -> {
-                            Rect2f b = (Rect2f) args[1];
-                            highlights.add(new Rect2f(b.x(), b.y(), b.width(), b.height()));
-                            pixels.add(((SvgDocument) args[0]).rasterize(128, 128, (int) args[2]));
-                        }
-                        default -> throw new AssertionError("unexpected glass drawing " + method.getName());
-                    }
+                    assertEquals("submitPanel", method.getName());
+                    radii.add((float) args[1]);
+                    assertEquals(dev.hiore.theme.MaterialKey.GLASS, args[2]);
+                    assertEquals(dev.hiore.theme.BorderKey.GLASS, args[3]);
+                    assertEquals(dev.hiore.theme.ShadowKey.FLOATING, args[4]);
                     return null;
                 });
-        widget.floatingPanel(render, 0f, 0f, 248f, 368f, 16f, ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
-        assertTrue(shapes.size() >= 2);
-        for (int i = 0; i < shapes.size(); i++) {
-            Rect2f b = shapes.get(i);
-            float r = radii.get(i);
-            assertEquals(16f, b.x() + r);
-            assertEquals(248f - 16f, b.right() - r);
-            assertTrue(b.height() >= 2f * r);
-        }
-        assertEquals(16f, radii.get(radii.size() - 2));
-        assertEquals(15f, radii.getLast());
-        assertEquals(2, highlights.size());
-        for (Rect2f light : highlights) {
-            assertTrue(light.x() >= 16f && light.right() <= 248f - 16f);
-            assertTrue(light.y() >= 0f && light.bottom() <= 368f);
-        }
-        int[] top = pixels.getFirst();
-        int[] bottom = pixels.getLast();
-        assertEquals(0, top[0] >>> 24);
-        assertEquals(0, top[127] >>> 24);
-        assertTrue((top[64] >>> 24) > (top[16 * 128 + 64] >>> 24));
-        assertEquals(0, top[64 * 128 + 64] >>> 24);
-        int bounce = bottom[127 * 128 + 64] >>> 24;
-        assertTrue(bounce > 0 && bounce < (top[64] >>> 24));
-
-        widget.floatingPanel(render, 0f, 0f, 32f, 32f, 16f, ColorRole.SURFACE_BASE, ColorRole.BORDER_OUTER);
-        assertEquals(3, highlights.size());
-        int[] circle = pixels.getLast();
-        int lit = 0;
-        for (int i = 0; i < circle.length; i++) {
-            if ((circle[i] >>> 24) != 0) {
-                assertTrue(Math.hypot(i % 128 - 63.5, i / 128 - 63.5) <= 64);
-                lit++;
-            }
-        }
-        assertTrue(lit > 0);
+        widget.surface(render, 0f, 0f, 128f, 20f, GarageMaterials.FLOATING);
+        widget.surface(render, 0f, 0f, 32f, 32f, GarageMaterials.FLOATING);
+        assertEquals(List.of(10f, 16f), radii);
+        var theme = MoonlightTheme.THEME;
+        assertEquals(2, theme.shadows(dev.hiore.theme.ShadowKey.FLOATING).size());
+        assertEquals(2, theme.material(dev.hiore.theme.MaterialKey.GLASS).layers().stream()
+                .filter(dev.hiore.theme.PanelMaterial.Radial.class::isInstance).count());
     }
 
     @Test
@@ -608,32 +569,210 @@ class GarageLayoutTest {
                 "after completing a cycle the marquee loops cleanly back into the initial pause");
     }
 
-    /**
-     * HiOre's {@code Fabric26RenderContext.popClip()} latches nested scissors inside modals,
-     * wiping out subsequent widgets and foreground button/text labels (Issue 19). Keep these
-     * modal widgets permanently free of {@code pushClip}/{@code popClip}.
-     */
     @Test
-    void workshopModalsNeverCallUnsafeHiOrePushClip() throws IOException {
-        Path guiDir = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/gui");
-        for (String file : List.of("AppearancePreviewPanel.java", "WorkshopPresetWidgets.java",
-                "VehicleAppearanceModal.java", "VehicleTuningModal.java",
-                "TuningTelemetryPanel.java", "VehicleStatsModal.java",
-                "VehicleMaintenanceModal.java", "VehicleUnlockModal.java",
-                "MoonlightArcGauge.java", "GarageTopBar.java",
-                "ShowroomDock.java", "CameraSettingsModal.java",
-                "VehicleCardWidget.java", "StudioModalFrame.java",
-                "StudioSegmentedPills.java", "ModalBlurOverlay.java",
-                "StudioKeybind.java")) {
-            for (String line : Files.readAllLines(guiDir.resolve(file))) {
-                String trimmed = line.trim();
-                if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
-                    continue;
-                }
-                assertFalse(trimmed.contains(".pushClip(") || trimmed.contains(".popClip("),
-                        file + " must not call HiOre pushClip/popClip inside a modal: " + trimmed);
+    void nestedViewportBalancesHiOreClipEvenWhenAChildFails() {
+        var context = garageContext();
+        GarageScrollViewport viewport = new GarageScrollViewport(context);
+        viewport.layoutNode().frame().set(0, 0, 100, 48);
+        viewport.syncFrames();
+        viewport.addEntry(new GarageWidget(context) {
+            @Override public void renderBackground(IRenderContext ctx) {
+                throw new IllegalStateException("child");
+            }
+        }, 0, 0, 100, 30);
+        viewport.setContentHeight(80);
+        List<String> calls = new ArrayList<>();
+        IRenderContext render = (IRenderContext) Proxy.newProxyInstance(IRenderContext.class.getClassLoader(),
+                new Class<?>[]{IRenderContext.class}, (proxy, method, args) -> {
+                    calls.add(method.getName());
+                    return null;
+                });
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> viewport.renderBackground(render));
+        assertEquals(List.of("pushClip", "popClip"), calls);
+    }
+
+    @Test
+    void feedbackCircleAndSvgShareTheLeftCapCenter() {
+        GarageNotice notice = new GarageNotice(garageContext());
+        List<Float> centers = new ArrayList<>();
+        IRenderContext render = (IRenderContext) Proxy.newProxyInstance(IRenderContext.class.getClassLoader(),
+                new Class<?>[]{IRenderContext.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "submitPanel" -> {
+                            Rect2f box = (Rect2f) args[0];
+                            float radius = (float) args[1];
+                            assertEquals(box.height() * 0.5f, radius);
+                            centers.add(box.x() + radius);
+                            centers.add(box.y() + radius);
+                        }
+                        case "submitCircle" -> {
+                            centers.add((float) args[0]);
+                            centers.add((float) args[1]);
+                        }
+                        case "submitSvg" -> {
+                            Rect2f box = (Rect2f) args[1];
+                            centers.add(box.x() + box.width() * 0.5f);
+                            centers.add(box.y() + box.height() * 0.5f);
+                        }
+                    }
+                    return null;
+                });
+        for (var accent : List.of(ColorRole.TOAST_WARNING_ACCENT, ColorRole.ACCENT_HOVER,
+                ColorRole.DANGER_HIGHLIGHT)) {
+            centers.clear();
+            notice.show("Test", accent, 880);
+            notice.draw(render, 440, 17.5f, 0.8f);
+            assertEquals(6, centers.size());
+            assertEquals(centers.subList(0, 2), centers.subList(2, 4));
+            assertEquals(centers.subList(0, 2), centers.subList(4, 6));
+        }
+    }
+
+    @Test
+    void reversibleGarageMotionKeepsTheDockFirstInAndLastOut() {
+        var motion = new GarageMotion(garageContext(), t -> { });
+        assertEquals(0f, motion.blur());
+        motion.update(GarageMotion.STEP / 2);
+        assertTrue(motion.progress(GarageMotion.BOTTOM) > 0);
+        assertEquals(0f, motion.progress(GarageMotion.MIDDLE));
+        motion.update(GarageMotion.STEP);
+        assertTrue(motion.progress(GarageMotion.MIDDLE) > 0);
+        assertEquals(0f, motion.progress(GarageMotion.TOP));
+        motion.update(GarageMotion.TOTAL);
+        assertEquals(1f, motion.blur());
+        motion.close();
+        motion.update(GarageMotion.STEP / 2);
+        assertTrue(motion.progress(GarageMotion.TOP) < 1);
+        assertEquals(1f, motion.progress(GarageMotion.BOTTOM));
+        motion.update(GarageMotion.DURATION);
+        assertEquals(0f, motion.progress(GarageMotion.TOP));
+        assertTrue(motion.progress(GarageMotion.BOTTOM) > 0);
+        motion.update(GarageMotion.TOTAL);
+        assertTrue(motion.finished());
+        assertEquals(0f, motion.blur());
+    }
+
+    @Test
+    void tiltedEdgesLiftTowardsThePointerAndReturnToIdentity() {
+        List<SceneTransform> frames = new ArrayList<>();
+        var motion = new GarageMotion(garageContext(), frames::add);
+        motion.pointer(0f, 1f, true);
+        for (int i = 0; i < 6; i++) motion.update(1f / 60);
+        var transform = frames.getLast();
+        motion.setDragging(true);
+        for (int i = 0; i < 30; i++) {
+            motion.pointer(1f, 0f, true);
+            motion.update(1f / 60);
+        }
+        assertEquals(transform, frames.getLast());
+        motion.setDragging(false);
+        assertTrue(transform.x() > 0 && transform.y() < 0);
+        var projection = new SceneProjection();
+        projection.set(new Rect2f(0, 0, 880, 495), transform, 1, 0);
+        assertTrue(projection.targetX() - projection.x(0, 495)
+                > projection.x(880, 0) - projection.targetX());
+        for (float x : new float[] {0, 440, 880}) {
+            for (float y : new float[] {0, 247.5f, 495}) {
+                float u = projection.x(x, y), v = projection.y(x, y);
+                assertEquals(x, projection.inverseX(u, v), 0.001);
+                assertEquals(y, projection.inverseY(u, v), 0.001);
             }
         }
+        for (int i = 0; i < 90; i++) {
+            motion.pointer(0f, 1f, true);
+            motion.update(1f / 60);
+        }
+        assertEquals(SceneTransform.IDENTITY, frames.getLast());
+        var reduced = garageContext();
+        reduced.setTheme(reduced.theme().derive().reducedMotion(true).build());
+        var instant = new GarageMotion(reduced, t -> { throw new AssertionError("unexpected tilt"); });
+        instant.pointer(0, 1, true);
+        instant.update(0.1f);
+        assertEquals(1, instant.blur());
+        instant.close();
+        assertTrue(instant.finished());
+    }
+
+    @Test
+    void modalRetainsFocusLockUntilItsSingleCloseCallback() {
+        var ctx = garageContext();
+        var overlays = new ComponentTree(new OreBox(ctx)).overlayManager();
+        List<Boolean> close = new ArrayList<>();
+        OreModal modal = new OreModal(ctx, new LiteralText("Test"), new OreBox(ctx), 300f, 190f)
+                .setTransition(LayerTransition.FLOATING)
+                .setOnClose(() -> close.add(overlays.topModal() == null));
+        modal.setOpen(true);
+        overlays.push(modal, OverlayManager.Layer.MODAL);
+        overlays.update(0.065f);
+        float t = modal.transitionProgress();
+        assertTrue(t > 0 && t < 1);
+        assertTrue(overlays.closeTop());
+        assertTrue(modal.isClosing() && modal.isFocusLocked());
+        assertEquals(t, modal.transitionProgress());
+        modal.setOpen(true);
+        assertEquals(t, modal.transitionProgress());
+        overlays.update(1f);
+        assertFalse(modal.isClosing());
+        assertTrue(modal.requestClose());
+        assertFalse(modal.requestClose());
+        assertEquals(modal, overlays.topModal());
+        overlays.update(1f);
+        assertEquals(List.of(true), close);
+        assertFalse(modal.isOpen());
+    }
+
+    @Test
+    void styledTogglePreservesItsSpringAcrossAnAcknowledgement() {
+        List<Boolean> values = new ArrayList<>();
+        var toggle = GarageMaterials.toggle(garageContext(), false, values::add);
+        List<MaterialKey> keys = new ArrayList<>();
+        IRenderContext render = (IRenderContext) Proxy.newProxyInstance(IRenderContext.class.getClassLoader(),
+                new Class<?>[] {IRenderContext.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("submitPanel")) keys.add((MaterialKey) args[2]);
+                    return null;
+                });
+        toggle.renderBackground(render);
+        assertTrue(toggle.keyPressed(KeyCodes.SPACE, 0));
+        toggle.update(0.02f);
+        float p = toggle.thumbProgress();
+        assertTrue(p > 0 && p < 1);
+        GarageMaterials.syncToggle(toggle, true);
+        assertEquals(p, toggle.thumbProgress());
+        toggle.renderBackground(render);
+        assertFalse(keys.get(0).equals(keys.get(2)));
+        assertEquals(keys.get(1), keys.get(3));
+        toggle.setEnabled(false);
+        assertFalse(toggle.keyPressed(KeyCodes.SPACE, 0));
+        assertEquals(List.of(true), values);
+    }
+
+    @Test
+    void workshopPillsHandleReversalAndShrinkingCategoriesWithoutGhostClicks() {
+        var pills = new StudioSegmentedPills(garageContext(), List.of("A", "B", "C", "D"), 0);
+        pills.layoutNode().frame().set(0, 0, 244, 22);
+        pills.syncFrames();
+        List<Integer> changes = new ArrayList<>();
+        pills.setOnSelect(changes::add);
+        assertTrue(pills.pointerDown(212, 11));
+        pills.pointerUp(212, 11);
+        pills.update(0.025f);
+        pills.pointerDown(82, 11);
+        pills.pointerUp(82, 11);
+        pills.update(0.025f);
+        pills.pointerDown(212, 11);
+        pills.setOptions(List.of("A", "B"), 0);
+        pills.pointerUp(212, 11);
+        assertEquals(List.of(3, 1), changes);
+        assertEquals(0, pills.selected());
+        pills.setOptions(List.of("A", "B"), 3);
+        assertEquals(1, pills.selected());
+    }
+
+    @Test
+    void importBackButtonAndPanelUseConcentricCorners() {
+        assertEquals(MoonlightTheme.RADIUS_LG, VehicleTuningImportModal.BACK_INSET + 10f);
+        assertEquals(VehicleTuningImportModal.BACK_INSET, VehicleTuningImportModal.HEIGHT
+                - StudioModalFrame.HEADER_HEIGHT - VehicleTuningImportModal.BACK_TOP - 20f);
     }
 
     @Test
@@ -641,19 +780,15 @@ class GarageLayoutTest {
         Path source = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/gui/"
                 + "VehicleGarageScreen.java");
         String text = Files.readString(source);
-        assertTrue(text.contains("OreFonts.snapshot()"),
-                "garage screen must snapshot the previous HiOre font before switching");
-        assertTrue(text.contains("OreFonts.setBodyFamily(OreFonts.Family.HARMONY)"),
-                "garage screen must activate HiOre 2.0 HarmonyOS Sans HD font");
-        assertTrue(text.contains("OreFonts.restore(previousFont)"),
-                "garage screen must restore the previous font on removal");
-        assertTrue(text.contains("extractor.blurBeforeThisStratum()"),
+        assertTrue(text.contains(".setFontFamily(OreFonts.Family.HARMONY)"));
+        assertFalse(text.contains("OreFonts.setBodyFamily("), "the garage must leave other hosts' fonts alone");
+        assertTrue(text.contains("host.setBlurProgress(root.blur()).extractBlur(extractor)"),
                 "garage screen must enable MC 26.2 native GPU Gaussian blur background");
         assertTrue(text.contains(".withTransparentRoot()"),
                 "garage screen must use a frameless transparent scene root");
         assertTrue(text.contains("HiOreModHubScreen.open(this)"),
                 "top-right utility button must open HiOre Mod Center directly (Issue 22 #9)");
-        assertTrue(text.contains("ModalBlurOverlay"),
+        assertTrue(text.contains(".setBlurProgress(1f)") && text.contains(".setTransition(LayerTransition.FLOATING)"),
                 "secondary modals must render behind a full-screen GPU blur overlay (Issue 22 #3)");
     }
 

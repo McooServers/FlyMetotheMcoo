@@ -28,7 +28,6 @@ import dev.hiore.components.OreSlider;
 import dev.hiore.components.OreTextField;
 import dev.hiore.components.OreToggle;
 import dev.hiore.components.OreWidget;
-import dev.hiore.components.SliderMode;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
@@ -72,7 +71,6 @@ final class VehicleAppearanceModal {
 
     private static final int CARD_BG = MoonlightTheme.BG_CARD;
     private static final int CARD_BORDER = MoonlightTheme.BORDER_SUBTLE;
-    private static final int TAB_BG = MoonlightTheme.BG_SUNKEN;
     private static final int TAB_ACTIVE_BG = MoonlightTheme.ACCENT_TITANIUM;
     private static final int TAB_HOVER_BG = 0x22FFFFFF;
     private static final int ACCENT_GREEN = MoonlightTheme.TELEMETRY_GREEN;
@@ -310,6 +308,7 @@ final class VehicleAppearanceModal {
         smokeToggle = null;
         presetNameField = null;
 
+        tabStrip.dim(isAir() ? TAB_AMBIENT : TAB_SMOKE);
         switch (activeTab) {
             case TAB_LIGHTS -> buildLightsTab();
             case TAB_AMBIENT -> buildAmbientTab();
@@ -377,14 +376,11 @@ final class VehicleAppearanceModal {
         GaragePlacement.place(header, 0f, 0f, LEFT_WIDTH, 32f);
         addTabChild(header);
 
-        ambientToggle = new OreToggle(context);
-        ambientToggle.setOn(draft.ambientEnabled());
-        ambientToggle.setOnChanged(on -> {
+        ambientToggle = GarageMaterials.toggle(context, draft.ambientEnabled(), on -> {
             if (syncingControls) {
                 return;
             }
             draft = draft.withAmbientEnabled(on);
-            rebuildTabBody();
             refreshPreviewAndStatus();
         });
         GaragePlacement.place(ambientToggle, LEFT_WIDTH - 36f, 8f, 28f, 15f);
@@ -402,7 +398,7 @@ final class VehicleAppearanceModal {
         GaragePlacement.place(cycleBackdrop, 0f, 68f, LEFT_WIDTH, 34f);
         addTabChild(cycleBackdrop);
 
-        cycleSlider = new OreSlider(context, SliderMode.CONTINUOUS);
+        cycleSlider = GarageMaterials.slider(context);
         cycleSlider.setValue(cycleToNorm(draft.ambientCycleSeconds()));
         cycleSlider.setEnabled(animatedMode);
         cycleSlider.setOnChanged(norm -> {
@@ -459,9 +455,7 @@ final class VehicleAppearanceModal {
         GaragePlacement.place(header, 0f, 0f, LEFT_WIDTH, 32f);
         addTabChild(header);
 
-        smokeToggle = new OreToggle(context);
-        smokeToggle.setOn(draft.smokeEnabled());
-        smokeToggle.setOnChanged(on -> {
+        smokeToggle = GarageMaterials.toggle(context, draft.smokeEnabled(), on -> {
             if (syncingControls) {
                 return;
             }
@@ -668,7 +662,7 @@ final class VehicleAppearanceModal {
     }
 
     private OreSlider buildChannelSlider(float y, int channel) {
-        OreSlider slider = new OreSlider(context, SliderMode.CONTINUOUS);
+        OreSlider slider = GarageMaterials.slider(context);
         slider.setOnChanged(norm -> {
             if (syncingControls) {
                 return;
@@ -751,7 +745,7 @@ final class VehicleAppearanceModal {
                 }
                 if (ambientToggle != null) {
                     syncingControls = true;
-                    ambientToggle.setOn(draft.ambientEnabled());
+                    GarageMaterials.syncToggle(ambientToggle, draft.ambientEnabled());
                     syncingControls = false;
                 }
             }
@@ -895,73 +889,14 @@ final class VehicleAppearanceModal {
         }
     }
 
-    private final class TabStrip extends GarageWidget {
-        private int hovered = -1;
-
+    private final class TabStrip extends StudioSegmentedPills {
         TabStrip(ComponentContext context) {
-            super(context);
-        }
-
-        @Override
-        public boolean contains(float x, float y) {
-            return x >= bounds().x() && x <= bounds().right()
-                    && y >= bounds().y() && y <= bounds().bottom();
-        }
-
-        @Override
-        public boolean pointerMove(float x, float y) {
-            hovered = indexAt(x, y);
-            return hovered >= 0;
-        }
-
-        @Override
-        public boolean pointerDown(float x, float y) {
-            int idx = indexAt(x, y);
-            if (idx >= 0) {
-                selectTab(idx);
-                return true;
-            }
-            return false;
-        }
-
-        private int indexAt(float px, float py) {
-            if (!contains(px, py)) {
-                return -1;
-            }
-            float w = (bounds().width() - 12f) / 4f;
-            for (int i = 0; i < 4; i++) {
-                float tx = bounds().x() + i * (w + 4f);
-                if (px >= tx && px <= tx + w) {
-                    return i;
-                }
-            }
-            return -1;
-        }
-
-        @Override
-        public void renderBackground(IRenderContext ctx) {
-            String[] labels = {
+            super(context, List.of(
                     GarageTexts.tr("flymetothemcoo.gui.appearance.tab.lights", "灯光改色"),
                     GarageTexts.tr("flymetothemcoo.gui.appearance.tab.ambient", "底盘氛围灯"),
                     GarageTexts.tr("flymetothemcoo.gui.appearance.tab.smoke", "表演拉烟"),
-                    GarageTexts.tr("flymetothemcoo.gui.preset.tab", "预设方案")
-            };
-            float x = bounds().x();
-            float y = bounds().y();
-            float w = (bounds().width() - 12f) / 4f;
-            float h = bounds().height();
-            for (int i = 0; i < 4; i++) {
-                float tx = x + i * (w + 4f);
-                boolean active = i == activeTab;
-                boolean hover = i == hovered;
-                boolean dim = (i == TAB_SMOKE && !isAir()) || (i == TAB_AMBIENT && isAir());
-                int bg = active ? TAB_ACTIVE_BG : hover ? 0x26FFFFFF : TAB_BG;
-                ctx.submitSdfRect(rect(tx, y, w, h), bg, h * 0.5f, 0f);
-                int textColor = active ? MoonlightTheme.TEXT_ON_TITANIUM
-                        : dim ? TEXT_DISABLED : TEXT_SECONDARY;
-                textCentered(ctx, labels[i], tx + w * 0.5f, centeredTop(y, h, TypeRole.CAPTION),
-                        TypeRole.CAPTION, textColor);
-            }
+                    GarageTexts.tr("flymetothemcoo.gui.preset.tab", "预设方案")), TAB_LIGHTS);
+            setOnSelect(VehicleAppearanceModal.this::selectTab);
         }
     }
 

@@ -61,10 +61,6 @@ final class GarageContext {
         return THEME;
     }
 
-    GarageGameObjectRenderer gameObjectRenderer() {
-        return gameObjectRenderer;
-    }
-
     void bindExtractor(GuiGraphicsExtractor extractor, float partialTick) {
         gameObjectRenderer.bind(extractor, partialTick);
     }

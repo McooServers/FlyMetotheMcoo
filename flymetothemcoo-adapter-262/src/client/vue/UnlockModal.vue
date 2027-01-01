@@ -33,13 +33,13 @@ function onCraft() {
 
 <template>
   <form theme="soft">
-    <div direction="column" gap="sm" padding="md">
+    <div direction="column" gap="sm" padding="md" class="body">
       <div direction="row" align="center" gap="sm">
         <label role="heading" grow="1">{{ props.host.vehicleName() }}</label>
         <label role="label">{{ props.host.vehicleTypeLabel() }}</label>
       </div>
       <slot name="description-box" />
-      <surface variant="card" direction="column" gap="xs" padding="sm">
+      <surface class="tray" variant="card" direction="column" gap="xs" padding="sm">
         <slot name="xp-badge" />
         <label role="label">{{ props.host.materialHeader() }}</label>
         <slot name="material-slots" />
@@ -60,3 +60,15 @@ function onCraft() {
     </div>
   </form>
 </template>
+
+<style scoped>
+.body {
+  justify-content: space-between;
+  align-items: stretch;
+}
+.tray {
+  border-radius: var(--radius-md);
+  background: var(--material-well);
+  border: var(--border-inset);
+}
+</style>

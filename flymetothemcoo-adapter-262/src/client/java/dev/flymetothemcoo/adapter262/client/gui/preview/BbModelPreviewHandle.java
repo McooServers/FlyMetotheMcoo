@@ -12,14 +12,27 @@ import net.minecraft.resources.Identifier;
 public final class BbModelPreviewHandle implements IModelPreviewHandle {
     private final Identifier modelId;
     private final BBModel model;
+    private final boolean showroom;
+    private final boolean orbit;
 
-    private BbModelPreviewHandle(Identifier modelId, BBModel model) {
+    private BbModelPreviewHandle(Identifier modelId, BBModel model, boolean showroom, boolean orbit) {
         this.modelId = modelId;
         this.model = model;
+        this.showroom = showroom;
+        this.orbit = orbit;
     }
 
     public static BbModelPreviewHandle load(Identifier modelId) {
-        return new BbModelPreviewHandle(modelId, BBModelLoader.get(modelId));
+        return new BbModelPreviewHandle(modelId, BBModelLoader.get(modelId), false, false);
+    }
+
+    public static BbModelPreviewHandle showroom(Identifier id, boolean orbit) {
+        return new BbModelPreviewHandle(id, BBModelLoader.get(id), true, orbit);
+    }
+
+    float fit(float width, float height) {
+        return showroom ? model.previewExtents().scale(width, height, orbit)
+                : Math.max(0.01f, Math.min(width, height) * 0.36f / Math.max(0.5f, model.boundingRadius()));
     }
 
     @Override

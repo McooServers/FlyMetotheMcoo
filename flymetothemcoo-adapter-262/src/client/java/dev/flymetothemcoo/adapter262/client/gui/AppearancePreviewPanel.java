@@ -1,6 +1,5 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
-import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.core.appearance.AmbientLightMode;
 import dev.flymetothemcoo.core.appearance.AppearanceColorMath;
 import dev.flymetothemcoo.core.appearance.VehicleAppearance;
@@ -47,7 +46,6 @@ final class AppearancePreviewPanel extends GarageWidget {
     private static final float CARD_GAP_X = 8f;
     private static final float CARD_GAP_Y = 8f;
 
-    private final GarageGameObjectRenderer nativeScissors;
     private final String ambientTitle;
     private final String smokeTitle;
     private boolean air;
@@ -57,8 +55,6 @@ final class AppearancePreviewPanel extends GarageWidget {
         super(context);
         ambientTitle = GarageTexts.tr("flymetothemcoo.gui.appearance.card_ambient", "氛围底灯 [%s]", ambientKey);
         smokeTitle = GarageTexts.tr("flymetothemcoo.gui.appearance.card_smoke", "表演拉烟 [%s]", smokeKey);
-        this.nativeScissors = context.gameObjectRenderer()
-                instanceof GarageGameObjectRenderer renderer ? renderer : null;
         // Must stay RELATIVE so Vue flex <slot name="right-panel"/> places it beside leftColumn.
         style().position(LayoutStyle.Position.RELATIVE)
                 .width(WIDTH).height(HEIGHT).flexShrink(0f);
@@ -121,11 +117,7 @@ final class AppearancePreviewPanel extends GarageWidget {
             rect(ctx, x + 1f, gy, w - 2f, 1f, STAGE_GRID);
         }
 
-        // Never use HiOre's ctx.pushClip/popClip inside a modal: Fabric26RenderContext.popClip()
-        // re-enables the parent rect via enableScissor instead of popping, leaving the stage clip
-        // latched over the rest of the frame and clipping out buttons, text fields, and previews.
-        boolean nativeClip = nativeScissors != null
-                && nativeScissors.pushNativeScissor(rect(x + 1f, y + 1f, w - 2f, h - 2f));
+        ctx.pushClip(rect(x + 1f, y + 1f, w - 2f, h - 2f));
         try {
             if (air) {
                 renderAirPreview(ctx, x, y, w, h, timeSeconds);
@@ -133,9 +125,7 @@ final class AppearancePreviewPanel extends GarageWidget {
                 renderGroundPreview(ctx, x, y, w, h, timeSeconds);
             }
         } finally {
-            if (nativeClip) {
-                nativeScissors.popNativeScissor();
-            }
+            ctx.popClip();
         }
 
         String hint = air

@@ -28,7 +28,7 @@ class GarageFeedbackLayoutTest {
         assertTrue(plan.width() <= GarageFeedbackLayout.MAX_WIDTH + 1.0E-4f);
         assertTrue(plan.lines().size() > 1, "a long message must wrap instead of overflowing");
         for (String line : plan.lines()) {
-            assertTrue(fakeWidth(line) <= plan.width() - GarageFeedbackLayout.HORIZONTAL_PADDING
+            assertTrue(fakeWidth(line) <= plan.textWidth()
                             + 1.0E-4f,
                     "every displayed line must fit inside the border: " + line);
         }
@@ -43,7 +43,7 @@ class GarageFeedbackLayoutTest {
         String last = plan.lines().get(plan.lines().size() - 1);
         assertTrue(last.endsWith(GarageFeedbackLayout.ELLIPSIS),
                 "truncated feedback must end with an ellipsis");
-        assertTrue(fakeWidth(last) <= plan.width() - GarageFeedbackLayout.HORIZONTAL_PADDING
+        assertTrue(fakeWidth(last) <= plan.textWidth()
                 + 1.0E-4f);
     }
 
@@ -54,6 +54,21 @@ class GarageFeedbackLayoutTest {
                 GarageFeedbackLayoutTest::fakeWidth);
         assertTrue(plan.width() <= 400f - GarageFeedbackLayout.SCREEN_MARGIN + 1.0E-4f);
         assertTrue(plan.width() >= GarageFeedbackLayout.MIN_WIDTH);
+    }
+
+    @Test
+    void theBadgeAndTextStayInsideBothRoundEndsAtAllLineCounts() {
+        for (int rows = 1; rows <= 3; rows++) {
+            var plan = GarageFeedbackLayout.plan("字".repeat(12 + 22 * (rows - 1)), 224f,
+                    12f, GarageFeedbackLayoutTest::fakeWidth);
+            assertEquals(rows, plan.lines().size());
+            assertEquals(13f + (rows - 1) * 6, plan.radius());
+            float start = plan.textCenter() - plan.textWidth() / 2;
+            assertEquals(plan.radius() + GarageFeedbackLayout.BADGE_RADIUS
+                    + GarageFeedbackLayout.TEXT_GAP, start, 0.001f);
+            assertEquals(plan.width() - plan.radius(), start + plan.textWidth(), 0.001f);
+            for (String line : plan.lines()) assertTrue(fakeWidth(line) <= plan.textWidth());
+        }
     }
 
     private static double fakeWidth(String text) {

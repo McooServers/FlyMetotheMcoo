@@ -9,15 +9,14 @@ import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * Right-hand live telemetry & anti-aliased GPU SDF chart panel for the standalone tuning workshop.
  *
- * <p>Uses HiOre {@code 26.74.100+26.2}'s anti-aliased {@code submitPolyline}, {@code submitCircle}
- * and {@code submitSdfRect} primitives with pre-allocated coordinate buffers — zero staircase
- * pixel blocks, zero raw OpenGL, zero per-frame allocations, and interactive crosshair hover
- * readouts comparing stock vs. tuned curves at every sample point.</p>
+ * <p>HiOre submits a continuous stroke per series. Reuse the sample coordinates for the
+ * gradient, dashed baseline, foreground stroke and crosshair readout.</p>
  */
 final class TuningTelemetryPanel extends GarageWidget {
     static final float WIDTH = WorkshopLayout.RIGHT_WIDTH;
@@ -30,7 +29,6 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final int AXIS_COLOR = 0x33FFFFFF;
     private static final int STOCK_LINE = 0xFFB7C2D4;
     private static final int TUNED_LINE = 0xFF4ADE80;
-    private static final int TUNED_GLOW = 0x384ADE80;
     private static final int TUNED_AREA_TOP = 0x444ADE80;
     private static final int TUNED_AREA_BOTTOM = 0x064ADE80;
     private static final int SOFT_DRIVE_GREEN = 0xFF2E8B57;
@@ -39,8 +37,6 @@ final class TuningTelemetryPanel extends GarageWidget {
     private static final int ACCENT_SKY = 0xFF38BDF8;
     private static final int DELTA_GOOD = 0xFF4ADE80;
     private static final int DELTA_BAD = 0xFFF87171;
-    private static final int TAB_ACTIVE_BG = MoonlightTheme.ACCENT_TITANIUM;
-    private static final int TAB_HOVER_BG = 0x22FFFFFF;
     private static final int TOOLTIP_BG = 0xEE0E0E12;
     private static final int TOOLTIP_BORDER = 0x33FFFFFF;
 
@@ -66,20 +62,32 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     private TuningTelemetrySnapshot snapshot;
     private int activeChart;
-    private int hoveredTab = -1;
+    private final StudioSegmentedPills chartTabs;
     private boolean hoverInside;
     private float hoverMouseX;
     private float hoverMouseY;
 
     TuningTelemetryPanel(ComponentContext context) {
         super(context);
+        chartTabs = new StudioSegmentedPills(context, List.of(), 0);
+        chartTabs.setOnSelect(this::setActiveChart);
         // Must stay RELATIVE so Vue flex <slot name="right-panel"/> places it beside leftColumn.
         style().position(LayoutStyle.Position.RELATIVE)
                 .width(WIDTH).height(HEIGHT).flexShrink(0f);
     }
 
     void setSnapshot(TuningTelemetrySnapshot snapshot) {
+        boolean change = this.snapshot == null || snapshot == null
+                || snapshot.ground() != this.snapshot.ground()
+                || snapshot.hasFixedWingAero() != this.snapshot.hasFixedWingAero();
         this.snapshot = snapshot;
+        if (snapshot == null) {
+            removeChild(chartTabs);
+        } else if (change) {
+            chartTabs.setOptions(chartLabels(snapshot.ground(), snapshot.hasFixedWingAero()), activeChart);
+            GaragePlacement.place(chartTabs, 0f, chartTabTop(), WIDTH, CHART_TAB_H);
+            addChild(chartTabs);
+        }
     }
 
     int activeChart() {
@@ -88,6 +96,7 @@ final class TuningTelemetryPanel extends GarageWidget {
 
     void setActiveChart(int index) {
         this.activeChart = Math.max(0, Math.min(2, index));
+        chartTabs.select(activeChart);
     }
 
     private boolean hasRichBottomLayout() {
@@ -117,25 +126,13 @@ final class TuningTelemetryPanel extends GarageWidget {
     @Override
     public boolean pointerMove(float x, float y) {
         if (!contains(x, y)) {
-            hoveredTab = -1;
             hoverInside = false;
             return false;
         }
         hoverInside = true;
         hoverMouseX = x;
         hoverMouseY = y;
-        hoveredTab = tabAt(x, y);
-        return hoveredTab >= 0 || isInsidePlotHoverArea(x, y);
-    }
-
-    @Override
-    public boolean pointerDown(float x, float y) {
-        int tab = tabAt(x, y);
-        if (tab >= 0) {
-            activeChart = tab;
-            return true;
-        }
-        return false;
+        return isInsidePlotHoverArea(x, y);
     }
 
     private boolean isInsidePlotHoverArea(float px, float py) {
@@ -149,22 +146,6 @@ final class TuningTelemetryPanel extends GarageWidget {
                 && py >= plotY - 4f && py <= plotY + plotH + 4f;
     }
 
-    private int tabAt(float px, float py) {
-        float x0 = bounds().x();
-        float top = bounds().y() + chartTabTop();
-        if (py < top || py > top + CHART_TAB_H || px < x0 || px > x0 + WIDTH) {
-            return -1;
-        }
-        float tabW = (WIDTH - 8f) / 3f;
-        for (int i = 0; i < 3; i++) {
-            float tx = x0 + i * (tabW + 4f);
-            if (px >= tx && px <= tx + tabW) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
     @Override
     public void renderBackground(IRenderContext ctx) {
         float x = bounds().x();
@@ -175,21 +156,19 @@ final class TuningTelemetryPanel extends GarageWidget {
                     x + WIDTH * 0.5f, y + HEIGHT * 0.5f - 6f, TypeRole.BODY, TEXT_DISABLED);
             return;
         }
+        super.renderBackground(ctx);
         if (snapshot.ground()) {
             renderGroundMetrics(ctx, x, y);
             renderHandlingBalance(ctx, x, y + BALANCE_TOP);
-            renderChartTabs(ctx, x, y + chartTabTop(), true, false);
             renderActiveChart(ctx, x, y + chartBoxTop(), WIDTH, chartBoxHeight());
             renderChassisDiagram(ctx, x, y + CHASSIS_TOP, WIDTH, CHASSIS_H);
         } else if (snapshot.hasFixedWingAero()) {
             renderFixedWingMetrics(ctx, x, y);
             renderAeroAssistMeter(ctx, x, y + BALANCE_TOP);
-            renderChartTabs(ctx, x, y + chartTabTop(), false, true);
             renderActiveChart(ctx, x, y + chartBoxTop(), WIDTH, chartBoxHeight());
             renderAeroSummaryDiagram(ctx, x, y + CHASSIS_TOP, WIDTH, CHASSIS_H);
         } else {
             renderAirMetrics(ctx, x, y);
-            renderChartTabs(ctx, x, y + chartTabTop(), false, false);
             renderActiveChart(ctx, x, y + chartBoxTop(), WIDTH, chartBoxHeight());
         }
     }
@@ -405,8 +384,7 @@ final class TuningTelemetryPanel extends GarageWidget {
         ctx.submitCircle(markerX, trackY + 2f, 3.3f, TEXT_PRIMARY, accent, 1f);
     }
 
-    private void renderChartTabs(IRenderContext ctx, float x, float y,
-                                 boolean ground, boolean fixedWing) {
+    private static List<String> chartLabels(boolean ground, boolean fixedWing) {
         String[] labels;
         if (ground) {
             labels = new String[] {
@@ -427,15 +405,7 @@ final class TuningTelemetryPanel extends GarageWidget {
                     GarageTexts.tr("flymetothemcoo.gui.tuning.chart.air_envelope", "升力包线")
             };
         }
-        float tabW = (WIDTH - 8f) / 3f;
-        for (int i = 0; i < 3; i++) {
-            float tx = x + i * (tabW + 4f);
-            boolean active = i == activeChart;
-            int bg = active ? TAB_ACTIVE_BG : (i == hoveredTab ? TAB_HOVER_BG : CARD_BG);
-            ctx.submitSdfRect(rect(tx, y, tabW, CHART_TAB_H), bg, CHART_TAB_H * 0.5f, 0f);
-            textCentered(ctx, labels[i], tx + tabW * 0.5f, centeredTop(y, CHART_TAB_H, TypeRole.CAPTION),
-                    TypeRole.CAPTION, active ? MoonlightTheme.TEXT_ON_TITANIUM : TEXT_SECONDARY);
-        }
+        return List.of(labels);
     }
 
     private void renderActiveChart(IRenderContext ctx, float x, float y, float w, float h) {
@@ -520,11 +490,8 @@ final class TuningTelemetryPanel extends GarageWidget {
         // 1) Smooth trapezoid vertical area gradient under the tuned curve
         ctx.submitAreaGradient(plotXs, plotTunedYs, count, baselineY,
                 TUNED_AREA_TOP, TUNED_AREA_BOTTOM);
-        // 2) Stock dashed gray baseline
-        ctx.submitPolyline(plotXs, plotStockYs, count, STOCK_LINE, 1.5f, 5f, 3.5f);
-        // 3) Subtle soft green glow underpass for tuned curve
-        ctx.submitPolyline(plotXs, plotTunedYs, count, TUNED_GLOW, 4.2f, 0f, 0f);
-        // 4) Crisp bright-green tuned curve on top
+        // A single stroke avoids doubling the alpha at each join of the former glow pass.
+        ctx.submitPolyline(plotXs, plotStockYs, count, STOCK_LINE, 1.25f, 5f, 3.5f);
         ctx.submitPolyline(plotXs, plotTunedYs, count, TUNED_LINE, 2.0f, 0f, 0f);
 
         // Interactive hover crosshair, anti-aliased node dots & comparison readout

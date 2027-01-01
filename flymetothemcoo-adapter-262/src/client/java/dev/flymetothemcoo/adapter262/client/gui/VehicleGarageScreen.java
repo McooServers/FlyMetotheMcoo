@@ -35,18 +35,19 @@ import dev.hiore.adapter262.OreGuiScale;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreModal;
+import dev.hiore.components.KeyCodes;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
 import dev.hiore.components.platform.IInputEvent;
 import dev.hiore.components.platform.IInputSink;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
+import dev.hiore.theme.LayerTransition;
 import dev.hiore.theme.Space;
+import dev.hiore.theme.ColorRole;
 import java.util.List;
-import java.util.function.ToDoubleFunction;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -69,21 +70,19 @@ public final class VehicleGarageScreen extends Screen {
     static final float SCENE_HEIGHT = 495f;
     private static final float SCENE_FIT_MARGIN = 12f;
     private static final int PREFERRED_GUI_SCALE = 2;
-    /** Banner bottom edge stays just above the bottom dock safe zone; top grows when text wraps. */
-    private static final float FEEDBACK_BOTTOM = 420f;
-
     private GuiStatePayload state;
     private int tab;
     private HiOreHost host;
     private Fabric26InputBridge captureBridge;
     private SettingsTabBuilder settingsTab;
-    private OreFonts.Snapshot previousFont;
     private GarageContext garageContext;
-    private OreWidget root;
+    private GarageMotion root;
+    private OreWidget navigation;
+
     private GarageTopBar topBar;
     private OreWidget activePage;
     private WarehouseTabBuilder warehouseTab;
-    private GarageFeedbackBar feedbackBar;
+    private GarageNotice feedbackBar;
     private String selectedDefId = "";
     private String selectedInstanceId = "";
     private boolean showNextResult;
@@ -92,7 +91,6 @@ public final class VehicleGarageScreen extends Screen {
     private int lastLangGeneration;
     private int screenTick;
     private final ModalInputGuard modalCloseGuard = new ModalInputGuard();
-    private ModalBlurOverlay modalBlurOverlay;
 
     private VehicleListModal listModal;
     private VehicleUnlockModal unlockModal;
@@ -112,13 +110,13 @@ public final class VehicleGarageScreen extends Screen {
 
     @Override
     protected void init() {
-        if (previousFont == null) {
-            previousFont = OreFonts.snapshot();
-        }
-        OreFonts.setBodyFamily(OreFonts.Family.HARMONY);
         garageContext = garageContext == null ? new GarageContext() : garageContext;
         ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) -> {
             garageContext.bindExtractor(extractor, tickDelta);
+            if (root != null) {
+                root.pointer(mouseX / (float) Math.max(1, width), mouseY / (float) Math.max(1, height),
+                        minecraft.isWindowActive());
+            }
             submitMaterialTooltip(extractor, mouseX, mouseY);
         });
         SceneModel scene = SceneBuilder.create(SCENE_WIDTH, SCENE_HEIGHT)
@@ -135,22 +133,21 @@ public final class VehicleGarageScreen extends Screen {
         if (captureBridge != null) {
             captureBridge.stop();
         }
-        captureBridge = new Fabric26InputBridge(this, (IInputSink.Routing) event ->
-                event.kind() == IInputEvent.Kind.KEY_DOWN
-                        && StudioKeybind.routeNavigationKey(capturingKeybind(), event),
+        captureBridge = new Fabric26InputBridge(this, (IInputSink.Routing) this::routeInput,
                 PREFERRED_GUI_SCALE);
         host = HiOreHost.mount(this, scene, garageContext.theme(),
-                new FlyMeModelPreviewRenderer());
-        // Runs after HiOre's own afterForeground listener (mounted above), so the transient banner
-        // is the final GUI stratum: every OreModal and its child dialogs stay underneath it.
-        ScreenEvents.afterForeground(this).register((screen, extractor, mouseX, mouseY, tickDelta) ->
-                renderFeedbackOverlay(extractor));
+                new FlyMeModelPreviewRenderer()).setFontFamily(OreFonts.Family.HARMONY);
         if (!uiBuilt) {
-            root = host.scene().root();
-            root.style().padding(new dev.hiore.core.geom.Insets(0f, 0f, 0f, 0f)).gap(0f);
+            root = new GarageMotion(garageContext.context(), host::setSceneTransform);
+            host.setOnPointerLeave(root::leave);
+            host.scene().root().addChild(root);
             buildUi();
             uiBuilt = true;
         }
+    }
+
+    GarageMotion motion() {
+        return root;
     }
 
     private void buildUi() {
@@ -158,12 +155,13 @@ public final class VehicleGarageScreen extends Screen {
         topBar.setOnSelect(this::switchTab);
         topBar.setOnOpenSwitcher(this::openModSwitcher);
         topBar.setOnClose(this::onClose);
-        root.addChild(topBar);
+        navigation = root.layer(topBar, GarageMotion.TOP, SCENE_WIDTH * 0.5f, 25f);
+        root.addChild(navigation);
 
         activePage = buildPage(tab);
         root.addChild(activePage);
 
-        feedbackBar = new GarageFeedbackBar();
+        feedbackBar = new GarageNotice(garageContext.context());
     }
 
     private OreWidget buildPage(int index) {
@@ -172,9 +170,10 @@ public final class VehicleGarageScreen extends Screen {
         return switch (index) {
             case 1 -> {
                 settingsTab = new SettingsTabBuilder(this, context);
-                yield settingsTab.page();
+                yield root.layer(settingsTab.page(), GarageMotion.MIDDLE, SCENE_WIDTH / 2, SCENE_HEIGHT / 2);
             }
-            case 2 -> new AboutTabBuilder(context).page();
+            case 2 -> root.layer(new AboutTabBuilder(context).page(), GarageMotion.MIDDLE,
+                    SCENE_WIDTH / 2, SCENE_HEIGHT / 2);
             default -> {
                 warehouseTab = new WarehouseTabBuilder(this, context);
                 yield warehouseTab.page();
@@ -222,8 +221,8 @@ public final class VehicleGarageScreen extends Screen {
     /** Keeps {@code GarageTopBar} and its hover tooltips above page cards after tab rebuilds. */
     private void keepTopBarOnTop() {
         if (root != null && topBar != null) {
-            root.removeChild(topBar);
-            root.addChild(topBar);
+            root.removeChild(navigation);
+            root.addChild(navigation);
         }
     }
 
@@ -304,52 +303,24 @@ public final class VehicleGarageScreen extends Screen {
         if (feedbackBar == null || text == null || text.isBlank()) {
             return;
         }
-        Font measuringFont = font != null ? font : Minecraft.getInstance().font;
-        ToDoubleFunction<String> measurer = measuringFont == null
-                ? value -> value.codePointCount(0, value.length()) * 6.0
-                : measuringFont::width;
-        feedbackBar.show(text, error, measurer);
+        feedbackBar.show(text, error ? ColorRole.DANGER_HIGHLIGHT : ColorRole.ACCENT_HOVER, SCENE_WIDTH);
         feedbackTicks = 80;
+        placeFeedback();
     }
 
-    /**
-     * Draws the transient banner after the whole HiOre GUI pass, including every modal layer.
-     * The banner is never part of the widget tree, so it cannot intercept a click.
-     */
-    private void renderFeedbackOverlay(GuiGraphicsExtractor extractor) {
-        if (feedbackBar == null || !feedbackBar.visible()) {
-            return;
-        }
-        Font renderFont = font != null ? font : Minecraft.getInstance().font;
-        if (renderFont == null) {
-            return;
-        }
-        int previousScale = OreGuiScale.pushScope(PREFERRED_GUI_SCALE);
-        try {
-            float viewportWidth = OreGuiScale.width();
-            float viewportHeight = OreGuiScale.height();
-            float fitScale = Math.max(0.25f, Math.min(1f, Math.min(
-                    (viewportWidth - 2f * SCENE_FIT_MARGIN) / SCENE_WIDTH,
-                    (viewportHeight - 2f * SCENE_FIT_MARGIN) / SCENE_HEIGHT)));
-            float offsetX = (viewportWidth - SCENE_WIDTH * fitScale) * 0.5f;
-            float offsetY = (viewportHeight - SCENE_HEIGHT * fitScale) * 0.5f;
-            extractor.pose().pushMatrix();
-            try {
-                float renderScale = OreGuiScale.renderScale();
-                extractor.pose().scale(renderScale, renderScale);
-                feedbackBar.render(extractor, renderFont, offsetX, offsetY, fitScale);
-            } finally {
-                extractor.pose().popMatrix();
-            }
-        } finally {
-            OreGuiScale.popScope(previousScale);
-        }
+    private void placeFeedback() {
+        if (feedbackTicks <= 0) return;
+        overlayManager().push(feedbackBar, hasOpenModal() ? OverlayManager.Layer.MODAL : OverlayManager.Layer.TOAST);
     }
 
     @Override
     public void tick() {
         super.tick();
         screenTick++;
+        if (root != null && root.finished()) {
+            super.onClose();
+            return;
+        }
         // Pack lang assets stream in after the initial GUI snapshot; refresh once they land so a
         // localized vehicle name replaces the display.name fallback without reopening the screen.
         int langGeneration = ClientPackLangOverlay.generation();
@@ -362,7 +333,7 @@ public final class VehicleGarageScreen extends Screen {
         if (feedbackTicks > 0) {
             feedbackTicks--;
             if (feedbackTicks == 0 && feedbackBar != null) {
-                feedbackBar.hide();
+                overlayManager().remove(feedbackBar);
             }
         }
         if (listModal != null && listModal.isOpen()) {
@@ -371,7 +342,7 @@ public final class VehicleGarageScreen extends Screen {
         if (appearanceModal != null && appearanceModal.modal().isOpen()) {
             appearanceModal.poll();
         }
-        if (maintenanceModal != null) {
+        if (maintenanceModal != null && !maintenanceModal.modal().isClosing()) {
             maintenanceModal.tick();
         }
     }
@@ -420,45 +391,43 @@ public final class VehicleGarageScreen extends Screen {
         if (modal == null) {
             return;
         }
+        modal.setPanelStyle(GarageMaterials.MODAL)
+                .setTransition(LayerTransition.FLOATING)
+                .setBlurProgress(1f);
         modal.setOpen(true);
         overlayManager().push(modal, OverlayManager.Layer.MODAL);
-        syncModalBlurOverlay();
+        placeFeedback();
     }
 
     void closeModal(OreModal modal) {
-        if (modal == null) {
-            return;
-        }
-        modal.setOpen(false);
-        overlayManager().remove(modal);
-        syncModalBlurOverlay();
+        if (modal != null) modal.requestClose();
     }
 
-    private void syncModalBlurOverlay() {
-        if (host == null) {
-            return;
+    private boolean routeInput(IInputEvent event) {
+        if (root == null) return false;
+        if (root.closing()) return true;
+        if (event.kind() == IInputEvent.Kind.POINTER_DOWN) root.setDragging(true);
+        if (event.kind() == IInputEvent.Kind.POINTER_UP) root.setDragging(false);
+        if (event.kind() != IInputEvent.Kind.KEY_DOWN) return false;
+        if (StudioKeybind.routeNavigationKey(capturingKeybind(), event)) return true;
+        // A passive feedback banner is visually above the modal. Keep Esc on the actual dialog.
+        if (event.code() == KeyCodes.ESCAPE && feedbackTicks > 0 && hasOpenModal()) {
+            overlayManager().topModal().requestClose();
+            return true;
         }
-        OverlayManager overlays = overlayManager();
-        if (modalBlurOverlay == null) {
-            modalBlurOverlay = new ModalBlurOverlay(garageContext.context());
+        return false;
+    }
+
+    @Override
+    public void onClose() {
+        if (hasOpenModal()) {
+            closeModal(overlayManager().topModal());
+        } else if (root == null || garageContext.theme().reducedMotion()) {
+            super.onClose();
+        } else {
+            root.close();
+            if (feedbackBar != null) overlayManager().remove(feedbackBar);
         }
-        overlays.remove(modalBlurOverlay);
-        modalBlurOverlay.setTopModal(overlays.topModal());
-        List<OreWidget> modals = new java.util.ArrayList<>();
-        for (OreWidget w : overlays.overlays()) {
-            if (w instanceof OreModal m && m.isOpen()) {
-                modals.add(m);
-            }
-        }
-        if (modals.isEmpty()) {
-            return;
-        }
-        // Re-push the topmost modal after the blur stratum so GPU blur covers world + garage +
-        // any lower L1 modal while leaving the active top modal crisp and sharp.
-        OreWidget top = modals.get(modals.size() - 1);
-        overlays.remove(top);
-        overlays.push(modalBlurOverlay, OverlayManager.Layer.MODAL);
-        overlays.push(top, OverlayManager.Layer.MODAL);
     }
 
     public void sendAction(int action, String defId, String instanceId, String itemId) {
@@ -516,7 +485,7 @@ public final class VehicleGarageScreen extends Screen {
         // We additionally refuse to open a stacked modal for two ticks, which covers the case
         // where HiOre has already removed the top modal before its MOUSE_UP finishes.
         modalCloseGuard.onModalClosed(screenTick, MODAL_CLOSE_GUARD_TICKS);
-        syncModalBlurOverlay();
+        placeFeedback();
     }
 
     public void onListClosed() {
@@ -769,11 +738,8 @@ public final class VehicleGarageScreen extends Screen {
         if (minecraft != null && minecraft.level == null) {
             extractPanorama(extractor, partialTick);
         }
-        if (!hasOpenModal()) {
-            extractor.blurBeforeThisStratum();
-            if (garageContext != null) {
-                garageContext.gameObjectRenderer().markFrameBlurred();
-            }
+        if (host != null && root != null) {
+            host.setBlurProgress(root.blur()).extractBlur(extractor);
         }
         extractMenuBackground(extractor);
     }
@@ -785,14 +751,13 @@ public final class VehicleGarageScreen extends Screen {
                 captureBridge.stop();
                 captureBridge = null;
             }
-            if (previousFont != null) {
-                OreFonts.restore(previousFont);
-                previousFont = null;
-            }
             if (garageContext != null) {
                 garageContext.unbindExtractor();
             }
         } finally {
+            uiBuilt = false;
+            root = null;
+            feedbackTicks = 0;
             super.removed();
         }
     }
@@ -815,66 +780,4 @@ public final class VehicleGarageScreen extends Screen {
         return capturingKeybind() == null;
     }
 
-    /** Bottom-centre transient result banner; rendered in the final screen stratum, never input. */
-    private static final class GarageFeedbackBar {
-        private static final float LINE_HEIGHT = 9f;
-
-        private String text = "";
-        private boolean error;
-        private float width = GarageFeedbackLayout.MIN_WIDTH;
-        private float height = GarageFeedbackLayout.MIN_HEIGHT;
-        private float x;
-        private float y = FEEDBACK_BOTTOM - GarageFeedbackLayout.MIN_HEIGHT;
-        private List<String> lines = List.of();
-
-        private void show(String text, boolean error, ToDoubleFunction<String> measure) {
-            this.text = text == null ? "" : text;
-            this.error = error;
-            GarageFeedbackLayout.Plan plan = GarageFeedbackLayout.plan(
-                    this.text, SCENE_WIDTH, LINE_HEIGHT, measure);
-            width = plan.width();
-            height = plan.height();
-            lines = plan.lines();
-            x = (SCENE_WIDTH - width) * 0.5f;
-            y = FEEDBACK_BOTTOM - height;
-        }
-
-        private void hide() {
-            text = "";
-            lines = List.of();
-        }
-
-        private boolean visible() {
-            return text != null && !text.isBlank() && !lines.isEmpty();
-        }
-
-        private void render(GuiGraphicsExtractor extractor, Font font,
-                            float offsetX, float offsetY, float scale) {
-            if (!visible()) {
-                return;
-            }
-            extractor.pose().pushMatrix();
-            try {
-                extractor.pose().translate(offsetX, offsetY);
-                extractor.pose().scale(scale, scale);
-                int left = Math.round(x);
-                int top = Math.round(y);
-                int boxWidth = Math.round(width);
-                int boxHeight = Math.round(height);
-                extractor.fill(left, top, left + boxWidth, top + boxHeight, 0xCC121216);
-                int border = error ? 0xFFF87171 : 0x44FFFFFF;
-                extractor.fill(left, top, left + boxWidth, top + 1, border);
-                extractor.fill(left, top + boxHeight - 1, left + boxWidth, top + boxHeight, border);
-                extractor.fill(left, top, left + 1, top + boxHeight, border);
-                extractor.fill(left + boxWidth - 1, top, left + boxWidth, top + boxHeight, border);
-                int textColor = error ? 0xFFFCA5A5 : 0xFFF4F4F5;
-                for (int index = 0; index < lines.size(); index++) {
-                    extractor.centeredText(font, lines.get(index), left + boxWidth / 2,
-                            Math.round(y + 5f + index * LINE_HEIGHT), textColor);
-                }
-            } finally {
-                extractor.pose().popMatrix();
-            }
-        }
-    }
 }

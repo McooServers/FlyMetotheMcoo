@@ -13,10 +13,11 @@ import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreBox;
 import dev.hiore.components.OreButton;
 import dev.hiore.components.OreLabel;
+import dev.hiore.components.OreSurface;
+import dev.hiore.components.SurfaceVariant;
 import dev.hiore.components.OreSlider;
 import dev.hiore.components.OreToggle;
 import dev.hiore.components.OreWidget;
-import dev.hiore.components.SliderMode;
 import dev.hiore.components.TextAlign;
 import dev.hiore.core.geom.Insets;
 import dev.hiore.layout.LayoutStyle;
@@ -109,13 +110,10 @@ final class SettingsTabBuilder {
         };
 
         SettingsTabAotScene aotScene = new SettingsTabAotScene(host)
-                .slot("display-background", StudioBackdrop::new)
-                .slot("controls-background", StudioBackdrop::new)
-                .slot("keys-background", StudioBackdrop::new)
                 .slot("col1-body", ctx -> col1)
                 .slot("col2-body", ctx -> col2)
                 .slot("col3-body", ctx -> col3);
-        VuePageBridge.Mounted mounted = VuePageBridge.mount(aotScene.scene(), context,
+        VuePageBridge.Mounted mounted = VuePageBridge.mount(aotScene.scene(context.theme()), context,
                 PAGE_WIDTH, PAGE_HEIGHT, new Insets(4f, OUTER_MARGIN_X, 12f, OUTER_MARGIN_X), 0f);
         mounted.root().style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(0f).top(52f).width(PAGE_WIDTH).height(PAGE_HEIGHT);
@@ -348,7 +346,12 @@ final class SettingsTabBuilder {
         OreLabel lbl = new OreLabel(context, new LiteralText(text), TypeRole.LABEL,
                 LabelOverflow.ELLIPSIS, Math.round(COL_W));
         lbl.setColorOverride(dev.hiore.theme.ColorRole.ACCENT_HIGHLIGHT);
-        GaragePlacement.place(lbl, 0f, y, COL_W, TypeRole.LABEL.lineHeight());
+        OreSurface mark = new OreSurface(context, SurfaceVariant.PANEL);
+        mark.style().padding(Insets.uniform(0f)).gap(0f);
+        mark.setPanelStyle(GarageMaterials.SECTION_MARK);
+        GaragePlacement.place(mark, 0f, y + 1f, 2f, TypeRole.LABEL.lineHeight() - 2f);
+        parent.addChild(mark);
+        GaragePlacement.place(lbl, 6f, y, COL_W - 6f, TypeRole.LABEL.lineHeight());
         parent.addChild(lbl);
     }
 
@@ -370,9 +373,7 @@ final class SettingsTabBuilder {
     private OreToggle toggleRow(OreBox parent, String text, float y, boolean on,
                                 Consumer<Boolean> onChanged) {
         label(parent, text, 0f, y + 1f, COL_W - 36f);
-        OreToggle toggle = new OreToggle(context);
-        toggle.setOn(on);
-        toggle.setOnChanged(onChanged);
+        OreToggle toggle = GarageMaterials.toggle(context, on, onChanged);
         GaragePlacement.place(toggle, COL_W - 28f, y, 28f, 15f);
         parent.addChild(toggle);
         return toggle;
@@ -385,7 +386,7 @@ final class SettingsTabBuilder {
                 TypeRole.CAPTION, LabelOverflow.ELLIPSIS, 64, 1, TextAlign.END);
         GaragePlacement.place(value, COL_W - 64f, labelY, 64f, TypeRole.CAPTION.lineHeight());
         parent.addChild(value);
-        OreSlider slider = new OreSlider(context, SliderMode.CONTINUOUS);
+        OreSlider slider = GarageMaterials.slider(context);
         slider.setValue(Math.max(0f, Math.min(1f, initial)));
         slider.setOnChanged(next -> {
             onChange.accept(next);

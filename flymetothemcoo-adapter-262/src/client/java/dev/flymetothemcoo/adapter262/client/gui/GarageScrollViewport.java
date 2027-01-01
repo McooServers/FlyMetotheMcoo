@@ -1,6 +1,5 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
-import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.core.gui.ListScrollMath;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreWidget;
@@ -14,11 +13,8 @@ import java.util.List;
  * Transparent clipped viewport with HiOre 2.0 momentum scrolling, elastic overscroll rebound and
  * a slim draggable scrollbar.
  *
- * <p>This is the {@code VehicleListModal} pattern extracted for the small L2 modals: it never
- * paints a surface (so no {@code SURFACE_SUNKEN} black block), and it clips through
- * {@link GarageGameObjectRenderer#pushNativeScissor} so HiOre's nested {@code popClip} bug cannot
- * latch the scissor over the fixed action bar below. Off-viewport rows are excluded from hit
- * testing, which keeps a scrolled-away slider from stealing clicks outside the visible area.</p>
+ * <p>The HiOre clip is balanced even when a row fails. Off-viewport rows are excluded
+ * from hit testing to keep hidden controls from stealing clicks.</p>
  */
 final class GarageScrollViewport extends GarageWidget {
     private static final float WHEEL_STEP = 44f;
@@ -26,8 +22,6 @@ final class GarageScrollViewport extends GarageWidget {
     private static final float SCROLLBAR_WIDTH = 4f;
 
     private final List<Entry> entries = new ArrayList<>();
-    /** Non-null when the screen uses the FlyMe renderer, which balances the native stack. */
-    private final GarageGameObjectRenderer nativeScissors;
     private final ScrollPhysics physics = new ScrollPhysics();
     private float contentHeight;
     private float maxScrollY;
@@ -37,8 +31,6 @@ final class GarageScrollViewport extends GarageWidget {
 
     GarageScrollViewport(ComponentContext context) {
         super(context);
-        this.nativeScissors = context.gameObjectRenderer()
-                instanceof GarageGameObjectRenderer renderer ? renderer : null;
         style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(0f).top(0f).width(0f).height(0f);
     }
@@ -202,11 +194,7 @@ final class GarageScrollViewport extends GarageWidget {
         if (isQuarantined()) {
             return;
         }
-        boolean nativeScissor = nativeScissors != null
-                && nativeScissors.pushNativeScissor(bounds());
-        if (!nativeScissor) {
-            ctx.pushClip(bounds());
-        }
+        ctx.pushClip(bounds());
         try {
             for (Entry entry : entries) {
                 if (!intersects(entry)) {
@@ -219,11 +207,7 @@ final class GarageScrollViewport extends GarageWidget {
                 }
             }
         } finally {
-            if (nativeScissor) {
-                nativeScissors.popNativeScissor();
-            } else {
-                ctx.popClip();
-            }
+            ctx.popClip();
         }
     }
 

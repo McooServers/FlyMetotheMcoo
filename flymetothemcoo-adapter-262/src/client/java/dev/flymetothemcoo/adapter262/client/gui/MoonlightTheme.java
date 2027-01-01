@@ -19,10 +19,11 @@ import dev.hiore.theme.ToggleAppearance;
  * their text stays readable over bright scenery and the titanium selection stands out.</p>
  */
 final class MoonlightTheme {
+    // CONTAIN is smaller than the window. Blur the entire backdrop without tinting a canvas-sized box.
     static final int BG_BACKDROP = 0x00000000;
-    static final int BG_GLASS = 0x82141A26;
+    static final int BG_GLASS = 0x94181E2A;
     static final int BG_CARD = 0x8C232936;
-    static final int BG_MODAL = 0xA3131924;
+    static final int BG_MODAL = 0xB11A202C;
     static final int BG_SUNKEN = 0x800C1019;
     static final int BG_RAISED = 0xCF424857;
     static final int BG_RAISED_HOVER = 0xE3566073;
@@ -30,7 +31,7 @@ final class MoonlightTheme {
     static final int BORDER_SUBTLE = 0x24EAF3FF;
     static final int BORDER_HOVER = 0x77F1F7FF;
 
-    // Primary button accent: crisp Titanium White (solid pass, never border>0 which darkens SDF!).
+    // Primary button accent: Titanium White.
     static final int ACCENT_TITANIUM = 0xFFF4F4F5;
     static final int ACCENT_TITANIUM_HOVER = 0xFFFFFFFF;
     static final int ACCENT_TITANIUM_PRESSED = 0xFFD4D4D8;
@@ -59,7 +60,7 @@ final class MoonlightTheme {
 
     // Concentric radius scale.
     static final int RADIUS_SM = 6;
-    static final int RADIUS_MD = 10;
+    static final int RADIUS_MD = 8;
     static final int RADIUS_LG = 16;
 
     static final OreTheme THEME = buildTheme();
@@ -189,6 +190,7 @@ final class MoonlightTheme {
                 new StateStyle(ColorRole.SURFACE_RAISED_DISABLED, ColorRole.SURFACE_RAISED_DISABLED,
                         ColorRole.SURFACE_RAISED_DISABLED, ColorRole.SURFACE_RAISED_DISABLED,
                         ColorRole.TEXT_DISABLED, null, 2, 0));
+        GarageMaterials.register(b);
         return b.build();
     }
 
