@@ -5,6 +5,7 @@ import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.pack.PackLang;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -24,7 +25,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Entries are content-addressed by the asset SHA-256 rather than by flat file name: two packs
  * may both ship a file named {@code zh_cn.json}, and keying by name would let the later pack
- * overwrite the earlier one wholesale. Every active entry is merged per locale in {@link #rebuild}.</p>
+ * overwrite the earlier one wholesale. Every active entry is merged per locale in {@link #rebuild}.
+ * Re-accepting an unchanged content hash is an O(1) no-op, so a hot reload never reparses every
+ * pack's language JSON or rebuilds the merged locale tables on the render thread.</p>
  */
 public final class ClientPackLangOverlay {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/packlang");
@@ -33,6 +36,10 @@ public final class ClientPackLangOverlay {
     private static volatile int generation;
     private static final Set<String> LOGGED_KEYS = ConcurrentHashMap.newKeySet();
 
+    /** One validated content-addressed language asset to merge in a batch. */
+    record Asset(String sha256, String fileName, byte[] data) {
+    }
+
     private record Entry(String locale, Map<String, String> entries) {
     }
 
@@ -40,24 +47,64 @@ public final class ClientPackLangOverlay {
     }
 
     static boolean accept(String sha256, String fileName, byte[] data) {
-        if (sha256 == null || !PackSecurity.isValidSha256(sha256)
-                || fileName == null || fileName.isBlank() || data == null) {
-            return false;
+        return !acceptAll(List.of(new Asset(sha256, fileName, data))).isEmpty();
+    }
+
+    /**
+     * Merges a batch of lang assets while rebuilding the per-locale view at most once. Content
+     * hashes already present with the same locale are skipped without parsing; the content is
+     * immutable by SHA-256 contract. Returns the accepted hashes.
+     */
+    static Set<String> acceptAll(List<Asset> assets) {
+        if (assets == null || assets.isEmpty()) {
+            return Set.of();
         }
-        try {
-            String locale = localeOf(fileName);
-            if (locale.isEmpty()) {
-                return false;
+        Set<String> accepted = new HashSet<>();
+        boolean changed = false;
+        for (Asset asset : assets) {
+            if (asset == null || asset.sha256() == null
+                    || !PackSecurity.isValidSha256(asset.sha256())
+                    || asset.fileName() == null || asset.fileName().isBlank()
+                    || asset.data() == null) {
+                continue;
             }
-            Map<String, String> parsed = PackLang.parse(data, PackSecurity.MAX_VEHICLE_JSON_DEPTH);
-            BY_SHA.put(sha256, new Entry(locale, parsed));
-            rebuild();
-            return true;
-        } catch (RuntimeException exception) {
-            LOGGER.warn("Rejected pack lang overlay {} ({}): {}", fileName, sha256,
-                    exception.getMessage());
-            return false;
+            String safeFile;
+            try {
+                safeFile = PackSecurity.sanitizeFlatFileName(asset.fileName());
+            } catch (IllegalArgumentException exception) {
+                continue;
+            }
+            String locale = localeOf(safeFile);
+            if (locale.isEmpty()) {
+                continue;
+            }
+            Entry existing = BY_SHA.get(asset.sha256());
+            if (existing != null && existing.locale().equals(locale)) {
+                // Content-addressed immutable blob: already parsed and merged.
+                accepted.add(asset.sha256());
+                continue;
+            }
+            Map<String, String> parsed;
+            if (existing != null) {
+                // Same bytes under a different locale alias: reuse the parsed table.
+                parsed = existing.entries();
+            } else {
+                try {
+                    parsed = PackLang.parse(asset.data(), PackSecurity.MAX_VEHICLE_JSON_DEPTH);
+                } catch (RuntimeException exception) {
+                    LOGGER.warn("Rejected pack lang overlay {} ({}): {}", safeFile, asset.sha256(),
+                            exception.getMessage());
+                    continue;
+                }
+            }
+            BY_SHA.put(asset.sha256(), new Entry(locale, parsed));
+            accepted.add(asset.sha256());
+            changed = true;
         }
+        if (changed) {
+            rebuild();
+        }
+        return accepted;
     }
 
     /** Drops lang blobs no longer referenced by the active manifest (D13). */
@@ -69,13 +116,14 @@ public final class ClientPackLangOverlay {
                 removed.add(sha);
             }
         }
+        if (removed.isEmpty()) {
+            return;
+        }
         for (String sha : removed) {
             BY_SHA.remove(sha);
         }
-        if (!removed.isEmpty()) {
-            rebuild();
-            LOGGER.info("[packlang] pruned lang blobs={}", removed.size());
-        }
+        rebuild();
+        LOGGER.info("[packlang] pruned lang blobs={}", removed.size());
     }
 
     static void clear() {

@@ -31,6 +31,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -73,8 +76,19 @@ public final class ClientModelCache {
             new ConcurrentHashMap<>();
     private static final Map<String, String> DEFINITION_LIGHTS_SHAS = new ConcurrentHashMap<>();
     private static final Map<String, String> DEFINITION_SOUND_SHAS = new ConcurrentHashMap<>();
+    /** Reverse indexes: asset SHA-256 -> model/texture alias file names in the active manifest. */
+    private static final Map<String, Set<String>> MODEL_FILES_BY_SHA = new ConcurrentHashMap<>();
+    private static final Map<String, Set<String>> TEXTURE_FILES_BY_SHA = new ConcurrentHashMap<>();
+    private static final AtomicBoolean QUOTA_DIRTY = new AtomicBoolean();
+    private static final AtomicBoolean QUOTA_RUNNING = new AtomicBoolean();
+    private static final ExecutorService CACHE_MAINTENANCE = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "flymetothemcoo-cache-maintenance");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private static volatile long version;
+    private static volatile boolean manifestInitialized;
     private static volatile String currentServerKey = "";
     private static volatile String currentServerAddressKey = "";
 
@@ -183,6 +197,10 @@ public final class ClientModelCache {
             }
         }
 
+        Set<String> previousHashes = new HashSet<>(ACTIVE_ASSETS.keySet());
+        boolean firstManifest = !manifestInitialized;
+        boolean removedAssets = !nextAllShas.containsAll(previousHashes);
+
         int prunedModels = pruneModels(nextModelFiles);
         int prunedTextures = pruneTextures(client, nextTextureShas);
         ClientPackLangOverlay.retain(nextLangShas);
@@ -197,29 +215,56 @@ public final class ClientModelCache {
         DEFINITIONS.clear();
         DEFINITIONS.putAll(nextDefinitions);
         rebuildDefinitionMaps(nextDefinitions);
+        TEXTURE_FILE_TO_SHA.clear();
 
         VERIFIED_DISK_BLOBS.keySet().retainAll(nextAllShas);
-        pruneDiskCache(currentServerKey, nextAllShas);
-        maintainDiskQuota(nextAllShas);
+        if (firstManifest || removedAssets) {
+            pruneDiskCache(currentServerKey, nextAllShas);
+            requestQuotaMaintenance();
+        }
+        manifestInitialized = true;
 
         int cacheHits = 0;
         int pendingDownload = 0;
+        List<ClientPackLangOverlay.Asset> langBatch = new ArrayList<>();
+        List<AssetIndexEntry> langEntries = new ArrayList<>();
         for (AssetIndexEntry entry : payload.assets()) {
             byte[] cached = VERIFIED_DISK_BLOBS.get(entry.sha256());
             if (cached == null) {
                 pendingDownload++;
                 continue;
             }
+            if (PackAssetRef.KIND_LANG.equals(entry.kind())) {
+                langBatch.add(new ClientPackLangOverlay.Asset(
+                        entry.sha256(), entry.fileName(), cached));
+                langEntries.add(entry);
+                continue;
+            }
             if (applyAsset(client, entry, cached)) {
                 cacheHits++;
-                ClientCacheQuota.touchFile(cacheRoot(), currentServerKey, entry.sha256());
             } else {
                 pendingDownload++;
                 LOGGER.warn("[modelcache] cached asset unusable kind={} file={} sha256={}",
                         entry.kind(), entry.fileName(), entry.sha256());
             }
         }
-        if (cacheHits > 0) {
+        if (!langBatch.isEmpty()) {
+            Set<String> acceptedLang = ClientPackLangOverlay.acceptAll(langBatch);
+            for (AssetIndexEntry entry : langEntries) {
+                if (acceptedLang.contains(entry.sha256())) {
+                    cacheHits++;
+                } else {
+                    pendingDownload++;
+                    LOGGER.warn("[modelcache] cached asset unusable kind={} file={} sha256={}",
+                            entry.kind(), entry.fileName(), entry.sha256());
+                }
+            }
+        }
+        mapRegisteredTextureAliases();
+        if (cacheHits > 0 && isValidCacheKey(currentServerKey)) {
+            // One LRU touch per manifest is enough to keep the whole server cache hot; touching
+            // every cached blob here used to issue hundreds of filesystem syscalls on the render
+            // thread for every reload even when nothing changed.
             ClientCacheQuota.touchServerKey(cacheRoot(), currentServerKey);
         }
         LOGGER.info("[modelcache] manifest version={} defs={} assets={} cacheHits={} pendingDownload={} "
@@ -262,7 +307,7 @@ public final class ClientModelCache {
         }
         persistToDiskCache(currentServerKey, actualSha, data);
         VERIFIED_DISK_BLOBS.put(actualSha, data);
-        maintainDiskQuota(ACTIVE_ASSETS.keySet());
+        requestQuotaMaintenance();
         if (applyAsset(client, active, data)) {
             LOGGER.info("[modelcache] applied kind={} file={} sha256={} bytes={}",
                     payload.kind(), safeFile, actualSha, data.length);
@@ -302,16 +347,29 @@ public final class ClientModelCache {
         DEFINITION_LANG_FILES.clear();
         DEFINITION_LIGHTS_SHAS.clear();
         DEFINITION_SOUND_SHAS.clear();
+        MODEL_FILES_BY_SHA.clear();
+        TEXTURE_FILES_BY_SHA.clear();
         for (DefinitionAssetSummary summary : definitions.values()) {
             if (summary.modelFile() != null && !summary.modelFile().isBlank()) {
                 DEFINITION_MODEL_FILES.put(summary.id(), summary.modelFile());
             }
             if (summary.modelSha256() != null && !summary.modelSha256().isBlank()) {
                 DEFINITION_MODEL_SHAS.put(summary.id(), summary.modelSha256());
+                if (summary.modelFile() != null && !summary.modelFile().isBlank()) {
+                    MODEL_FILES_BY_SHA.computeIfAbsent(summary.modelSha256(),
+                            ignored -> ConcurrentHashMap.newKeySet()).add(summary.modelFile());
+                }
             }
             Set<String> textures = ConcurrentHashMap.newKeySet();
             for (ManifestFileRef texture : summary.textures()) {
+                if (texture.fileName() == null || texture.fileName().isBlank()) {
+                    continue;
+                }
                 textures.add(texture.fileName());
+                if (texture.sha256() != null && !texture.sha256().isBlank()) {
+                    TEXTURE_FILES_BY_SHA.computeIfAbsent(texture.sha256(),
+                            ignored -> ConcurrentHashMap.newKeySet()).add(texture.fileName());
+                }
             }
             if (!textures.isEmpty()) {
                 DEFINITION_TEXTURE_FILES.put(summary.id(), textures);
@@ -353,16 +411,10 @@ public final class ClientModelCache {
         for (String sha : new ArrayList<>(TEXTURE_SHA_TO_ID.keySet())) {
             if (!nextTextureShas.contains(sha)) {
                 Identifier id = TEXTURE_SHA_TO_ID.remove(sha);
-                if (id != null) {
+                if (id != null && client != null) {
                     client.getTextureManager().release(id);
                 }
                 pruned++;
-            }
-        }
-        for (String file : new ArrayList<>(TEXTURE_FILE_TO_SHA.keySet())) {
-            String sha = TEXTURE_FILE_TO_SHA.get(file);
-            if (sha == null || !nextTextureShas.contains(sha)) {
-                TEXTURE_FILE_TO_SHA.remove(file);
             }
         }
         return pruned;
@@ -371,10 +423,9 @@ public final class ClientModelCache {
     private static boolean applyAsset(Minecraft client, AssetIndexEntry entry, byte[] data) {
         if (PackAssetRef.KIND_MODEL.equals(entry.kind())) {
             boolean applied = applyModel(entry.fileName(), entry.sha256(), data);
-            for (DefinitionAssetSummary summary : DEFINITIONS.values()) {
-                if (entry.sha256().equals(summary.modelSha256())
-                        && summary.modelFile() != null && !summary.modelFile().isBlank()) {
-                    applied |= applyModel(summary.modelFile(), entry.sha256(), data);
+            for (String alias : MODEL_FILES_BY_SHA.getOrDefault(entry.sha256(), Set.of())) {
+                if (!alias.equals(entry.fileName())) {
+                    applied |= applyModel(alias, entry.sha256(), data);
                 }
             }
             return applied;
@@ -385,11 +436,9 @@ public final class ClientModelCache {
                 return false;
             }
             TEXTURE_FILE_TO_SHA.put(entry.fileName(), entry.sha256());
-            for (DefinitionAssetSummary summary : DEFINITIONS.values()) {
-                for (ManifestFileRef texture : summary.textures()) {
-                    if (entry.sha256().equals(texture.sha256())) {
-                        TEXTURE_FILE_TO_SHA.put(texture.fileName(), entry.sha256());
-                    }
+            for (String alias : TEXTURE_FILES_BY_SHA.getOrDefault(entry.sha256(), Set.of())) {
+                if (!alias.equals(entry.fileName())) {
+                    TEXTURE_FILE_TO_SHA.put(alias, entry.sha256());
                 }
             }
             return true;
@@ -401,16 +450,27 @@ public final class ClientModelCache {
             return applyLang(entry.sha256(), entry.fileName(), data);
         }
         if (PackAssetRef.KIND_SOUND.equals(entry.kind())) {
-            SOUND_BLOBS.put(entry.sha256(), data);
+            SOUND_BLOBS.putIfAbsent(entry.sha256(), data);
             return true;
         }
         if (PackAssetRef.KIND_LIGHTS.equals(entry.kind())) {
-            // Same hash is immutable, but a manifest reload may prune and later re-download it.
-            LIGHTS_PARSED.remove(entry.sha256());
-            LIGHTS_BLOBS.put(entry.sha256(), data);
+            // Same hash is immutable; retain the parsed light list across reloads. A hash that is
+            // pruned and later re-downloaded is re-parsed once when first requested.
+            LIGHTS_BLOBS.putIfAbsent(entry.sha256(), data);
             return true;
         }
         return false;
+    }
+
+    private static void mapRegisteredTextureAliases() {
+        for (Map.Entry<String, Set<String>> entry : TEXTURE_FILES_BY_SHA.entrySet()) {
+            if (!TEXTURE_SHA_TO_ID.containsKey(entry.getKey())) {
+                continue;
+            }
+            for (String fileName : entry.getValue()) {
+                TEXTURE_FILE_TO_SHA.put(fileName, entry.getKey());
+            }
+        }
     }
 
     /** Cached Ogg bytes for the loop layer controllers (Wave 2 consumes this directly). */
@@ -602,6 +662,10 @@ public final class ClientModelCache {
         DEFINITION_LANG_FILES.clear();
         DEFINITION_LIGHTS_SHAS.clear();
         DEFINITION_SOUND_SHAS.clear();
+        MODEL_FILES_BY_SHA.clear();
+        TEXTURE_FILES_BY_SHA.clear();
+        manifestInitialized = false;
+        QUOTA_DIRTY.set(false);
         SOUND_BLOBS.clear();
         LIGHTS_BLOBS.clear();
         LIGHTS_PARSED.clear();
@@ -782,12 +846,55 @@ public final class ClientModelCache {
 
     /** Runs one global quota pass; any unexpected failure is isolated from the client tick. */
     private static void maintainDiskQuota(Set<String> pinnedHashes) {
+        maintainDiskQuota(currentServerKey, pinnedHashes);
+    }
+
+    private static void maintainDiskQuota(String serverKey, Set<String> pinnedHashes) {
         try {
             Set<String> pinned = pinnedHashes == null ? Set.of() : Set.copyOf(pinnedHashes);
-            ClientCacheQuota.enforce(cacheRoot(), currentServerKey, DEFAULT_DISK_QUOTA_BYTES,
+            ClientCacheQuota.enforce(cacheRoot(), serverKey, DEFAULT_DISK_QUOTA_BYTES,
                     pinned, LOGGER);
         } catch (RuntimeException exception) {
             LOGGER.warn("[modelcache] disk quota maintenance failed: {}", exception.toString());
+        }
+    }
+
+    /**
+     * Debounces quota maintenance off the render thread. Asset streaming can apply several
+     * packets per second; scanning the whole cache tree for each one used to stall reloads on the
+     * client main thread. A single daemon worker coalesces bursts and never touches OpenGL state.
+     */
+    private static void requestQuotaMaintenance() {
+        if (!isValidCacheKey(currentServerKey)) {
+            return;
+        }
+        QUOTA_DIRTY.set(true);
+        if (!QUOTA_RUNNING.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            CACHE_MAINTENANCE.execute(ClientModelCache::runQuotaMaintenance);
+        } catch (RuntimeException exception) {
+            QUOTA_RUNNING.set(false);
+            LOGGER.warn("[modelcache] disk quota scheduling failed: {}", exception.toString());
+        }
+    }
+
+    private static void runQuotaMaintenance() {
+        try {
+            while (QUOTA_DIRTY.getAndSet(false)) {
+                String serverKey = currentServerKey;
+                if (!isValidCacheKey(serverKey)) {
+                    continue;
+                }
+                Set<String> pinned = Set.copyOf(ACTIVE_ASSETS.keySet());
+                maintainDiskQuota(serverKey, pinned);
+            }
+        } finally {
+            QUOTA_RUNNING.set(false);
+            if (QUOTA_DIRTY.get()) {
+                requestQuotaMaintenance();
+            }
         }
     }
 }

@@ -109,9 +109,9 @@ final class WorkshopPresetWidgets {
                 float titleW = textWidth(title, TypeRole.LABEL);
                 float bx = x + 12f + titleW;
                 float bw = textWidth(badge, TypeRole.CAPTION) + 10f;
-                rect(ctx, bx, y + 1f, bw, 12f, 0xFF232830);
-                outline(ctx, bx, y + 1f, bw, 12f, 1f, accentColor);
-                textCentered(ctx, badge, bx + bw * 0.5f, y + 2f, TypeRole.CAPTION, accentColor);
+                ctx.submitSdfRect(rect(bx, y + 0.5f, bw, 13f), 0xFF232830, 3f, 0f);
+                ctx.submitSdfRect(rect(bx, y + 0.5f, bw, 13f), accentColor, 3f, 1f);
+                textCentered(ctx, badge, bx + bw * 0.5f, y + 3.5f, TypeRole.CAPTION, accentColor);
             }
 
             if (!rightHint.isEmpty()) {

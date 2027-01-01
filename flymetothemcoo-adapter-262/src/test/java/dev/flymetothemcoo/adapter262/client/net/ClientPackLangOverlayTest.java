@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,41 @@ class ClientPackLangOverlayTest {
         assertEquals("Alpha", ClientPackLangOverlay.resolve("pack.missing.name", "zh_cn", "Alpha"));
         assertEquals("Plain Name", ClientPackLangOverlay.resolve("pack.missing.name", "zh_cn",
                 "Plain Name"));
+    }
+
+    @Test
+    void reacceptingUnchangedShaIsAnO1NoOpWithoutRebuild() {
+        String json = "{\"pack.a.name\":\"阿尔法\"}";
+        String sha = sha(json);
+        assertTrue(accept(sha, "zh_cn.json", json));
+        int generation = ClientPackLangOverlay.generation();
+
+        assertTrue(accept(sha, "zh_cn.json", json));
+        assertTrue(accept(sha, "zh_cn.json", "{\"pack.a.name\":\"should-not-parse\"}"),
+                "same content hash with same locale is content-addressed immutable");
+
+        assertEquals(generation, ClientPackLangOverlay.generation(),
+                "unchanged reload must not reparse or rebuild merged locale tables");
+        assertEquals("阿尔法", ClientPackLangOverlay.resolve("pack.a.name", "zh_cn", "A"));
+    }
+
+    @Test
+    void batchAcceptRebuildsLocaleTablesOnceForManyNewAssets() {
+        String zh = "{\"pack.a.name\":\"阿尔法\"}";
+        String en = "{\"pack.a.name\":\"Alpha\"}";
+        int before = ClientPackLangOverlay.generation();
+
+        Set<String> accepted = ClientPackLangOverlay.acceptAll(List.of(
+                new ClientPackLangOverlay.Asset(sha(zh), "zh_cn.json",
+                        zh.getBytes(StandardCharsets.UTF_8)),
+                new ClientPackLangOverlay.Asset(sha(en), "en_us.json",
+                        en.getBytes(StandardCharsets.UTF_8))));
+
+        assertEquals(2, accepted.size());
+        assertEquals(before + 1, ClientPackLangOverlay.generation(),
+                "a manifest batch must merge once instead of once per lang asset");
+        assertEquals("阿尔法", ClientPackLangOverlay.resolve("pack.a.name", "zh_cn", "A"));
+        assertEquals("Alpha", ClientPackLangOverlay.resolve("pack.a.name", "en_us", "A"));
     }
 
     @Test

@@ -104,25 +104,33 @@ final class VehicleStatsModal {
         }
     }
 
-    /** Normalized 5-axis stock vs. tuned capability profile for the stats radar chart. */
+    /**
+     * Normalized 5-axis stock vs. tuned comparative profile for the stats radar chart.
+     *
+     * <p>Stock baseline sits on {@link #STOCK_RING} ({@code 0.62}) across all five axes so any
+     * tuning increase visibly bulges outside the dashed silver pentagon and any trade-off indents
+     * inside it.</p>
+     */
+    static final float STOCK_RING = 0.62f;
+
     record RadarProfile(String[] labels, float[] stockNorm, float[] tunedNorm,
-                        String[] stockReadouts, String[] tunedReadouts) {
+                        String[] stockReadouts, String[] tunedReadouts, boolean modified) {
     }
 
     /** Pure capability projection shared by the radar view and headless unit tests. */
     static RadarProfile computeRadarProfile(DefView def, TuningTelemetrySnapshot telemetry) {
+        float[] stockRing = {STOCK_RING, STOCK_RING, STOCK_RING, STOCK_RING, STOCK_RING};
         if (def == null || telemetry == null) {
             return new RadarProfile(
-                    new String[]{"极速", "机动", "效能", "响应", "耐久"},
-                    new float[]{0.2f, 0.2f, 0.2f, 0.2f, 0.2f},
-                    new float[]{0.2f, 0.2f, 0.2f, 0.2f, 0.2f},
+                    new String[]{"极速", "机动", "效能", "响应", "操控"},
+                    stockRing,
+                    stockRing.clone(),
                     new String[]{"--", "--", "--", "--", "--"},
-                    new String[]{"--", "--", "--", "--", "--"});
+                    new String[]{"--", "--", "--", "--", "--"},
+                    false);
         }
         Metrics s = telemetry.stockMetrics();
         Metrics t = telemetry.tunedMetrics();
-        float healthNorm = clampRadar(def.maxHealth() / 220f);
-        String healthText = String.format(Locale.ROOT, "%.0f HP", def.maxHealth());
 
         if (telemetry.ground()) {
             String[] labels = {
@@ -130,21 +138,15 @@ final class VehicleStatsModal {
                     GarageTexts.tr("flymetothemcoo.gui.stats.radar.accel", "加速"),
                     GarageTexts.tr("flymetothemcoo.gui.stats.radar.corner", "过弯"),
                     GarageTexts.tr("flymetothemcoo.gui.stats.radar.brake", "制动"),
-                    GarageTexts.tr("flymetothemcoo.gui.stats.radar.durability", "耐久")
-            };
-            float[] stock = {
-                    clampRadar(s.topSpeedMps() / 55f),
-                    clampRadar(1f - (Math.min(18f, s.zeroTo100Seconds()) - 2f) / 16f),
-                    clampRadar(s.maxLateralG() / 1.8f),
-                    clampRadar(1f - (Math.min(85f, s.brakeDistance100To0()) - 18f) / 67f),
-                    healthNorm
+                    GarageTexts.tr("flymetothemcoo.gui.stats.radar.handling", "操控")
             };
             float[] tuned = {
-                    clampRadar(t.topSpeedMps() / 55f),
-                    clampRadar(1f - (Math.min(18f, t.zeroTo100Seconds()) - 2f) / 16f),
-                    clampRadar(t.maxLateralG() / 1.8f),
-                    clampRadar(1f - (Math.min(85f, t.brakeDistance100To0()) - 18f) / 67f),
-                    healthNorm
+                    relativeNorm(s.topSpeedMps(), t.topSpeedMps(), true),
+                    (s.zeroTo100Seconds() >= 29.9f || t.zeroTo100Seconds() >= 29.9f)
+                            ? STOCK_RING : relativeNorm(s.zeroTo100Seconds(), t.zeroTo100Seconds(), false),
+                    relativeNorm(s.maxLateralG(), t.maxLateralG(), true),
+                    relativeNorm(s.brakeDistance100To0(), t.brakeDistance100To0(), false),
+                    clampRadar(STOCK_RING + (t.handlingBalance() - s.handlingBalance()) * 0.45f)
             };
             String[] stockTxt = {
                     String.format(Locale.ROOT, "%.1f m/s", s.topSpeedMps()),
@@ -152,7 +154,7 @@ final class VehicleStatsModal {
                             : String.format(Locale.ROOT, "%.2f s", s.zeroTo100Seconds()),
                     String.format(Locale.ROOT, "%.2f G", s.maxLateralG()),
                     String.format(Locale.ROOT, "%.1f m", s.brakeDistance100To0()),
-                    healthText
+                    formatBalance(s.handlingBalance())
             };
             String[] tunedTxt = {
                     String.format(Locale.ROOT, "%.1f m/s", t.topSpeedMps()),
@@ -160,65 +162,84 @@ final class VehicleStatsModal {
                             : String.format(Locale.ROOT, "%.2f s", t.zeroTo100Seconds()),
                     String.format(Locale.ROOT, "%.2f G", t.maxLateralG()),
                     String.format(Locale.ROOT, "%.1f m", t.brakeDistance100To0()),
-                    healthText
+                    formatBalance(t.handlingBalance())
             };
-            return new RadarProfile(labels, stock, tuned, stockTxt, tunedTxt);
+            return new RadarProfile(labels, stockRing, tuned, stockTxt, tunedTxt,
+                    isModified(stockRing, tuned));
         }
 
         String[] labels = {
                 GarageTexts.tr("flymetothemcoo.gui.stats.radar.cruise", "极速"),
-                GarageTexts.tr("flymetothemcoo.gui.stats.radar.agility", "机动"),
+                GarageTexts.tr("flymetothemcoo.gui.stats.radar.agility", "滚转"),
+                GarageTexts.tr("flymetothemcoo.gui.stats.radar.pitch", "俯仰"),
                 GarageTexts.tr("flymetothemcoo.gui.stats.radar.lift", "升力"),
-                GarageTexts.tr("flymetothemcoo.gui.stats.radar.range", "续航"),
-                GarageTexts.tr("flymetothemcoo.gui.stats.radar.durability", "耐久")
+                GarageTexts.tr("flymetothemcoo.gui.stats.radar.range", "续航")
         };
-        float stockLift = telemetry.hasFixedWingAero() ? s.maxLiftG() / 10f
-                : s.climbOrThrustIndex() / 22f;
-        float tunedLift = telemetry.hasFixedWingAero() ? t.maxLiftG() / 10f
-                : t.climbOrThrustIndex() / 22f;
-        float stockEff = s.fuelEfficiencyIndex() > 1e-4f ? 1f : 0.5f;
+        float stockLift = telemetry.hasFixedWingAero() ? s.maxLiftG() : s.climbOrThrustIndex();
+        float tunedLift = telemetry.hasFixedWingAero() ? t.maxLiftG() : t.climbOrThrustIndex();
         float tunedEff = s.fuelEfficiencyIndex() > 1e-4f
-                ? (t.fuelEfficiencyIndex() / s.fuelEfficiencyIndex()) : 0.5f;
-        float[] stock = {
-                clampRadar(s.cruiseSpeedMps() / 140f),
-                clampRadar(s.rollRateDegPerSec() / 180f),
-                clampRadar(stockLift),
-                clampRadar(stockEff * 0.65f),
-                healthNorm
-        };
+                ? (t.fuelEfficiencyIndex() / s.fuelEfficiencyIndex()) : 1f;
         float[] tuned = {
-                clampRadar(t.cruiseSpeedMps() / 140f),
-                clampRadar(t.rollRateDegPerSec() / 180f),
-                clampRadar(tunedLift),
-                clampRadar(tunedEff * 0.65f),
-                healthNorm
+                relativeNorm(s.cruiseSpeedMps(), t.cruiseSpeedMps(), true),
+                relativeNorm(s.rollRateDegPerSec(), t.rollRateDegPerSec(), true),
+                relativeNorm(s.pitchRateDegPerSec(), t.pitchRateDegPerSec(), true),
+                relativeNorm(stockLift, tunedLift, true),
+                relativeNorm(1f, tunedEff, true)
         };
         String[] stockTxt = {
                 String.format(Locale.ROOT, "%.1f m/s", s.cruiseSpeedMps()),
                 String.format(Locale.ROOT, "%.0f\u00B0/s", s.rollRateDegPerSec()),
+                String.format(Locale.ROOT, "%.1f\u00B0/s", s.pitchRateDegPerSec()),
                 telemetry.hasFixedWingAero()
                         ? String.format(Locale.ROOT, "%.1f G", s.maxLiftG())
                         : String.format(Locale.ROOT, "%.1f", s.climbOrThrustIndex()),
-                "100%",
-                healthText
+                "100%"
         };
         String[] tunedTxt = {
                 String.format(Locale.ROOT, "%.1f m/s", t.cruiseSpeedMps()),
                 String.format(Locale.ROOT, "%.0f\u00B0/s", t.rollRateDegPerSec()),
+                String.format(Locale.ROOT, "%.1f\u00B0/s", t.pitchRateDegPerSec()),
                 telemetry.hasFixedWingAero()
                         ? String.format(Locale.ROOT, "%.1f G", t.maxLiftG())
                         : String.format(Locale.ROOT, "%.1f", t.climbOrThrustIndex()),
-                String.format(Locale.ROOT, "%.0f%%", tunedEff * 100f),
-                healthText
+                String.format(Locale.ROOT, "%.0f%%", tunedEff * 100f)
         };
-        return new RadarProfile(labels, stock, tuned, stockTxt, tunedTxt);
+        return new RadarProfile(labels, stockRing, tuned, stockTxt, tunedTxt,
+                isModified(stockRing, tuned));
+    }
+
+    static float relativeNorm(float stockValue, float tunedValue, boolean higherIsBetter) {
+        if (!Float.isFinite(stockValue) || !Float.isFinite(tunedValue)
+                || stockValue <= 1e-4f || tunedValue <= 1e-4f) {
+            return STOCK_RING;
+        }
+        float ratio = higherIsBetter ? (tunedValue / stockValue) : (stockValue / tunedValue);
+        return clampRadar(STOCK_RING + (ratio - 1f) * 1.15f);
+    }
+
+    private static boolean isModified(float[] stock, float[] tuned) {
+        for (int i = 0; i < Math.min(stock.length, tuned.length); i++) {
+            if (Math.abs(tuned[i] - stock[i]) > 0.005f) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String formatBalance(float balance) {
+        if (!Float.isFinite(balance) || Math.abs(balance) < 0.05f) {
+            return "中性";
+        }
+        return balance > 0f
+                ? String.format(Locale.ROOT, "甩尾 %+.2f", balance)
+                : String.format(Locale.ROOT, "推头 %+.2f", balance);
     }
 
     private static float clampRadar(float value) {
         if (!Float.isFinite(value)) {
-            return 0.15f;
+            return STOCK_RING;
         }
-        return Math.max(0.14f, Math.min(1.0f, value));
+        return Math.max(0.18f, Math.min(1.0f, value));
     }
 
     private static final class StatsDashboard extends GarageWidget {
@@ -227,11 +248,10 @@ final class VehicleStatsModal {
         private static final int RADAR_BG = 0xFF1F2126;
         private static final int GRID_COLOR = 0xFF343943;
         private static final int SPOKE_COLOR = 0xFF3A404B;
-        private static final int STOCK_COLOR = 0xFF8C93A1;
-        private static final int STOCK_FILL = 0x1A8C93A1;
+        private static final int STOCK_COLOR = 0xE0CBD5E1;
         private static final int TUNED_COLOR = 0xFF4ADE80;
-        private static final int TUNED_FILL = 0x384ADE80;
-        private static final int TUNED_GLOW = 0x384ADE80;
+        private static final int TUNED_FILL = 0x364ADE80;
+        private static final int TUNED_GLOW = 0x364ADE80;
         private static final int ACCENT_SKY = 0xFF38BDF8;
         private static final int ACCENT_AMBER = 0xFFF5B041;
         private static final int ACCENT_VIOLET = 0xFFA78BFA;
@@ -323,7 +343,7 @@ final class VehicleStatsModal {
                 ctx.submitSdfRect(rect(bx, y + 10f, bw, 14f), 0x26000000 | (badgeColor & 0xFFFFFF),
                         3f, 0f);
                 ctx.submitSdfRect(rect(bx, y + 10f, bw, 14f), badgeColor, 3f, 1f);
-                textCentered(ctx, badge, bx + bw * 0.5f, y + 12f, TypeRole.CAPTION, badgeColor);
+                textCentered(ctx, badge, bx + bw * 0.5f, y + 13.5f, TypeRole.CAPTION, badgeColor);
             }
 
             rect(ctx, x + 12f, y + 30f, WIDTH - 24f, 1f, 0xFF2D3036);
@@ -439,21 +459,24 @@ final class VehicleStatsModal {
                         hot ? 1.5f : 1f, 0f, 0f);
             }
 
-            // Stock subtle translucent fill + dashed polygon (closed 6-point polyline)
+            // 1) Tuned translucent emerald fill + glowing green outline
             RadarProfile profile = radar != null ? radar : computeRadarProfile(null, null);
-            fillPolygonRing(cx, cy, radius, profile.stockNorm());
-            ctx.submitPolygon(polyX, polyY, AXES, STOCK_FILL, 0, 0f);
-            polyX[AXES] = polyX[0];
-            polyY[AXES] = polyY[0];
-            ctx.submitPolyline(polyX, polyY, AXES + 1, STOCK_COLOR, 1.4f, 4f, 3f);
-
-            // Tuned translucent emerald fill + glowing green polygon + anti-aliased vertex dots
             fillPolygonRing(cx, cy, radius, profile.tunedNorm());
             ctx.submitPolygon(polyX, polyY, AXES, TUNED_FILL, 0, 0f);
             polyX[AXES] = polyX[0];
             polyY[AXES] = polyY[0];
-            ctx.submitPolyline(polyX, polyY, AXES + 1, TUNED_GLOW, 4.0f, 0f, 0f);
+            ctx.submitPolyline(polyX, polyY, AXES + 1, TUNED_GLOW, 3.6f, 0f, 0f);
             ctx.submitPolyline(polyX, polyY, AXES + 1, TUNED_COLOR, 1.8f, 0f, 0f);
+
+            // 2) Crisp silver-white dashed Stock baseline pentagon drawn ON TOP so it is never
+            // hidden beneath the emerald fill or glow even when axes coincide.
+            fillPolygonRing(cx, cy, radius, profile.stockNorm());
+            polyX[AXES] = polyX[0];
+            polyY[AXES] = polyY[0];
+            ctx.submitPolyline(polyX, polyY, AXES + 1, STOCK_COLOR, 1.4f, 4.5f, 3.0f);
+
+            // 3) Anti-aliased tuned vertex dots
+            fillPolygonRing(cx, cy, radius, profile.tunedNorm());
             for (int i = 0; i < AXES; i++) {
                 boolean hot = i == hoveredAxis;
                 ctx.submitCircle(polyX[i], polyY[i], hot ? 3.2f : 2.2f,
@@ -488,9 +511,12 @@ final class VehicleStatsModal {
                         ? label + "：" + tVal
                         : label + "：" + sVal + " → " + tVal;
                 textCentered(ctx, readout, cx, footY + 5f, TypeRole.CAPTION, TUNED_COLOR);
+            } else if (!profile.modified()) {
+                textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.radar.stock_hint",
+                        "当前为原厂调校 · 悬停查看各项数值"), cx, footY + 5f, TypeRole.CAPTION, MUTED);
             } else {
                 textCentered(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.radar.hover_hint",
-                        "悬停各维度查看原厂与当前数值"), cx, footY + 5f, TypeRole.CAPTION, MUTED);
+                        "虚线为原厂基准 · 悬停查看调校对比"), cx, footY + 5f, TypeRole.CAPTION, MUTED);
             }
         }
 

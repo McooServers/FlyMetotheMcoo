@@ -6,15 +6,22 @@ import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleDefinitionRegistry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner;
+import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner.EntryResult;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner.PlanResult;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +44,15 @@ public final class DefinitionManager {
     private static volatile Map<String, LoadedPack> currentPacksByDefId = Map.of();
     private static volatile Map<String, PackAssetData> currentAssetsBySha256 = Map.of();
     private static volatile boolean legacyWarningLogged;
+    /**
+     * Per-archive parse cache keyed by normalized path and raw archive SHA-256. A reload with many
+     * unchanged packs reuses the already validated snapshot instead of decompressing and reparsing
+     * every ZIP, JSONC file and .bbmodel collision pass on the server thread.
+     */
+    private static final Map<Path, CachedPack> PACK_CACHE = new HashMap<>();
+
+    private record CachedPack(String sha256, PackReloadPlanner.EntryResult<LoadedPack> result) {
+    }
 
     private DefinitionManager() {
     }
@@ -87,8 +103,21 @@ public final class DefinitionManager {
             }
         }
         zipFiles.sort(Comparator.comparing(path -> path.getFileName().toString().toLowerCase(Locale.ROOT)));
+        Set<Path> scannedPaths = new HashSet<>();
         for (Path zipFile : zipFiles) {
-            EntryResult<LoadedPack> result = PackZipLoader.loadZip(zipFile, logger);
+            Path cacheKey = zipFile.toAbsolutePath().normalize();
+            scannedPaths.add(cacheKey);
+            String digest = archiveSha256(zipFile);
+            CachedPack cached = PACK_CACHE.get(cacheKey);
+            EntryResult<LoadedPack> result;
+            if (digest != null && cached != null && digest.equals(cached.sha256())) {
+                result = cached.result();
+            } else {
+                result = PackZipLoader.loadZip(zipFile, logger);
+                if (digest != null) {
+                    PACK_CACHE.put(cacheKey, new CachedPack(digest, result));
+                }
+            }
             if (result.succeeded()) {
                 logger.info("event=pack.loaded pack={} id={} type={} assets={}",
                         zipFile.getFileName(), result.definitionId(),
@@ -98,6 +127,7 @@ public final class DefinitionManager {
             }
             scanned.add(result);
         }
+        PACK_CACHE.keySet().retainAll(scannedPaths);
 
         warnLegacyDirectoryOnce(configRoot, logger);
 
@@ -135,11 +165,12 @@ public final class DefinitionManager {
                 nextRegistry.size(), warnings);
     }
 
-    public static void set(VehicleDefinitionRegistry registry) {
+    public static synchronized void set(VehicleDefinitionRegistry registry) {
         current = registry;
         currentPacksBySource = Map.of();
         currentPacksByDefId = Map.of();
         currentAssetsBySha256 = Map.of();
+        PACK_CACHE.clear();
     }
 
     /**
@@ -169,6 +200,35 @@ public final class DefinitionManager {
 
     public static Optional<PackAssetData> assetBySha256(String sha256) {
         return Optional.ofNullable(sha256 == null ? null : currentAssetsBySha256.get(sha256));
+    }
+
+    /**
+     * Cheap content fingerprint of a pack archive. Streaming SHA-256 lets an unchanged pack keep
+     * its validated snapshot while still detecting same-size rewrites and preserving error
+     * isolation for changed archives. Returns {@code null} for non-regular/unreadable/oversized
+     * paths so those still go through the authoritative loader validation.
+     */
+    private static String archiveSha256(Path zipFile) {
+        try {
+            if (Files.isSymbolicLink(zipFile) || !Files.isRegularFile(zipFile)) {
+                return null;
+            }
+            long size = Files.size(zipFile);
+            if (size <= 0L || size > PackSecurity.MAX_ZIP_BYTES) {
+                return null;
+            }
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            try (InputStream input = Files.newInputStream(zipFile)) {
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    digest.update(buffer, 0, read);
+                }
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (IOException | NoSuchAlgorithmException | RuntimeException ignored) {
+            return null;
+        }
     }
 
     private static void ensureDirectory(Path dir, Logger logger) {

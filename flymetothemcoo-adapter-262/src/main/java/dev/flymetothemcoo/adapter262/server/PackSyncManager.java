@@ -227,6 +227,14 @@ public final class PackSyncManager {
             LOGGER.info("[packsync] sizes reload {}",
                     PayloadWireMetrics.measure(ManifestPayload.CODEC, manifest).format("manifest"));
         }
+        // Encoding the manifest to validate the wire cap is O(manifest bytes). Build/broadcast is
+        // one manifest for every session, so measure it once instead of once per online player.
+        boolean withinCap = VehicleService.manifestWithinCap(manifest);
+        if (!withinCap) {
+            LOGGER.error("event=manifest.too_large broadcast=reload assets={} definitions={}",
+                    manifest.assets().size(), manifest.definitions().size());
+            return;
+        }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (!ServerPlayNetworking.canSend(player, ManifestPayload.TYPE)) {
                 continue;
@@ -238,7 +246,7 @@ public final class PackSyncManager {
             // Reload broadcast is exempt from the 1/5 s manifest coalescing (per-player queueing
             // only); the new manifest is written before any new delta asset in the same tick.
             retainKnownToManifest(session, manifest);
-            if (!sendManifest(player, manifest)) {
+            if (!sendManifestUnchecked(player, manifest)) {
                 continue;
             }
             SCHEDULER.removePlayer(player.getUUID().toString());
@@ -264,6 +272,15 @@ public final class PackSyncManager {
         if (!VehicleService.manifestWithinCap(manifest)) {
             LOGGER.error("event=manifest.too_large player={} assets={} definitions={}",
                     player.getScoreboardName(), manifest.assets().size(), manifest.definitions().size());
+            return false;
+        }
+        return sendManifestUnchecked(player, manifest);
+    }
+
+    /** Caller must have checked channel availability and the raw wire cap for this manifest. */
+    private static boolean sendManifestUnchecked(ServerPlayer player, ManifestPayload manifest) {
+        if (player == null || manifest == null
+                || !ServerPlayNetworking.canSend(player, ManifestPayload.TYPE)) {
             return false;
         }
         ServerPlayNetworking.send(player, manifest);

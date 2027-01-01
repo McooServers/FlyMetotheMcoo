@@ -384,10 +384,16 @@ class GarageLayoutTest {
         VehicleStatsModal.RadarProfile groundProfile =
                 VehicleStatsModal.computeRadarProfile(ground, groundSnap);
         assertEquals(5, groundProfile.labels().length);
+        assertFalse(groundProfile.modified(), "stock tuning should report unmodified");
         for (int i = 0; i < 5; i++) {
-            assertTrue(groundProfile.stockNorm()[i] >= 0.14f && groundProfile.stockNorm()[i] <= 1f);
-            assertTrue(groundProfile.tunedNorm()[i] >= 0.14f && groundProfile.tunedNorm()[i] <= 1f);
+            assertEquals(VehicleStatsModal.STOCK_RING, groundProfile.stockNorm()[i], 1.0E-4f);
+            assertEquals(VehicleStatsModal.STOCK_RING, groundProfile.tunedNorm()[i], 1.0E-4f);
         }
+        // A +20% improvement must bulge visibly outside the stock reference ring, while a -20%
+        // trade-off must contract inside it.
+        assertTrue(VehicleStatsModal.relativeNorm(28f, 33.6f, true) > VehicleStatsModal.STOCK_RING + 0.18f);
+        assertTrue(VehicleStatsModal.relativeNorm(28f, 22.4f, true) < VehicleStatsModal.STOCK_RING - 0.18f);
+        assertTrue(VehicleStatsModal.relativeNorm(40f, 32f, false) > VehicleStatsModal.STOCK_RING + 0.18f);
 
         TuningStockView airStock = new TuningStockView(
                 120f, 1f, 6.0f, 3.5f, 0.97f, 30f, 0.02f, 20f);
@@ -398,9 +404,19 @@ class GarageLayoutTest {
                 VehicleStatsModal.computeRadarProfile(air, airSnap);
         assertEquals(5, airProfile.labels().length);
         for (int i = 0; i < 5; i++) {
-            assertTrue(airProfile.stockNorm()[i] >= 0.14f && airProfile.stockNorm()[i] <= 1f);
-            assertTrue(airProfile.tunedNorm()[i] >= 0.14f && airProfile.tunedNorm()[i] <= 1f);
+            assertEquals(VehicleStatsModal.STOCK_RING, airProfile.stockNorm()[i], 1.0E-4f);
+            assertTrue(airProfile.tunedNorm()[i] >= 0.18f && airProfile.tunedNorm()[i] <= 1f);
         }
+    }
+
+    @Test
+    void appearanceModalAvoidsMissingUnicodeCheckmarkInHarmonyFont() throws IOException {
+        Path source = Path.of("src/client/java/dev/flymetothemcoo/adapter262/client/gui/"
+                + "VehicleAppearanceModal.java");
+        String text = Files.readString(source);
+        assertFalse(text.contains("\u2713"), "U+2713 checkmark renders as tofu in HarmonyOS Sans");
+        assertTrue(text.contains("submitCircle("),
+                "appearance footer status should use anti-aliased HiOre circle dot");
     }
 
     @Test

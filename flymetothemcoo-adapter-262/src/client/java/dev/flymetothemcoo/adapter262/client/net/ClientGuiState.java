@@ -161,6 +161,7 @@ public final class ClientGuiState {
     }
 
     private static void onState(Minecraft client, GuiStatePayload payload) {
+        GuiStatePayload previous = latest;
         latest = payload;
         // A held refuel button yields ~10 state refreshes per second. Keep those expected
         // responses off INFO so neither console floods; only unexpected codes warn.
@@ -175,12 +176,25 @@ public final class ClientGuiState {
         boolean garageOpen = HiOreSupport.isGarageScreen(client.gui.screen());
         if (garageOpen) {
             pendingOpen = false;
-            // Refresh in place so open modals, selection, search text and the overlay stack live on.
-            HiOreSupport.updateGarage(client, payload);
+            // Reload broadcasts (empty requestId) often arrive with identical GUI data when no
+            // pack changed; skip rebuilding/refreshing the open screen in that no-op case.
+            boolean unchangedReload = payload.requestId().isEmpty() && previous != null
+                    && sameUiData(previous, payload);
+            if (!unchangedReload) {
+                // Refresh in place so open modals, selection, search text and the overlay stack live on.
+                HiOreSupport.updateGarage(client, payload);
+            }
         } else if (pendingOpen) {
             pendingOpen = false;
             HiOreSupport.openGarage(client, latest, tab);
         }
+    }
+
+    private static boolean sameUiData(GuiStatePayload first, GuiStatePayload second) {
+        return first.experienceLevel() == second.experienceLevel()
+                && first.defs().equals(second.defs())
+                && first.instances().equals(second.instances())
+                && first.favorites().equals(second.favorites());
     }
 
     /** Routine results caused by normal use (including a held refuel button reaching full). */

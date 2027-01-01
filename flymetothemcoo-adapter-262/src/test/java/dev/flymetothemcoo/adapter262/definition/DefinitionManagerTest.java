@@ -2,6 +2,8 @@ package dev.flymetothemcoo.adapter262.definition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager.ReloadReport;
@@ -85,6 +87,37 @@ class DefinitionManagerTest {
     }
 
     @Test
+    void repeatedReloadReusesUnchangedPackSnapshotAndReparsesChangedArchive(@TempDir Path root)
+            throws Exception {
+        Path pack = packsDir(root).resolve("manager_pack.zip");
+        writePack(pack);
+
+        ReloadReport first = DefinitionManager.reloadWithReport(root, LOGGER);
+        assertEquals(0, first.errors().size());
+        VehicleDefinition firstDefinition = first.registry().get(DEFINITION_ID).orElseThrow();
+        PackAssetData firstModel = DefinitionManager.allAssets().stream()
+                .filter(asset -> PackAssetRef.KIND_MODEL.equals(asset.ref().kind()))
+                .findFirst().orElseThrow();
+
+        // Unchanged archive bytes must reuse the already validated LoadedPack snapshot instead
+        // of decompressing/parsing every JSONC/bbmodel on every admin reload.
+        ReloadReport second = DefinitionManager.reloadWithReport(root, LOGGER);
+        assertEquals(0, second.errors().size());
+        assertEquals(1, second.loadedCount());
+        assertSame(firstDefinition, second.registry().get(DEFINITION_ID).orElseThrow());
+        assertSame(firstModel.bytes(), DefinitionManager.assetBySha256(
+                firstModel.ref().sha256()).orElseThrow().bytes());
+
+        // Same path, different content must still be fully re-validated and atomically replaced.
+        writePack(pack, vehicleJson().replace("Manager Sky Hopper", "Manager Sky Hopper Mk2"));
+        ReloadReport third = DefinitionManager.reloadWithReport(root, LOGGER);
+        assertEquals(0, third.errors().size());
+        VehicleDefinition updated = third.registry().get(DEFINITION_ID).orElseThrow();
+        assertNotSame(firstDefinition, updated);
+        assertEquals("Manager Sky Hopper Mk2", updated.displayName());
+    }
+
+    @Test
     void corruptSiblingIsIsolatedAndFailedPackKeepsItsPreviousSnapshot(@TempDir Path root)
             throws Exception {
         Path packs = packsDir(root);
@@ -152,9 +185,13 @@ class DefinitionManagerTest {
     }
 
     private static void writePack(Path pack) throws Exception {
+        writePack(pack, vehicleJson());
+    }
+
+    private static void writePack(Path pack, String vehicleJson) throws Exception {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("manifest.jsonc", manifestJson().getBytes(StandardCharsets.UTF_8));
-        entries.put("vehicle.jsonc", vehicleJson().getBytes(StandardCharsets.UTF_8));
+        entries.put("vehicle.jsonc", vehicleJson.getBytes(StandardCharsets.UTF_8));
         entries.put("models/sky_hopper.bbmodel",
                 bbmodelJson().getBytes(StandardCharsets.UTF_8));
         entries.put("textures/sky_hopper.png", minimalPng(4, 4, (byte) 0x21));

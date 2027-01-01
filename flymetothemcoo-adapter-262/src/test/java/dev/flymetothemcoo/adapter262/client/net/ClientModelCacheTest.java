@@ -2,13 +2,24 @@ package dev.flymetothemcoo.adapter262.client.net;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
+import dev.flymetothemcoo.core.pack.AssetIndexEntry;
+import dev.flymetothemcoo.core.pack.PackAssetRef;
+import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.render.LightDefinition;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.Logger;
@@ -20,6 +31,71 @@ class ClientModelCacheTest {
     private static final String KEY_B = "b".repeat(16);
     private static final String KEY_C = "c".repeat(16);
     private static final long KIB = 1024L;
+    private static final String LIGHTS_JSON = """
+            {
+              "objectName": "mustang",
+              "color": "E8F4FF",
+              "brightnessAnimations": [
+                {"variable": "headlight", "animationType": "visibility"}
+              ],
+              "blendableComponents": [
+                {"pos": [-0.8, 0.4, 3.2], "axis": [0, 0, 1],
+                 "flareWidth": 0.3, "flareHeight": 0.3,
+                 "beamDiameter": 3, "beamLength": 10}
+              ]
+            }
+            """;
+
+    @BeforeEach
+    @AfterEach
+    void resetSessionState() {
+        ClientModelCache.clear(null);
+    }
+
+    @Test
+    void repeatedManifestReusesParsedLangLightsAndSoundWithoutReparse() {
+        byte[] lang = "{\"pack.a.name\":\"Alpha\"}".getBytes(StandardCharsets.UTF_8);
+        byte[] lights = LIGHTS_JSON.getBytes(StandardCharsets.UTF_8);
+        byte[] sound = new byte[] {1, 2, 3, 4};
+        String langSha = PackSecurity.sha256Hex(lang);
+        String lightsSha = PackSecurity.sha256Hex(lights);
+        String soundSha = PackSecurity.sha256Hex(sound);
+        List<AssetIndexEntry> assets = List.of(
+                new AssetIndexEntry(langSha, PackAssetRef.KIND_LANG, "en_us.json", lang.length),
+                new AssetIndexEntry(lightsSha, PackAssetRef.KIND_LIGHTS, "mustang_lights.json",
+                        lights.length),
+                new AssetIndexEntry(soundSha, PackAssetRef.KIND_SOUND, "engine.ogg",
+                        sound.length));
+
+        ClientModelCache.accept(null, new ManifestPayload(1L, "", List.of(), assets));
+        ClientModelCache.acceptAsset(null, new AssetDataPayload(
+                langSha, PackAssetRef.KIND_LANG, "en_us.json", lang));
+        ClientModelCache.acceptAsset(null, new AssetDataPayload(
+                lightsSha, PackAssetRef.KIND_LIGHTS, "mustang_lights.json", lights));
+        ClientModelCache.acceptAsset(null, new AssetDataPayload(
+                soundSha, PackAssetRef.KIND_SOUND, "engine.ogg", sound));
+
+        List<LightDefinition> parsedLights = ClientModelCache.lightsFor(lightsSha);
+        assertFalse(parsedLights.isEmpty());
+        byte[] cachedSound = ClientModelCache.soundBlob(soundSha);
+        int generation = ClientPackLangOverlay.generation();
+        assertEquals("Alpha", ClientPackLangOverlay.resolve("pack.a.name", "en_us", "fallback"));
+
+        // A reload with the same asset hashes but a fresh manifest version must reuse every
+        // content-addressed artifact: no lang JSON reparse/rebuild, no light reparse, no sound
+        // replacement.
+        ClientModelCache.accept(null, new ManifestPayload(2L, "", List.of(), assets));
+        assertEquals(generation, ClientPackLangOverlay.generation());
+        assertSame(parsedLights, ClientModelCache.lightsFor(lightsSha));
+        assertSame(cachedSound, ClientModelCache.soundBlob(soundSha));
+
+        // Pruning still drops removed assets; re-adding parses only the new active payload.
+        List<AssetIndexEntry> soundOnly = List.of(assets.get(2));
+        ClientModelCache.accept(null, new ManifestPayload(3L, "", List.of(), soundOnly));
+        assertTrue(ClientPackLangOverlay.generation() > generation);
+        assertTrue(ClientModelCache.lightsFor(lightsSha).isEmpty());
+        assertSame(cachedSound, ClientModelCache.soundBlob(soundSha));
+    }
 
     @Test
     void defaultQuotaIs256MiB() {

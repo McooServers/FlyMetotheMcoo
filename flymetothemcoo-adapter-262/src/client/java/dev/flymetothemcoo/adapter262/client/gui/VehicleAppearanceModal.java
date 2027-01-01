@@ -883,13 +883,16 @@ final class VehicleAppearanceModal {
             rect(ctx, x + DIVIDER_X, y + 6f, 1f, 312f, 0xFF3A3E47);
             // Footer divider
             rect(ctx, x + 10f, y + FOOTER_LINE_Y, WIDTH - 20f, 1f, 0xFF3A3E47);
-            // Left footer status
+            // Left footer status: anti-aliased HiOre circle indicator avoids missing Unicode glyphs
+            // such as U+2713 (CHECK MARK) in HarmonyOS Sans.
+            int dotColor = dirty ? ACCENT_AMBER : ACCENT_GREEN;
+            ctx.submitCircle(x + 15f, y + ACTION_BUTTON_TOP + 9f, 2.8f, dotColor, 0, 0f);
             String statusText = dirty
                     ? GarageTexts.tr("flymetothemcoo.gui.appearance.status_dirty",
-                            "● 有未保存的外观更改")
+                            "有未保存的外观更改")
                     : GarageTexts.tr("flymetothemcoo.gui.appearance.status_synced",
-                            "✓ 当前外观已与服务端同步");
-            text(ctx, statusText, x + 12f, y + ACTION_BUTTON_TOP + 4f, TypeRole.CAPTION,
+                            "当前外观已与服务端同步");
+            text(ctx, statusText, x + 22f, y + ACTION_BUTTON_TOP + 5f, TypeRole.CAPTION,
                     dirty ? ACCENT_AMBER : MUTED);
         }
     }
