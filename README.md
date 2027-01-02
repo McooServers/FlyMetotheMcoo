@@ -11,7 +11,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.91.168+26.2" src="https://img.shields.io/badge/Version-26.91.168%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.91.173+26.2" src="https://img.shields.io/badge/Version-26.91.173%2B26.2-2F80ED?style=flat-square"/>
   <img alt="API 1.13" src="https://img.shields.io/badge/Public%20API-1.13-6E56CF?style=flat-square"/>
   <img alt="License GPL-3.0-only" src="https://img.shields.io/badge/License-GPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -76,11 +76,11 @@
 
 ## 快速安装
 
-前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 `flymetothemcoo-26.91.168+26.2.jar`。升级时移走旧版本。玩家无需另装 `-api`、`-sources` 或 `-javadoc` 文件。
+前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 `flymetothemcoo-26.91.173+26.2.jar`。升级时移走旧版本。玩家无需另装 `-api`、`-sources` 或 `-javadoc` 文件。
 
 ### 多人服务器
 1. 安装 Fabric Loader `0.19.3` 或更高版本，以及适用 26.2 的 Fabric API `0.153.0+26.2` 或更高版本。
-2. 将 `flymetothemcoo-26.91.168+26.2.jar` 放入服务端 `mods/`。
+2. 将 `flymetothemcoo-26.91.173+26.2.jar` 放入服务端 `mods/`。
 3. 将载具包 `.zip` 原样放入服务端 `config/flymetothemcoo/packs/`（不要解压，也不要多套一层文件夹）。
 4. 启动服务器或在游戏内执行 `/flymetothemcoo reload`。
 
