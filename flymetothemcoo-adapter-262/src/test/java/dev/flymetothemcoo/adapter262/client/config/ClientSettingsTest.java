@@ -10,6 +10,23 @@ import org.junit.jupiter.api.Test;
 /** Disk-free tests for the client preference parsing, clamping and corrupt-file fallback. */
 class ClientSettingsTest {
     @Test
+    void remembersIndependentCornerInsetsAndSanitizesInvalidValues() {
+        var settings = ClientSettings.fromJsonForTest("""
+                {"hudEnabled":false,"hudCorner":"BOTTOM_RIGHT",
+                 "hudOffsetX_TOP_LEFT":16,"hudOffsetY_TOP_LEFT":42,
+                 "hudOffsetX_BOTTOM_RIGHT":-10,"hudOffsetY_BOTTOM_RIGHT":999999,
+                 "hudOffsetX_BOTTOM_LEFT":"bad"}
+                """);
+        var restored = ClientSettings.fromJsonForTest(settings.toJsonForTest());
+        assertFalse(restored.hudEnabled());
+        assertEquals(VehicleHudState.Corner.BOTTOM_RIGHT, restored.hudCorner());
+        assertEquals(new ClientSettings.HudOffset(16, 42), restored.hudOffset(VehicleHudState.Corner.TOP_LEFT));
+        assertEquals(new ClientSettings.HudOffset(0, 512), restored.hudOffset(VehicleHudState.Corner.BOTTOM_RIGHT));
+        assertEquals(ClientSettings.HudOffset.ZERO, restored.hudOffset(VehicleHudState.Corner.BOTTOM_LEFT));
+        assertEquals(ClientSettings.HudOffset.ZERO, restored.hudOffset(VehicleHudState.Corner.TOP_RIGHT));
+    }
+
+    @Test
     void parsesClampsAndAppliesEveryField() {
         ClientSettings settings = ClientSettings.fromJsonForTest("""
                 {"hudEnabled":false,"hudCorner":"BOTTOM_LEFT","alertSoundEnabled":false,

@@ -30,6 +30,7 @@
   "hud.flymetothemcoo.status.lights": "LIGHTS",
   "hud.flymetothemcoo.status.idle": "—",
   "hud.flymetothemcoo.ground.controls": "Space brake · Shift drift",
+  "hud.flymetothemcoo.ground.bindings": "%s brake · %s drift",
   "hud.flymetothemcoo.unit.percent": "%",
   "hud.flymetothemcoo.unit.mps": "m/s",
   "hud.flymetothemcoo.unit.kmh": "km/h",

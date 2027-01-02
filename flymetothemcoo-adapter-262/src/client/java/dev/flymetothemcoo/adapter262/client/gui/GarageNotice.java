@@ -73,6 +73,11 @@ final class GarageNotice extends GarageWidget {
         draw(ctx, VehicleGarageScreen.SCENE_WIDTH / 2f, 416f - plan.height() + 5f * (1f - opacity), opacity);
     }
 
+    GarageFeedbackLayout.Plan measureNotice() {
+        layoutNotice();
+        return plan;
+    }
+
     float draw(IRenderContext ctx, float cx, float y, float opacity) {
         layoutNotice();
         if (lines.isEmpty()) return 0;

@@ -17,9 +17,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 /**
- * Lightweight speed/fuel/health/throttle/altitude HUD. Rotor telemetry adds collective, rotor
- * RPM, load and vertical speed rows. The optional HiOre adapter owns the warning banners.
- * Vanilla clients without the dependency keep the existing text fallback.
+ * Fallback for clients without a compatible HiOre host. Rotor telemetry adds collective, rotor
+ * RPM, load and vertical speed rows.
  *
  * <p>The panel is laid out as three fixed-width, left-aligned columns (label, value, unit) so the
  * unit column never shifts as digits change and the total width never jumps.</p>
@@ -29,24 +28,16 @@ import net.minecraft.network.chat.Component;
  * owner's per-instance alert toggles into those two booleans, so a disabled toggle never fires.</p>
  */
 public final class VehicleHud implements HudElement {
-    /** Installed by the optional GUI adapter after the version gate succeeds. */
-    @FunctionalInterface
-    public interface Alerts {
-        void show(String fuel, String health, float top, float pulse);
+    // Keep the Fabric element as a fallback if the optional host cannot mount.
+    private static boolean dashboardMounted;
+
+    public static void setDashboardMounted(boolean value) {
+        dashboardMounted = value;
     }
 
-    private static Alerts display;
-    private static boolean showing;
-
-    public static void installAlerts(Alerts next) {
-        display = next;
-    }
-
-    static void clearAlerts() {
-        if (showing && display != null) {
-            display.show(null, null, 0, 0);
-            showing = false;
-        }
+    public static boolean panelEnabled() {
+        return showCornerPanel(ClientSettings.get().hudEnabled(), VehicleHudState.panelVisible(),
+                VehicleHudState.corner());
     }
 
     private static final int PANEL_COLOR = 0x90000000;
@@ -85,10 +76,10 @@ public final class VehicleHud implements HudElement {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker) {
-        MouseFlight.renderHud(extractor);
+        if (dashboardMounted) return;
+        MouseFlight.renderHud(extractor.guiWidth(), extractor.guiHeight(), extractor::fill);
         VehicleNetworking.HudPayload payload = VehicleHudState.payload();
         if (payload == null) {
-            clearAlerts();
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -108,8 +99,7 @@ public final class VehicleHud implements HudElement {
 
         renderAlertBanners(extractor, font, payload, pulse, rows.size());
         VehicleHudState.Corner corner = VehicleHudState.corner();
-        if (!showCornerPanel(ClientSettings.get().hudEnabled(), VehicleHudState.panelVisible(),
-                corner)) {
+        if (!panelEnabled()) {
             return;
         }
 
@@ -179,24 +169,24 @@ public final class VehicleHud implements HudElement {
                 String.format(Locale.ROOT, "%.1f", payload.speed()),
                 tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR));
         rows.add(new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
-                payload.maxFuel() > 0f ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
+                payload.maxFuel() > 0f ? Integer.toString(alertPercent(payload.fuel(), payload.maxFuel())) : "—",
                 percent, fuelColor));
         rows.add(new Row(tr("hud.flymetothemcoo.health", "Durability"),
-                Integer.toString(percent(payload.health(), payload.maxHealth())),
+                Integer.toString(alertPercent(payload.health(), payload.maxHealth())),
                 percent, healthColor));
         rows.add(rotor != null ? new Row(tr("hud.flymetothemcoo.collective", "Collective"),
-                Integer.toString(percent(rotor.collective(),1f)),percent,THROTTLE_COLOR) :
+                Integer.toString(alertPercent(rotor.collective(),1f)),percent,THROTTLE_COLOR) :
                 new Row(tr("hud.flymetothemcoo.throttle", "Throttle"),
-                        Integer.toString(percent(payload.throttle(), 1f)), percent, THROTTLE_COLOR));
+                        Integer.toString(alertPercent(payload.throttle(), 1f)), percent, THROTTLE_COLOR));
         if (rotor != null) {
             float vertical = Float.isFinite(state.vy) ? Math.round(state.vy * 200f) / 10f : 0f;
             if (Math.abs(vertical) < 0.05f) {
                 vertical = 0f;
             }
             rows.add(new Row(tr("hud.flymetothemcoo.rotor_rpm","Rotor RPM"),
-                    Integer.toString(percent(rotor.rotorRpm(),1f)),percent,0xff91ffe2));
+                    Integer.toString(alertPercent(rotor.rotorRpm(),1f)),percent,0xff91ffe2));
             rows.add(new Row(tr("hud.flymetothemcoo.rotor_load","Load"),
-                    Integer.toString(percent(rotor.engineLoad(),1f)),percent,0xffffcd75));
+                    Integer.toString(alertPercent(rotor.engineLoad(),1f)),percent,0xffffcd75));
             rows.add(new Row(tr("hud.flymetothemcoo.vertical_speed","V/S"),
                     String.format(Locale.ROOT,vertical==0?"%.1f":"%+.1f",vertical),
                     tr("hud.flymetothemcoo.unit.mps","m/s"),SPEED_COLOR));
@@ -223,21 +213,21 @@ public final class VehicleHud implements HudElement {
     }
 
     /** Signed one-decimal AoA text; non-finite input falls back to a neutral value. */
-    static String aoaText(float aoaDeg) {
+    public static String aoaText(float aoaDeg) {
         return Float.isFinite(aoaDeg)
                 ? String.format(Locale.ROOT, "%+.1f", Math.clamp(aoaDeg, -180f, 180f))
                 : "+0.0";
     }
 
     /** One-decimal load-factor text; non-finite input falls back to zero. */
-    static String loadFactorText(float loadFactorG) {
+    public static String loadFactorText(float loadFactorG) {
         return Float.isFinite(loadFactorG)
                 ? String.format(Locale.ROOT, "%.1f", Math.clamp(loadFactorG, -20f, 20f))
                 : "0.0";
     }
 
     /** Stall banner threshold shared by the HUD and its contract tests. */
-    static boolean stallWarning(boolean stalling, float stallFactor) {
+    public static boolean stallWarning(boolean stalling, float stallFactor) {
         return stalling || (Float.isFinite(stallFactor) && stallFactor >= 0.45f);
     }
 
@@ -258,10 +248,10 @@ public final class VehicleHud implements HudElement {
                 tr("hud.flymetothemcoo.unit.kmh", "km/h"), SPEED_COLOR));
         rows.add(new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
                 payload.maxFuel() > 0f
-                        ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
+                        ? Integer.toString(alertPercent(payload.fuel(), payload.maxFuel())) : "—",
                 percent, fuelColor));
         rows.add(new Row(tr("hud.flymetothemcoo.health", "Durability"),
-                Integer.toString(percent(payload.health(), payload.maxHealth())),
+                Integer.toString(alertPercent(payload.health(), payload.maxHealth())),
                 percent, healthColor));
         rows.add(new Row(tr("hud.flymetothemcoo.status", "Status"), groundStatus(state), "",
                 STATUS_COLOR));
@@ -332,18 +322,10 @@ public final class VehicleHud implements HudElement {
             VehicleNetworking.HudPayload payload, float pulse, int panelRows) {
         List<AlertKind> alerts = activeAlerts(payload.lowFuelAlert(), payload.lowHealthAlert());
         if (alerts.isEmpty()) {
-            clearAlerts();
             return;
         }
         int fuelPercent = alertPercent(payload.fuel(), payload.maxFuel());
         int healthPercent = alertPercent(payload.health(), payload.maxHealth());
-        if (display != null) {
-            String fuel = payload.lowFuelAlert() ? alertText(AlertKind.LOW_FUEL, fuelPercent) : null;
-            String health = payload.lowHealthAlert() ? alertText(AlertKind.LOW_HEALTH, healthPercent) : null;
-            display.show(withoutIcon(fuel), withoutIcon(health), alertBannerTop(font, panelRows), pulse);
-            showing = true;
-            return;
-        }
         int guiWidth = extractor.guiWidth();
         int maxBannerWidth = Math.max(2, guiWidth - MARGIN * 2);
         int bannerHeight = font.lineHeight + ALERT_BANNER_PADDING_Y * 2;
@@ -375,7 +357,7 @@ public final class VehicleHud implements HudElement {
      * below the panel so the warning can never cover the values it is warning about.
      */
     private static int alertBannerTop(Font font, int panelRows) {
-        if (ClientSettings.get().hudEnabled()) {
+        if (panelEnabled()) {
             VehicleHudState.Corner corner = VehicleHudState.corner();
             if (corner == VehicleHudState.Corner.TOP_LEFT
                     || corner == VehicleHudState.Corner.TOP_RIGHT) {
@@ -385,7 +367,9 @@ public final class VehicleHud implements HudElement {
         return ALERT_BANNER_TOP;
     }
 
-    private static String withoutIcon(String text) {
+    /** Native notices supply their own warning symbol. */
+    public static String warning(boolean fuel, int percentage) {
+        String text = alertText(fuel ? AlertKind.LOW_FUEL : AlertKind.LOW_HEALTH, percentage);
         return text != null && text.startsWith("⚠") ? text.substring(1).stripLeading() : text;
     }
 
@@ -421,7 +405,7 @@ public final class VehicleHud implements HudElement {
     }
 
     /** Substitutes the percent into a localised template ({@code %%} stays a literal percent). */
-    static String formatAlertText(String template, int percent) {
+    public static String formatAlertText(String template, int percent) {
         if (template == null || template.isBlank()) {
             return "";
         }
@@ -433,7 +417,7 @@ public final class VehicleHud implements HudElement {
     }
 
     /** Clamped 0..100 percentage with a zero/negative maximum falling back to 0. */
-    static int alertPercent(float value, float max) {
+    public static int alertPercent(float value, float max) {
         return Math.round(ratio(value, max) * 100f);
     }
 
@@ -441,7 +425,7 @@ public final class VehicleHud implements HudElement {
      * Soft 1.5 Hz breathing pulse in {@code [0.58, 1.0]}; never drops to fully transparent so the
      * warning stays readable at all times.
      */
-    static float pulseAlpha(long nowMillis) {
+    public static float pulseAlpha(long nowMillis) {
         double phase = Math.floorMod(nowMillis, ALERT_PULSE_PERIOD_MILLIS)
                 / (double) ALERT_PULSE_PERIOD_MILLIS;
         double wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2.0);
@@ -456,10 +440,6 @@ public final class VehicleHud implements HudElement {
         int green = Math.round(((argb >>> 8) & 0xFF) * scale);
         int blue = Math.round((argb & 0xFF) * scale);
         return (alpha << 24) | (red << 16) | (green << 8) | blue;
-    }
-
-    private static int percent(float value, float max) {
-        return Math.round(ratio(value, max) * 100f);
     }
 
     private static float ratio(float value, float max) {

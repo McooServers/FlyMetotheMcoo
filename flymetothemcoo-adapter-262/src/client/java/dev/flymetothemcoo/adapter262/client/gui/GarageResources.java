@@ -3,6 +3,8 @@ package dev.flymetothemcoo.adapter262.client.gui;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.adapter262.OreFonts;
 import dev.hiore.adapter262.ResourcePreparation;
+import dev.hiore.api.FitPolicy;
+import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.theme.ColorRole;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.TypeRole;
@@ -16,6 +18,14 @@ public final class GarageResources {
     private static final Duration BUDGET = Duration.ofMillis(2);
     private static ResourcePreparation pending;
     private static boolean scheduled;
+    private static final float[] PANEL_SCALES = {1, HudPlacement.NARROW_SCALE,
+            HudPlacement.SHORT_SCALE, HudPlacement.COMPACT_SCALE};
+    private static final float[] NUMBER_SCALES = {
+            DrivingInstruments.ROAD_SPEED, DrivingInstruments.ROAD_SPEED * DrivingInstruments.FRACTION,
+            DrivingInstruments.ROAD_MPS, DrivingInstruments.AIR_SPEED,
+            DrivingInstruments.AIR_SPEED * DrivingInstruments.FRACTION, DrivingInstruments.HEIGHT};
+    private static ResourcePreparation digits;
+    private static int nextSize;
 
     private GarageResources() {
     }
@@ -27,7 +37,12 @@ public final class GarageResources {
             if (!scheduled || !client.isGameLoadFinished()) return;
             try {
                 if (pending == null) prepare();
-                if (!pending.isReady()) pending.advance(8, BUDGET);
+                if (!pending.isReady()) {
+                    pending.advance(8, BUDGET);
+                    nextSize = 0;
+                } else {
+                    prepareDigits();
+                }
             } catch (RuntimeException | LinkageError failure) {
                 failed(failure);
             }
@@ -69,6 +84,26 @@ public final class GarageResources {
                 .svg(GarageIcons.MAINTENANCE, ShowroomDock.TOOL_ICON, ColorRole.TEXT_SECONDARY);
     }
 
+    // Glyphs are cached by physical size. Loading just the unscaled TITLE leaves new digits
+    // on the vanilla baseline for a frame when a live speed changes. Warm one size per tick.
+    private static void prepareDigits() {
+        if (nextSize >= PANEL_SCALES.length * NUMBER_SCALES.length) return;
+        if (digits == null) {
+            float factor = PANEL_SCALES[nextSize / NUMBER_SCALES.length]
+                    * NUMBER_SCALES[nextSize % NUMBER_SCALES.length];
+            var scene = SceneBuilder.create(HudPlacement.WIDTH, 94).theme(MoonlightTheme.THEME)
+                    .preferredGuiScale(2).fitPolicy(FitPolicy.CONTAIN)
+                    .minFitScale(factor).maxFitScale(factor).build();
+            digits = HiOreHost.prepareResources(scene).font(OreFonts.Family.HARMONY)
+                    .glyphs(TypeRole.TITLE, "0123456789.-");
+        }
+        if (digits.advance(16, BUDGET)) {
+            digits.close();
+            digits = null;
+            nextSize++;
+        }
+    }
+
     private static void failed(Throwable failure) {
         release();
         LoggerFactory.getLogger(GarageResources.class)
@@ -77,6 +112,10 @@ public final class GarageResources {
 
     static void release() {
         scheduled = false;
+        if (digits != null) {
+            digits.close();
+            digits = null;
+        }
         if (pending != null) {
             pending.close();
             pending = null;

@@ -11,7 +11,6 @@ import dev.flymetothemcoo.core.input.MouseSteering;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -305,7 +304,13 @@ public final class MouseFlight {
         return MouseSteering.axisInput(error, deadzone, 90.0f, speed, sensitivity, pressingZ);
     }
 
-    public static void renderHud(GuiGraphicsExtractor graphics) {
+    /** Both renderers project the same IA marker in their own logical viewport. */
+    @FunctionalInterface
+    public interface HudPixels {
+        void fill(int left, int top, int right, int bottom, int color);
+    }
+
+    public static void renderHud(int width, int height, HudPixels graphics) {
         Minecraft client = Minecraft.getInstance();
         if (!isEnabled() || client.gui.screen() != null || client.gui.hud.isHidden()) {
             return;
@@ -313,12 +318,12 @@ public final class MouseFlight {
         Camera camera = client.gameRenderer.mainCamera();
         float tickDelta = camera.getCameraEntityPartialTicks(client.getDeltaTracker());
         double fov = camera.getFov();
-        float focalLength = (float) (graphics.guiHeight() / (2.0 * Math.tan(fov * Mth.DEG_TO_RAD * 0.5)));
+        float focalLength = (float) (height / (2.0 * Math.tan(fov * Mth.DEG_TO_RAD * 0.5)));
 
         // Draw target aim marker when detached (first-person vanilla crosshair is already shifted by HudMixin)
         if (camera.isDetached()) {
-            int cx = graphics.guiWidth() / 2;
-            int cy = Math.round(graphics.guiHeight() * CROSSHAIR_HEIGHT);
+            int cx = width / 2;
+            int cy = Math.round(height * CROSSHAIR_HEIGHT);
             graphics.fill(cx - 5, cy, cx + 6, cy + 1, 0xCCFFFFFF);
             graphics.fill(cx, cy - 5, cx + 1, cy + 6, 0xCCFFFFFF);
         }
@@ -326,10 +331,10 @@ public final class MouseFlight {
         ClientProxyState state = ClientProxyStateRegistry.get(activeProxy);
         float yaw = state != null ? state.yaw(tickDelta) : activeProxy.getViewYRot(tickDelta);
         float pitch = state != null ? state.pitch(tickDelta) : activeProxy.getViewXRot(tickDelta);
-        drawNoseDirection(graphics, camera, Vec3.directionFromRotation(pitch, yaw), focalLength);
+        drawNoseDirection(graphics, width, height, camera, Vec3.directionFromRotation(pitch, yaw), focalLength);
     }
 
-    private static void drawNoseDirection(GuiGraphicsExtractor graphics, Camera camera,
+    private static void drawNoseDirection(HudPixels graphics, int width, int height, Camera camera,
                                           Vec3 direction, float focalLength) {
         Vector3f vector = direction.toVector3f();
         float depth = vector.dot(camera.forwardVector());
@@ -337,9 +342,9 @@ public final class MouseFlight {
             return;
         }
 
-        float x = graphics.guiWidth() * 0.5f - vector.dot(camera.leftVector()) * focalLength / depth;
-        float y = graphics.guiHeight() * 0.5f - vector.dot(camera.upVector()) * focalLength / depth;
-        if (x < 8 || y < 8 || x >= graphics.guiWidth() - 8 || y >= graphics.guiHeight() - 8) {
+        float x = width * 0.5f - vector.dot(camera.leftVector()) * focalLength / depth;
+        float y = height * 0.5f - vector.dot(camera.upVector()) * focalLength / depth;
+        if (x < 8 || y < 8 || x >= width - 8 || y >= height - 8) {
             return;
         }
 

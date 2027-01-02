@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumMap;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,18 @@ public final class ClientSettings {
 
     private static ClientSettings instance;
 
+    public static final int HUD_OFFSET_LIMIT = 512;
+
+    public record HudOffset(int x, int y) {
+        public static final HudOffset ZERO = new HudOffset(0, 0);
+
+        public HudOffset {
+            x = Math.clamp(x, 0, HUD_OFFSET_LIMIT);
+            y = Math.clamp(y, 0, HUD_OFFSET_LIMIT);
+        }
+    }
+
+    private final EnumMap<VehicleHudState.Corner, HudOffset> offsets = new EnumMap<>(VehicleHudState.Corner.class);
     private boolean hudEnabled = true;
     private VehicleHudState.Corner hudCorner = VehicleHudState.Corner.TOP_RIGHT;
     private boolean alertSoundEnabled = true;
@@ -100,6 +113,10 @@ public final class ClientSettings {
         JsonObject json = new JsonObject();
         json.addProperty("hudEnabled", hudEnabled);
         json.addProperty("hudCorner", hudCorner.name());
+        offsets.forEach((corner, value) -> {
+            json.addProperty("hudOffsetX_" + corner.name(), value.x());
+            json.addProperty("hudOffsetY_" + corner.name(), value.y());
+        });
         json.addProperty("alertSoundEnabled", alertSoundEnabled);
         json.addProperty("firstPersonModelVisible", firstPersonModelVisible);
         json.addProperty("cameraAttitudeSync", cameraAttitudeSync);
@@ -147,6 +164,16 @@ public final class ClientSettings {
             hudCorner = VehicleHudState.Corner.valueOf(corner);
         } catch (IllegalArgumentException exception) {
             hudCorner = VehicleHudState.Corner.TOP_RIGHT;
+        }
+        if (hudCorner == VehicleHudState.Corner.OFF) {
+            hudEnabled = false;
+            hudCorner = VehicleHudState.Corner.TOP_RIGHT;
+        }
+        for (var anchor : VehicleHudState.Corner.values()) {
+            if (anchor == VehicleHudState.Corner.OFF) continue;
+            HudOffset offset = new HudOffset(Math.round(optFloat(json, "hudOffsetX_" + anchor.name(), 0)),
+                    Math.round(optFloat(json, "hudOffsetY_" + anchor.name(), 0)));
+            if (!offset.equals(HudOffset.ZERO)) offsets.put(anchor, offset);
         }
         alertSoundEnabled = optBoolean(json, "alertSoundEnabled", alertSoundEnabled);
         firstPersonModelVisible = optBoolean(json, "firstPersonModelVisible",
@@ -213,6 +240,17 @@ public final class ClientSettings {
     private static Path configFile() {
         return FabricLoader.getInstance().getConfigDir()
                 .resolve(FlyMeToTheMcoo.MOD_ID).resolve("client.json");
+    }
+
+    public HudOffset hudOffset(VehicleHudState.Corner corner) {
+        return offsets.getOrDefault(corner, HudOffset.ZERO);
+    }
+
+    public void setHudOffset(int x, int y) {
+        var next = new HudOffset(x, y);
+        if (next.equals(HudOffset.ZERO)) offsets.remove(hudCorner);
+        else offsets.put(hudCorner, next);
+        save();
     }
 
     public boolean hudEnabled() {

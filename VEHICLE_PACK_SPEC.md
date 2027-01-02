@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.37（2027-01-01）**。对应 Fly Me to the Mcoo `26.90.168+26.2` 与公开 API 1.13。沿用载具包格式、定义 schema v4、协议 v4 和 SavedData v3。驾驶加力快捷键使用已有动作通道并按双方能力协商，见 §6.2–6.3。机库与双工坊要求客户端 HiOre ≥ `26.98.119+26.2`，专用服务器无需安装。
+> 状态：**v1.38（2027-01-02）**。对应 Fly Me to the Mcoo `26.91.168+26.2` 与公开 API 1.13。沿用载具包格式、定义 schema v4、协议 v4 和 SavedData v3。驾驶加力快捷键使用已有动作通道并按双方能力协商，见 §6.2–6.3。机库、双工坊与无框 HUD 要求客户端 HiOre ≥ `26.101.119+26.2`，专用服务器无需安装。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1847,7 +1847,7 @@ root {
 | `screen/VehicleScreenHandler` / `MenuType` | 会注册菜单类型；GUI 全走 HiOre | HiOre 8 屏 GUI（`GUI_DESIGN_MAPPING.md`） |
 | `network/NetworkManager` / IA 自定义网络 | 与平台协议 v4 冲突 | 平台 `VehicleProtocol` + `VehicleNetworking` |
 | IA 自定义 `ParticleType` / 粒子 | D14 仅原版粒子；注册 `ParticleType` 属铁律一禁止 | 固定翼用客户端半透明尾迹几何，其他尾迹用原版 `ParticleTypes.FIREWORK`，发射点来自 `trails` |
-| IA 自定义 HUD/仪表盘（`client/OverlayRenderer`、`hud/*`） | D10 仅轻量三值 HUD，HiOre/Fabric 承载 | 平台 `VehicleHud`（速度/燃料/耐久） |
+| IA 自定义 HUD/仪表盘（`client/OverlayRenderer`、`hud/*`） | D10 通过 HiOre 全视口层显示单角无框仪表，缺少兼容版本时保留 Fabric 文字 HUD | 复用现有速度、资源、飞行与地面遥测，不增加通道 |
 
 ---
 
@@ -2036,4 +2036,4 @@ public interface VehiclePhysicsSolverFactory {
 
 失控中按 FWD、RWD、AWD 的前后扭矩份额和差速锁分配驱动请求。四轮按各自支撑、路面、载荷和抓地上限计算实际牵引力与轮缘超速，每轮等效惯量取车重的 1.5%，超速上限 20 m/s。前轮牵引力沿实际转向投影，后轮沿车身纵轴，离地轮不贡献牵引力。持续给油允许车身从倒滑过零重新前进，不挂倒挡、不蓄力。轮缘超速降到 0.1 m/s 以下且车身稳定即可在行驶中恢复操控，无需等车身和轮胎停转。旧包未声明驱动布局时保留惯性滑行。逐轮反馈独立，车包 `wheel_spin` 仍为共用动画通道。
 
-*v1.37（2027-01-01）*
+*v1.38（2027-01-02）*

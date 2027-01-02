@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.camera.CameraPolicyResolver;
@@ -138,6 +139,13 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                                     .executes(context -> setMouseFlight(
                                             StringArgumentType.getString(context, "mode")))))
                     .then(ClientCommands.literal("hud")
+                            .then(ClientCommands.literal("reset").executes(context -> setHudOffset(0, 0)))
+                            .then(ClientCommands.literal("offset")
+                                    .then(ClientCommands.argument("x", IntegerArgumentType.integer(0, ClientSettings.HUD_OFFSET_LIMIT))
+                                            .then(ClientCommands.argument("y", IntegerArgumentType.integer(0, ClientSettings.HUD_OFFSET_LIMIT))
+                                                    .executes(context -> setHudOffset(
+                                                            IntegerArgumentType.getInteger(context, "x"),
+                                                            IntegerArgumentType.getInteger(context, "y"))))))
                             .then(ClientCommands.literal("topleft").executes(context ->
                                     setHudCorner(VehicleHudState.Corner.TOP_LEFT)))
                             .then(ClientCommands.literal("topright").executes(context ->
@@ -169,8 +177,18 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         return 1;
     }
 
+    private static int setHudOffset(int x, int y) {
+        ClientSettings.get().setHudOffset(x, y);
+        return 1;
+    }
+
     private static int setHudCorner(VehicleHudState.Corner corner) {
-        VehicleHudState.setCorner(corner);
+        ClientSettings settings = ClientSettings.get();
+        if (corner != VehicleHudState.Corner.OFF) {
+            settings.setHudCorner(corner);
+        }
+        boolean enabled = corner != VehicleHudState.Corner.OFF;
+        if (settings.hudEnabled() != enabled) settings.setHudEnabled(enabled);
         return 1;
     }
 

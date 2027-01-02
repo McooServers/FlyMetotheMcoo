@@ -11,7 +11,7 @@
   <img alt="Minecraft 26.2" src="https://img.shields.io/badge/Minecraft-26.2-52A535?style=flat-square"/>
   <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric%200.19.3%2B-DBD0B4?style=flat-square"/>
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-ED8B00?style=flat-square"/>
-  <img alt="Version 26.90.168+26.2" src="https://img.shields.io/badge/Version-26.90.168%2B26.2-2F80ED?style=flat-square"/>
+  <img alt="Version 26.91.168+26.2" src="https://img.shields.io/badge/Version-26.91.168%2B26.2-2F80ED?style=flat-square"/>
   <img alt="API 1.13" src="https://img.shields.io/badge/Public%20API-1.13-6E56CF?style=flat-square"/>
   <img alt="License GPL-3.0-only" src="https://img.shields.io/badge/License-GPL--3.0--only-B42318?style=flat-square"/>
 </p>
@@ -53,7 +53,7 @@
 
 | 项目 | 类型 | 一句话简介 |
 | :--- | :--- | :--- |
-| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | Minecraft Fabric 下的 Ore 风格 UI 库；用于机库与双工坊界面（需 `>= 26.98.119+26.2`，服务端无需安装） |
+| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | Minecraft Fabric 下的 Ore 风格 UI 库；用于机库、双工坊和无框驾驶仪表（需 `>= 26.101.119+26.2`，服务端无需安装） |
 | [Mcoo Like Jagger](https://github.com/RSEGordon/Mcoo-Like-Jagger) | 客户端附属 | 面向本平台的特技飞控与地面高级驾驶附属，提供特技轴操纵、辅助回正、悬停、漂移控制与跟踪镜头 |
 | [Mcoo Flight Simulator](https://github.com/RSDPolarbear/Mcoo-Flight-Simulator) | 生态附属 | 提供 Minecraft 模拟飞行相关的插件与扩展支持 |
 | [Clair de Mcoo](https://github.com/RSEGordon/Clair-de-Mcoo) | 客户端光影附属 | 面向 Fabric 与 Iris 的光影视觉增强附属，提供体积光、PBR 反射、折射与飞行尾迹效果 |
@@ -68,24 +68,24 @@
 | Java | **25** | 运行环境 |
 | Fabric Loader | **>= 0.19.3** | 服务端与装 Mod 客户端 |
 | Fabric API | **>= 0.153.0+26.2** | FlyMe 本体的最低要求。使用机库的客户端建议按 [HiOre 安装指南](https://github.com/McooServers/HiOre/wiki/Installation) 安装联测版本 `0.161.0+26.2` |
-| HiOre（可选） | **>= 26.98.119+26.2** | 仅客户端机库 GUI 需要，独立下载、从不内置 |
+| HiOre（可选） | **>= 26.101.119+26.2** | 客户端机库和无框 HUD 需要，独立下载、从不内置 |
 
-> 专用服务器**不需要、也不应安装** HiOre。未安装 HiOre 的客户端仍可正常看见载具模型、驾驶与使用 HUD，仅打开机库时会提示安装。
+> 专用服务器**不需要、也不应安装** HiOre。未安装 HiOre 的客户端仍可正常看见载具模型、驾驶与使用基础文字 HUD，仅打开机库时会提示安装。
 
 ---
 
 ## 快速安装
 
-前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 `flymetothemcoo-26.90.168+26.2.jar`。升级时移走旧版本。玩家无需另装 `-api`、`-sources` 或 `-javadoc` 文件。
+前往 [Releases](https://github.com/McooServers/FlyMetotheMcoo/releases) 下载本体 `flymetothemcoo-26.91.168+26.2.jar`。升级时移走旧版本。玩家无需另装 `-api`、`-sources` 或 `-javadoc` 文件。
 
 ### 多人服务器
 1. 安装 Fabric Loader `0.19.3` 或更高版本，以及适用 26.2 的 Fabric API `0.153.0+26.2` 或更高版本。
-2. 将 `flymetothemcoo-26.90.168+26.2.jar` 放入服务端 `mods/`。
+2. 将 `flymetothemcoo-26.91.168+26.2.jar` 放入服务端 `mods/`。
 3. 将载具包 `.zip` 原样放入服务端 `config/flymetothemcoo/packs/`（不要解压，也不要多套一层文件夹）。
 4. 启动服务器或在游戏内执行 `/flymetothemcoo reload`。
 
 ### 装了 Mod 的客户端（连接多人服务器）
-1. 按上表安装 Fabric Loader、Fabric API 与本 Mod。使用机库和双工坊时，请把客户端旧版 HiOre 替换为 [HiOre `26.98.119+26.2`](https://github.com/McooServers/HiOre/releases/tag/v26.98.119%2B26.2) 或适用 26.2 的更新版本。下载 `hiore2.0-26.98.119+26.2.jar` 即可，无需示例 Mod。
+1. 按上表安装 Fabric Loader、Fabric API 与本 Mod。使用机库、双工坊或无框驾驶仪表时，请把客户端旧版 HiOre 替换为 [HiOre `26.101.119+26.2`](https://github.com/McooServers/HiOre/releases/tag/v26.101.119%2B26.2) 或适用 26.2 的更新版本。下载 `hiore2.0-26.101.119+26.2.jar` 即可，无需示例 Mod。
 2. 直接进服即可自动同步服务端载具包，**无需在客户端手动投放载具包**。
 
 ### 单人存档 / 局域网联机
@@ -159,6 +159,8 @@
 
 - **光影与性能优化 Mod**：渲染走 Minecraft 26.2 标准管线与远距离 LOD，兼容 **Sodium** 与 **Iris**。
 - **客户端资产缓存**：存放在 `config/flymetothemcoo/cache/<serverCacheKey>/<sha256>.bin`，按服务器隔离、写入前校验 SHA-256、默认 256 MiB 全局 LRU 配额；服务端删除包并 reload 后自动清理关联实例与缓存。
+- **无框驾驶仪表**　客户端安装兼容版本的 HiOre 后，在机库设置中选择一个角落或关闭仪表。仪表会避开已知的聊天、快捷栏和已登记的 HUD 区域。飞行时显示速度、高度和油门，按可用遥测补充迎角、过载或旋翼信息。地面驾驶以 km/h 为主，另显示 m/s 和当前驾驶状态。
+- **给其他 HUD 留位置**　若右上角有未登记的小地图，可先运行 `/fmtm hud topright`，再用 `/fmtm hud offset 0 110` 将仪表下移。两个数字分别控制向内的水平与垂直距离，范围 0–512 个 HiOre 逻辑单位。四角各自保存，`/fmtm hud reset` 只重置当前角。
 - **低燃料 / 低耐久告警**：低于阈值时屏幕顶部居中展示脉冲横幅（关闭角落 HUD 时仍可见）；地面载具耐久低于 20% 自动开启双闪，入水即损但绝不永久销毁。
 
 ---

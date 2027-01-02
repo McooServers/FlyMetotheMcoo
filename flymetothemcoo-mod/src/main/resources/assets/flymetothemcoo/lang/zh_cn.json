@@ -30,6 +30,7 @@
   "hud.flymetothemcoo.status.lights": "大灯",
   "hud.flymetothemcoo.status.idle": "—",
   "hud.flymetothemcoo.ground.controls": "空格 刹车 · Shift 手刹漂移",
+  "hud.flymetothemcoo.ground.bindings": "%s 刹车 · %s 手刹漂移",
   "hud.flymetothemcoo.unit.percent": "%",
   "hud.flymetothemcoo.unit.mps": "m/s",
   "hud.flymetothemcoo.unit.kmh": "km/h",
