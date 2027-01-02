@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.38（2027-01-02）**。对应 Fly Me to the Mcoo `26.91.168+26.2` 与公开 API 1.13。沿用载具包格式、定义 schema v4、协议 v4 和 SavedData v3。驾驶加力快捷键使用已有动作通道并按双方能力协商，见 §6.2–6.3。机库、双工坊与无框 HUD 要求客户端 HiOre ≥ `26.101.119+26.2`，专用服务器无需安装。
+> 状态：**v1.39（2027-01-02）**。对应 Fly Me to the Mcoo `26.91.169+26.2` 与公开 API 1.13。沿用载具包格式、定义 schema v4、协议 v4 和 SavedData v3。驾驶加力快捷键使用已有动作通道并按双方能力协商，见 §6.2–6.3。机库、双工坊与无框 HUD 要求客户端 HiOre ≥ `26.101.119+26.2`，专用服务器无需安装。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -330,6 +330,8 @@ config/flymetothemcoo/packs/<包名>_v<version>.zip
 
 - `boundingBoxes`：`BoundingBoxDescriptor` 数组，最多 64 项；每项 `{width,height,x,y,z}` 均为有限 float，`width/height > 0`。语义与 IA 一致：`x/y/z` 是相对载具原点的**中心偏移**。
 - 可选 `hitbox`：`{width,height}`，显式覆盖包络计算；用于模型外轮廓复杂或超大载具。
+- AIR 代理保持包定义的宽高。服务端和装有本模组的客户端将局部中心 `(0,height/2,0)` 按模型姿态转到世界空间，再建立轴对齐碰撞箱。飞行原点、座位和遥测坐标保持不变。方块扫掠使用前后两刻各自的箱底中心。
+- 触地时同时检查碰撞箱底面、随姿态转动的原上表面，以及自动提取碰撞体时记录的静态模型最高点。显式 `collision_box` 或模型提取失败时沿用包定义尺寸。此判定不逐帧追踪翼尖、螺旋桨或其他动画部件。
 - 统一 AABB 推导算法（`BoundingBoxDescriptor.computeUnified`）：
 
 ```text
@@ -2036,4 +2038,4 @@ public interface VehiclePhysicsSolverFactory {
 
 失控中按 FWD、RWD、AWD 的前后扭矩份额和差速锁分配驱动请求。四轮按各自支撑、路面、载荷和抓地上限计算实际牵引力与轮缘超速，每轮等效惯量取车重的 1.5%，超速上限 20 m/s。前轮牵引力沿实际转向投影，后轮沿车身纵轴，离地轮不贡献牵引力。持续给油允许车身从倒滑过零重新前进，不挂倒挡、不蓄力。轮缘超速降到 0.1 m/s 以下且车身稳定即可在行驶中恢复操控，无需等车身和轮胎停转。旧包未声明驱动布局时保留惯性滑行。逐轮反馈独立，车包 `wheel_spin` 仍为共用动画通道。
 
-*v1.38（2027-01-02）*
+*v1.39（2027-01-02）*

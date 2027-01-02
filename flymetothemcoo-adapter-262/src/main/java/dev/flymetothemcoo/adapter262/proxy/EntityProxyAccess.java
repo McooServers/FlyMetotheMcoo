@@ -8,7 +8,7 @@ import net.minecraft.world.entity.EntityDimensions;
  * registering custom {@code EntityType}s.
  */
 public interface EntityProxyAccess {
-    void flyme$setCustomDimensions(float width, float height, float eyeHeight);
+    void flyme$setCustomDimensions(float width, float height, float eyeHeight, boolean air);
 
     boolean flyme$hasCustomDimensions();
 

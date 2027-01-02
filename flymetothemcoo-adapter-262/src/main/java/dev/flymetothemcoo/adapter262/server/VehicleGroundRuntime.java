@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.physics.AirHitbox;
 import dev.flymetothemcoo.core.physics.AxleGrip;
 import dev.flymetothemcoo.core.physics.GroundImpactRules;
 import dev.flymetothemcoo.core.physics.GroundMoveResolver;
@@ -68,6 +69,7 @@ final class VehicleGroundRuntime {
     private double groundSampleZ;
     private int groundSampleRecheck;
     private int terrainScanX;
+    private final AirHitbox airBox = new AirHitbox();
     private int terrainScanZ;
     private ServerLevel terrainScanLevel;
     /** One-chunk cache shared by the four-wheel and step terrain probes (no per-block map lookups). */
@@ -135,8 +137,16 @@ final class VehicleGroundRuntime {
 
     double sampleTerrainHeight(ServerLevel level) {
         VehiclePhysicsSolver solver = runtime.solver();
-        int blockX = Mth.floor(solver.x());
-        int blockZ = Mth.floor(solver.z());
+        double x = solver.x(), y = solver.y(), z = solver.z();
+        if (runtime.definition().isAir()) {
+            var hitbox = runtime.definition().hitbox();
+            airBox.update(hitbox.height(), solver.yaw(), solver.pitch(), solver.roll());
+            x += airBox.x;
+            y += airBox.y;
+            z += airBox.z;
+        }
+        int blockX = Mth.floor(x);
+        int blockZ = Mth.floor(z);
         // One chunk-table lookup replaces the previous hasChunk + getHeight pair. getChunkNow
         // never forces generation, so an unloaded column still falls back to minY immediately.
         LevelChunk chunk = level.getChunkSource().getChunkNow(blockX >> 4, blockZ >> 4);
@@ -153,7 +163,7 @@ final class VehicleGroundRuntime {
         terrainScanX = blockX;
         terrainScanZ = blockZ;
         terrainScanLevel = level;
-        return GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop, terrainProbe,
+        return GroundScan.findExactSupportTop(y, level.getMinY(), columnTop, terrainProbe,
                 GroundScan.OVERHEAD_MARGIN, true);
     }
 
