@@ -53,7 +53,7 @@
 
 | 项目 | 类型 | 一句话简介 |
 | :--- | :--- | :--- |
-| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | Minecraft Fabric 下的 Ore 风格 UI 库；用于机库、双工坊和无框驾驶仪表（需 `>= 26.101.119+26.2`，服务端无需安装） |
+| [HiOre](https://github.com/McooServers/HiOre) | 客户端可选前置（LGPL-3.0-only） | 面向 Minecraft Java Edition 26.2（Fabric）的原生 UI 前端框架，为机库、双工坊和无框驾驶仪表提供支持（需 `>= 26.101.119+26.2`，服务端无需安装） |
 | [Mcoo Like Jagger](https://github.com/RSEGordon/Mcoo-Like-Jagger) | 客户端附属 | 面向本平台的特技飞控与地面高级驾驶附属，提供特技轴操纵、辅助回正、悬停、漂移控制与跟踪镜头 |
 | [Mcoo Flight Simulator](https://github.com/RSDPolarbear/Mcoo-Flight-Simulator) | 生态附属 | 提供 Minecraft 模拟飞行相关的插件与扩展支持 |
 | [Clair de Mcoo](https://github.com/RSEGordon/Clair-de-Mcoo) | 客户端光影附属 | 面向 Fabric 与 Iris 的光影视觉增强附属，提供体积光、PBR 反射、折射与飞行尾迹效果 |
