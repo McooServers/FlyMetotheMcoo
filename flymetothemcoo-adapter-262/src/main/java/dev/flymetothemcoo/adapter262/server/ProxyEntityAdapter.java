@@ -56,7 +56,7 @@ public interface ProxyEntityAdapter {
         SeatCameraConfig seat = definition.seatCamera();
         EntityProxyAccess access = (EntityProxyAccess) entity;
         float eyeHeight = seat.eyeHeight() > 0f ? seat.eyeHeight() : hitbox.eyeHeight();
-        access.flyme$setCustomDimensions(hitbox.width(), hitbox.height(), eyeHeight);
+        access.flyme$setCustomDimensions(hitbox.width(), hitbox.height(), eyeHeight, definition.isAir());
         access.flyme$setSeatOffset(seat.seatX(), seat.seatY(), seat.seatZ());
         entity.refreshDimensions();
         entity.blocksBuilding = true;

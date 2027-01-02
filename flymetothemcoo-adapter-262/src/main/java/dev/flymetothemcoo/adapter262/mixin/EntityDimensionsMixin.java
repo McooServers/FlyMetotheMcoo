@@ -3,10 +3,12 @@ package dev.flymetothemcoo.adapter262.mixin;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
 import dev.flymetothemcoo.core.ia.SeatTransform;
+import dev.flymetothemcoo.core.physics.AirHitbox;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -26,6 +28,9 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
 
     @Unique
     private EntityDimensions flyme$customDimensions;
+
+    @Unique
+    private AirHitbox flyme$airBox;
 
     @Unique
     private boolean flyme$hasCustomSeat;
@@ -58,8 +63,12 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
     private int flyme$lastSeatYawTick = Integer.MIN_VALUE;
 
     @Override
-    public void flyme$setCustomDimensions(float width, float height, float eyeHeight) {
+    public void flyme$setCustomDimensions(float width, float height, float eyeHeight, boolean air) {
         this.flyme$customDimensions = EntityDimensions.fixed(width, height).withEyeHeight(eyeHeight);
+        flyme$airBox = air ? new AirHitbox() : null;
+        if (air && flyme$hasAttitude) {
+            flyme$airBox.update(height, flyme$flightYaw, flyme$flightPitch, flyme$flightRoll);
+        }
     }
 
     @Override
@@ -107,6 +116,26 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
         this.flyme$flightPitch = pitch;
         this.flyme$flightRoll = roll;
         this.flyme$hasAttitude = true;
+        if (flyme$airBox != null) {
+            flyme$airBox.update(flyme$customDimensions.height(), yaw, pitch, roll);
+            Entity self = (Entity) (Object) this;
+            self.setBoundingBox(flyme$airBounds(self.position()));
+        }
+    }
+
+    @Unique
+    private AABB flyme$airBounds(Vec3 pos) {
+        return flyme$customDimensions.makeBoundingBox(pos.x + flyme$airBox.x,
+                pos.y + flyme$airBox.y, pos.z + flyme$airBox.z);
+    }
+
+    // Vanilla can rebuild the box after the attitude update, including during interpolation.
+    @Inject(method = "makeBoundingBox(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/AABB;",
+            at = @At("HEAD"), cancellable = true)
+    private void flyme$airBoundsAt(Vec3 pos, CallbackInfoReturnable<AABB> cir) {
+        if (flyme$airBox != null) {
+            cir.setReturnValue(flyme$airBounds(pos));
+        }
     }
 
     @Override

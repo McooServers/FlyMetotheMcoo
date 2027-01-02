@@ -2,6 +2,7 @@ package dev.flymetothemcoo.core.pack;
 
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.ia.ModelConfig;
+import dev.flymetothemcoo.core.physics.AirHitbox;
 import dev.flymetothemcoo.core.physics.VehicleCollisionBox;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -78,7 +79,15 @@ public final class BBModelCollisionExtractor {
                     ? airCore(parsed.geometry, parsed.whole)
                     : type == VehicleType.GROUND
                     ? groundBody(parsed.whole) : parsed.whole;
-            return toVehicleBox(envelope, modelConfig);
+            VehicleCollisionBox body = toVehicleBox(envelope, modelConfig);
+            if (type != VehicleType.AIR) {
+                return body;
+            }
+            // Retain the static roof for inverted ground contact without enlarging the
+            // compact vehicle-pair collider or parsing the model again during flight.
+            return new VehicleCollisionBox(body.centerX(), body.centerY(), body.centerZ(),
+                    body.halfWidth(), body.halfHeight(), body.halfLength(),
+                    roof(parsed, modelConfig));
         } catch (StackOverflowError | RuntimeException failure) {
             // Iron rule 4: a broken model is isolated and the pack still loads on its hitbox.
             return fallback;
@@ -104,6 +113,32 @@ public final class BBModelCollisionExtractor {
         } catch (StackOverflowError | RuntimeException failure) {
             return null;
         }
+    }
+
+    private static AirHitbox.Roof roof(ParsedModel model, ModelConfig config) {
+        double scale = config == null ? 1 : config.scale();
+        double yaw = config == null ? 0 : Math.toRadians(config.yawOffset());
+        var origin = config == null ? null : config.originOffset();
+        double top = model.whole.maxY * scale + (origin == null ? 0 : origin.y());
+        if (!(top > 0 && top <= VehicleCollisionBox.MAX_CENTER_OFFSET)) return null;
+        double cos = scale * Math.cos(yaw), sin = scale * Math.sin(yaw);
+        double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        for (Geometry part : model.geometry) {
+            if (part.bounds.maxY < model.whole.maxY - 1e-6) continue;
+            for (int i = 0; i < part.count; i++) {
+                if (part.ys[i] < model.whole.maxY - 1e-6) continue;
+                double x = part.xs[i] * cos + part.zs[i] * sin + (origin == null ? 0 : origin.x());
+                double z = part.zs[i] * cos - part.xs[i] * sin + (origin == null ? 0 : origin.z());
+                if (!(Math.abs(x) <= VehicleCollisionBox.MAX_HALF_EXTENT
+                        && Math.abs(z) <= VehicleCollisionBox.MAX_HALF_EXTENT)) continue;
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minZ = Math.min(minZ, z);
+                maxZ = Math.max(maxZ, z);
+            }
+        }
+        return minX <= maxX ? new AirHitbox.Roof(minX, maxX, top, minZ, maxZ) : null;
     }
 
     private static Bounds groundBody(Bounds whole) {

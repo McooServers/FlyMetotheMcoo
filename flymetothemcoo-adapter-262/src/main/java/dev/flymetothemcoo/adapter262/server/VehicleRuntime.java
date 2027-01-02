@@ -283,6 +283,9 @@ public final class VehicleRuntime {
         if (definition != null) {
             this.definition = definition;
             this.collisionBox = definition.effectiveCollisionBox();
+            if (solver instanceof AirPhysicsSolver air) {
+                air.configureHitbox(definition);
+            }
         }
         GroundPhysicsConfig effective = TuningResolver.resolveGround(definition, tuning);
         this.effectiveGroundPhysics = effective;
@@ -528,7 +531,7 @@ public final class VehicleRuntime {
             actuators.autoCloseDoorsOnEngineStart();
         }
         double fallHeight = ground.updateFallHeight(previousY, wasOnGround);
-        collision.resolve(level, previousX, previousY, previousZ, previousYaw, previousVy,
+        collision.resolve(level, previousX, previousY, previousZ, previousYaw, previousPitch, previousRoll, previousVy,
                 wasOnGround, fallHeight);
         collisionMovedThisTick = Math.abs(solver.x() - previousX)
                 + Math.abs(solver.y() - previousY)

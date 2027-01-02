@@ -109,7 +109,7 @@ class MixinUpgradeContractTest {
                 }
             }
         }
-        assertEquals(35, injectionCount, "expected 35 mixin injection/accessor points");
+        assertEquals(36, injectionCount, "expected 36 mixin injection/accessor points");
     }
 
     private static int countInjections(String source) {
@@ -128,6 +128,8 @@ class MixinUpgradeContractTest {
                 "net.minecraft.world.entity.Entity");
         assertMethod("net.minecraft.world.entity.Entity", "getDimensions",
                 "net.minecraft.world.entity.Pose");
+        assertMethod("net.minecraft.world.entity.Entity", "makeBoundingBox",
+                "net.minecraft.world.phys.Vec3");
         assertMethod("net.minecraft.world.entity.Entity", "positionRider",
                 "net.minecraft.world.entity.Entity",
                 "net.minecraft.world.entity.Entity$MoveFunction");

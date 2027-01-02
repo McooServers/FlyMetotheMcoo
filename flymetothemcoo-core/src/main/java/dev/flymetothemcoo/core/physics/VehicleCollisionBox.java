@@ -21,7 +21,14 @@ public record VehicleCollisionBox(
         float centerZ,
         float halfWidth,
         float halfHeight,
-        float halfLength) {
+        float halfLength,
+        AirHitbox.Roof roof) {
+
+    /** Explicit or fallback boxes have no separately measured roof above the hitbox. */
+    public VehicleCollisionBox(float centerX, float centerY, float centerZ,
+                               float halfWidth, float halfHeight, float halfLength) {
+        this(centerX, centerY, centerZ, halfWidth, halfHeight, halfLength, null);
+    }
 
     /** Smallest accepted half extent; a box is never thinner than half a block. */
     public static final float MIN_HALF_EXTENT = 0.25f;

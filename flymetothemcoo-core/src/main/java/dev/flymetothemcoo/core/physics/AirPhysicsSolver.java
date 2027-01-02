@@ -134,6 +134,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     /** Immutable fixed-wing simcade configuration; inferred for legacy packs. */
     private FixedWingAeroConfig aeroConfig;
+    private float hitboxWidth;
+    private float hitboxHeight;
+    private AirHitbox.Roof roof;
     /** Reusable fixed-wing rate/telemetry state: zero allocation in the 20 Hz hot path. */
     private final FixedWingAeroState aeroState = new FixedWingAeroState();
     /** Explicit assist override used by tests; {@code null} follows {@code !advanced}. */
@@ -195,6 +198,14 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 definition.afterburner(), definition.blocksPerFuel(),
                 definition.engineReactionSpeed());
         this.aeroConfig = definition.aero();
+        configureHitbox(definition);
+    }
+
+    /** Also called on pack reload. Standalone simulations without a definition use a point. */
+    public void configureHitbox(VehicleDefinition definition) {
+        hitboxWidth = definition.hitbox().width();
+        hitboxHeight = definition.hitbox().height();
+        roof = definition.collisionBox() == null ? null : definition.collisionBox().roof();
     }
 
     public AirPhysicsSolver(VehicleProperties properties, String flightProfile, float fuelCapacity,
@@ -565,7 +576,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             }
         }
 
-        double groundY = input.groundY();
+        // Use the attitude after this tick's control integration, including in-place rolls.
+        double groundY = input.groundY() + AirHitbox.clearance(
+                hitboxWidth, hitboxHeight, roof, pitch, roll);
         if (Double.isFinite(groundY) && y <= groundY) {
             y = groundY;
             if (velocityY < 0.0) {

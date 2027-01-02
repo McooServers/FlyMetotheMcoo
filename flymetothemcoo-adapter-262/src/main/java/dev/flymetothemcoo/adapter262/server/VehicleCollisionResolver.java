@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.physics.AirHitbox;
 import dev.flymetothemcoo.core.physics.GroundImpactRules;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
@@ -30,6 +31,8 @@ final class VehicleCollisionResolver {
     private final VehicleRuntime runtime;
     private final VehicleCollisionQuery query = new VehicleCollisionQuery();
     private final SweptBlockCollision.Result collisionResult = new SweptBlockCollision.Result();
+    private final AirHitbox previousBox = new AirHitbox();
+    private final AirHitbox currentBox = new AirHitbox();
     private final GroundStepResolver.Result stepResult = new GroundStepResolver.Result();
     private int collisionDamageCooldownTicks;
 
@@ -59,6 +62,13 @@ final class VehicleCollisionResolver {
         var hitbox = runtime.definition().hitbox();
         float width = Math.max(0.1f, hitbox.width());
         float height = Math.max(0.1f, hitbox.height());
+        if (runtime.definition().isAir()) {
+            var solver = runtime.solver();
+            currentBox.update(height, solver.yaw(), solver.pitch(), solver.roll());
+            x += currentBox.x;
+            y += currentBox.y;
+            z += currentBox.z;
+        }
         double half = Math.max(SweptBlockCollision.MIN_HALF_WIDTH,
                 width * 0.5 - SweptBlockCollision.BODY_DEFLATE);
         double topOffset = Math.max(SweptBlockCollision.MIN_BODY_TOP,
@@ -85,7 +95,8 @@ final class VehicleCollisionResolver {
      * sweep still falls through to the {@code verticalSlamMps} damage path.</p>
      */
     void resolve(ServerLevel level, double previousX, double previousY, double previousZ,
-                 float previousYaw, double previousVy, boolean wasOnGround, double fallHeight) {
+                 float previousYaw, float previousPitch, float previousRoll,
+                 double previousVy, boolean wasOnGround, double fallHeight) {
         VehicleDefinition definition = runtime.definition();
         VehiclePhysicsSolver solver = runtime.solver();
         GroundPhysicsConfig ground = runtime.effectiveGroundPhysics();
@@ -110,9 +121,23 @@ final class VehicleCollisionResolver {
         // built without effective ground physics.
         boolean profiled = VehicleRuntimeProfiler.enabled();
         long collisionStart = profiled ? System.nanoTime() : 0L;
-        SweptBlockCollision.resolve(query, query,
-                previousX, previousY, previousZ, nextX, nextY, nextZ,
-                width, height, solver.onGround(), collisionResult);
+        if (definition.isAir()) {
+            previousBox.update(height, previousYaw, previousPitch, previousRoll);
+            currentBox.update(height, solver.yaw(), solver.pitch(), solver.roll());
+            // A roll can move the box even if the solver origin remains stationary.
+            SweptBlockCollision.resolve(query, query,
+                    previousX + previousBox.x, previousY + previousBox.y, previousZ + previousBox.z,
+                    nextX + currentBox.x, nextY + currentBox.y, nextZ + currentBox.z,
+                    width, height, solver.onGround(), collisionResult);
+            // The solver, seat, rendering and network all use the unshifted model origin.
+            collisionResult.resolvedX -= currentBox.x;
+            collisionResult.resolvedY -= currentBox.y;
+            collisionResult.resolvedZ -= currentBox.z;
+        } else {
+            SweptBlockCollision.resolve(query, query,
+                    previousX, previousY, previousZ, nextX, nextY, nextZ,
+                    width, height, solver.onGround(), collisionResult);
+        }
         if (profiled) {
             VehicleRuntimeProfiler.recordCollision(collisionResult.outcome,
                     System.nanoTime() - collisionStart, collisionResult.blockedX,

@@ -166,7 +166,7 @@ final class ClientProxyPacketApplier {
     static void applyConfigToEntity(Entity entity, ProxyConfigPayload config) {
         EntityProxyAccess access = (EntityProxyAccess) entity;
         float eyeHeight = config.eyeHeight() > 0f ? config.eyeHeight() : config.hitboxHeight() * 0.85f;
-        access.flyme$setCustomDimensions(config.hitboxWidth(), config.hitboxHeight(), eyeHeight);
+        access.flyme$setCustomDimensions(config.hitboxWidth(), config.hitboxHeight(), eyeHeight, config.airplane());
         access.flyme$setSeatOffset(config.seatX(), config.seatY(), config.seatZ());
         entity.refreshDimensions();
         entity.blocksBuilding = true;
