@@ -87,6 +87,13 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、GUI 图标等）
 
 本项目 **GPL-3.0-only**（复用 IA 代码/模型），发布必须含 `LICENSE`、`NOTICE`、完整对应源码与署名；HiOre **LGPL-3.0-only**：通用预览控件/接口留 HiOre，IA 派生模型解析/渲染留本项目，**严禁反向复制进 HiOre**；打包策略与 `fabric.mod.json`、`NOTICE` 一致；`README.md` 只写安装、使用、兼容与免责声明。
 
+### 铁律十三：使用参考资料或参考项目时立即登记到 REFERENCE.md
+
+- **每次在调研、设计、开发、排障、测试、载具包制作或发布中实际参考资料或项目时，必须立即更新仓库根目录 [REFERENCE.md](REFERENCE.md)，随相关改动一起提交。** 所有后续对话均须主动执行，无需用户提醒，禁止拖到发布前集中补录。
+- 在对应章节写明**资料或项目名称、可核验的原始链接、在 FMM 中的具体用途**。优先链接官方文档、原始仓库或论文原文。已有条目就地补充新用途或修正链接，内容相同则不重复登记。
+- 区分设计参考、依赖、代码移植和素材复用。涉及代码或素材复用时，注明作者、版本或提交、许可及改动范围，并按需同步 `NOTICE` 和包内署名。
+- 遵守保密要求。不可公开的来源仅在本地 `docs/evidence/` 留存允许记录的信息，禁止将私人对话、内部地址、本机路径或凭据写入公开文档。没有公开链接时不得编造。
+
 ## 4. 执行流与提交前自检
 
 1. **Context Load**：`PLAN.md` 当前阶段 → `REQUIREMENTS.md` 对应 FR/决策 → GUI 预览 `HIORE_MODEL_PREVIEW.md`。
@@ -96,6 +103,8 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、GUI 图标等）
 5. **Sync & Docs**：用户可见功能/决策变更须同提交更新 `PLAN.md` 与 `REQUIREMENTS.md`；提交前 `docsCheck` 通过。
 
 **提交前自检**：零 registry 污染且未装客户端无 payload；客户端不能直接改状态且路径/大小/频率/权限/归属校验齐全；配置驱动、无具体载具分支且 reload 原子隔离；代理 NoAI/NoGravity/Silent/Invulnerable/noPhysics/持久化；无 raw OpenGL 且 HiOre 通用层未被 GPL/IA 污染；许可/打包/README 边界一致；`PLAN.md` 已同步且 `docsCheck` 通过。
+
+**参考来源自检**：按铁律十三逐项核对本轮使用的参考资料与项目，确认 `REFERENCE.md` 无遗漏，新增或变更的链接指向正确来源，相关更新已纳入本次提交。
 
 ## 5. 反模式
 
@@ -112,7 +121,7 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、GUI 图标等）
 
 - **GitHub**：远程 `https://github.com/McooServers/FlyMetotheMcoo.git`；推送失败立即切 SSH。每个可验证阶段/非平凡变更后检查 `git status` 与 `.gitignore`，不提交 `.research/`、`build/`、`run/`、`.gradle/`、`.arts/`、`.codeartsdoer/`、`.security/`、日志或密钥。除 `AGENTS.md` 外的内部开发约束与过程文档（`PLAN.md`、`REQUIREMENTS.md`、`GUI_DESIGN_MAPPING.md`、`HIORE_MODEL_PREVIEW.md`、`GEMINI.md`、`docs/archive/`、`docs/evidence/`）仅本地保留、不提交 Git 仓库；再 commit/push 到 `origin` 当前分支。网络不可用时先本地 commit 并在 `PLAN.md` 记录“已提交未推送”。
 - **经验登记**：修复构建/API/渲染/网络/持久化/许可/兼容问题须留**现象 / 根因 / 修复 / 验证**四段记录；有 `alioth` 时当次登记，否则写入 `docs/evidence/` 或提交说明。
-- **发布流程**：“执行发布流程” = 代码与文档远程同步 + GitHub Release + 更新 Wiki，并核验远端结果。从 `gradle.properties` 读版本并同步 `README.md`/`PLAN.md`/需求规格；通过单测、`docsCheck`、构件校验后提交推送并创建 `v<mod_version>` 标签，从标签构建安装 JAR、API 及源码/Javadoc、完整源码与示例包（**所有示例载具包 ZIP 文件名必须携带与 `manifest.json` 一致的 `_v<version>` 版本号**），校验许可/版本/清单/SHA-256 后发布。
+- **发布流程**：“执行发布流程” = 代码与文档远程同步 + GitHub Release + 更新 Wiki，并核验远端结果。从 `gradle.properties` 读版本并同步 `README.md`/`PLAN.md`/需求规格。打标签前复核 `REFERENCE.md` 的来源链接、分发范围与 `NOTICE`、示例包署名是否一致。通过单测、`docsCheck`、构件校验后提交推送并创建 `v<mod_version>` 标签，从标签构建安装 JAR、API 及源码/Javadoc、完整源码与示例包（**所有示例载具包 ZIP 文件名必须携带与 `manifest.json` 一致的 `_v<version>` 版本号**），校验许可/版本/清单/SHA-256 后发布。
 - **测试流程**：“执行测试流程” = 构建或核对当前 `gradle.properties` 版本对应的最新 `standaloneJar`（`flymetothemcoo-adapter-262/build/libs/flymetothemcoo-<mod_version>-standalone.jar`），清理 `.research/live-test-server/mods/` 与 `.research/live-test-client/mods/` 中的旧版 `flymetothemcoo-*.jar`，将最新 `standaloneJar` 复制到双端并重命名为 `flymetothemcoo-<mod_version>.jar`，校验三方 SHA-256 一致（若本轮改动涉及载具包，同时确认测试服 `config/flymetothemcoo/packs/` 已同步新版包），随后结合本轮实际改动给出精炼、可执行的人工实机测试重点清单。
 - **本地包同步**：包新增/变更后**必须**及时将新版本载具包放入 `D:\WorkSpace\FlyMetotheMcoo\载具包`（仓库根 `载具包/`，受 `.gitignore` 排除）；**所有新/更新包必须使用 `<包名>_v<version>.zip` 外部文件名（与包内 `manifest.json` 的 `"version"` 严格一致），每次修改载具包无论用户是否提醒、无论是否在新对话均须立即递增版本号、同步放入 `D:\WorkSpace\FlyMetotheMcoo\载具包`、移除旧版本号文件并刷新 `SHA256SUMS.txt` 与 `载具包清单.md`**；包内路径、`pack_id`、定义 ID 遵循规格，现有英文/中文包均可直接加载。
 
