@@ -131,6 +131,11 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private int lateralBrakeTicks;
     private float roll;
     private boolean advanced;
+    // The block sweep can reject rotation after the velocity integrator has run.
+    private float previousYaw;
+    private float previousPitch;
+    private float previousRoll;
+    private AircraftAttitude previousBodyAttitude;
 
     /** Immutable fixed-wing simcade configuration; inferred for legacy packs. */
     private FixedWingAeroConfig aeroConfig;
@@ -386,8 +391,17 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     @Override
     public void step(VehiclePhysicsInput input) {
+        step(input, null);
+    }
+
+    /** The adapter can supply additional support columns for a displaced, inverted roof. */
+    public void step(VehiclePhysicsInput input, AirHitbox.SupportProbe terrain) {
         lastTickFuelConsumed = 0f;
         lastTickDistanceMoved = 0.0;
+        previousYaw = yaw;
+        previousPitch = pitch;
+        previousRoll = roll;
+        previousBodyAttitude = bodyAttitude;
 
         VehicleInput control = input.control();
         float throttle = clamp(control.throttle(), -1f, 1f);
@@ -576,24 +590,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             }
         }
 
-        // Use the attitude after this tick's control integration, including in-place rolls.
-        double groundY = input.groundY() + AirHitbox.clearance(
-                hitboxWidth, hitboxHeight, roof, pitch, roll);
-        if (Double.isFinite(groundY) && y <= groundY) {
-            y = groundY;
-            if (velocityY < 0.0) {
-                velocityY = 0.0;
-            }
-            contactGround();
-        } else {
-            onGround = false;
-        }
-        if (y > maxAltitudeY) {
-            y = maxAltitudeY;
-            if (velocityY > 0.0) {
-                velocityY = 0.0;
-            }
-        }
+        resolveSupport(input.groundY(), terrain, previousY, throttle);
 
         double deltaX = x - previousX;
         double deltaY = y - previousY;
@@ -631,6 +628,50 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             lastRawPitch = 0f;
         }
         tickCount++;
+    }
+
+    private void resolveSupport(double ground, AirHitbox.SupportProbe terrain, double previousY,
+                                float throttle) {
+        double floor = minimumOriginY(ground, terrain, previousY, yaw, pitch, roll);
+        boolean rotated = pitch != previousPitch || roll != previousRoll || yaw != previousYaw;
+        // A powered ship holds world Y while its nose levels. Follow only the loss of
+        // clearance on the same support, never a disappearing floor or a released launch.
+        boolean settling = rotated && spaceshipLimits != null && onGround
+                && throttle <= 0 && velocityY <= 0 && previousY > floor;
+        if (settling || (rotated && floor > maxAltitudeY)) {
+            double oldFloor = minimumOriginY(ground, terrain, previousY, previousYaw, previousPitch, previousRoll);
+            settling = settling && Math.abs(previousY - oldFloor) <= SweptBlockCollision.MOVE_EPSILON;
+            if (floor > maxAltitudeY && oldFloor <= maxAltitudeY) {
+                rejectRotation();
+                floor = oldFloor;
+            }
+        }
+        if (Double.isFinite(floor) && (y <= floor || settling)) {
+            y = Math.min(floor, maxAltitudeY);
+            velocityY = y >= maxAltitudeY ? 0 : Math.max(0, velocityY);
+            contactGround();
+        } else {
+            onGround = false;
+        }
+    }
+
+    private double minimumOriginY(double ground, AirHitbox.SupportProbe terrain, double previousY,
+                                  float testYaw, float testPitch, float testRoll) {
+        if (roof == null || terrain == null || !AirHitbox.inverted(testPitch, testRoll)) {
+            return ground + AirHitbox.clearance(hitboxWidth, hitboxHeight, roof, testPitch, testRoll);
+        }
+        double body = ground + AirHitbox.clearance(hitboxWidth, hitboxHeight, null, testPitch, testRoll);
+        return Math.max(body, roof.minimumOriginY(terrain, x, previousY, z,
+                testYaw, testPitch, testRoll, previousPitch, previousRoll));
+    }
+
+    /** Revert this tick's rotation when the body cannot fit below the altitude limit. */
+    public void rejectRotation() {
+        yaw = previousYaw;
+        pitch = previousPitch;
+        roll = previousRoll;
+        bodyAttitude = previousBodyAttitude;
+        if (isAirplane()) aeroState.reset();
     }
 
     private void updateRoll(VehicleInput control) {
@@ -1676,7 +1717,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             return;
         }
         x = resolvedX;
-        y = resolvedY;
+        y = Math.min(resolvedY, maxAltitudeY);
         z = resolvedZ;
         if (spaceshipLimits != null && shipDrive != 0 && (dampVx == 0 || dampVz == 0)) {
             blockedDrive = pendingCut = shipDrive > 0 ? 1 : -1;
@@ -1685,6 +1726,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         velocityX *= clamp(dampVx, 0.0, 1.0);
         velocityY *= clamp(dampVy, 0.0, 1.0);
+        if (y >= maxAltitudeY) velocityY = Math.min(0, velocityY);
         velocityZ *= clamp(dampVz, 0.0, 1.0);
         if (grounded) contactGround();
         lastY = y;
@@ -1704,10 +1746,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             return;
         }
         x = newX;
-        y = newY;
+        y = Math.min(newY, maxAltitudeY);
         z = newZ;
         velocityX = newVx;
-        velocityY = newVy;
+        velocityY = y >= maxAltitudeY ? Math.min(0, newVy) : newVy;
         velocityZ = newVz;
         lastY = y;
         lastYInitialized = true;

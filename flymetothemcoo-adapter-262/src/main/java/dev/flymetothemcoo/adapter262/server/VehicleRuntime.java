@@ -273,18 +273,31 @@ public final class VehicleRuntime {
     }
 
     /**
-     * Recomputes the cached effective ground physics after a tuning change or a definition reload.
+     * Refreshes per-instance physics and any changed proxy dimensions on tuning or pack reload.
      *
      * <p>The running solver swaps to the new coefficients in place and retunes its suspension
      * springs without resetting the current travel, so a parked vehicle with a fresh tuning does
-     * not visibly snap. The caller is responsible for re-broadcasting the ground config payload.</p>
+     * not visibly snap. The caller re-broadcasts the config once the proxy is up to date.</p>
      */
     public void refreshEffectivePhysics(VehicleDefinition definition, VehicleTuning tuning) {
         if (definition != null) {
+            VehicleDefinition previous = this.definition;
+            boolean proxyChanged = !previous.hitbox().equals(definition.hitbox())
+                    || !previous.seatCamera().equals(definition.seatCamera())
+                    || previous.proxyBaby() != definition.proxyBaby();
             this.definition = definition;
             this.collisionBox = definition.effectiveCollisionBox();
             if (solver instanceof AirPhysicsSolver air) {
                 air.configureHitbox(definition);
+                if (previous.maxAltitudeY() != definition.maxAltitudeY()) {
+                    air.setMaxAltitudeY(definition.maxAltitudeY());
+                }
+            }
+            if (proxyChanged && proxy != null) {
+                ProxyEntityAdapter.forType(definition.type()).applyDefinition(proxy, definition, LOGGER);
+                // refreshDimensions can move a growing entity. Restore the authoritative
+                // origin and the updated, rotated box before the config is broadcast.
+                applyToEntity();
             }
         }
         GroundPhysicsConfig effective = TuningResolver.resolveGround(definition, tuning);
@@ -526,7 +539,11 @@ public final class VehicleRuntime {
             // already spinning must not reset the handling state or snap back to grip.
             ground.setDriftSpinEnabled(ServerConfig.get().driftSpin());
         }
-        solver.step(physicsInput);
+        if (solver instanceof AirPhysicsSolver air) {
+            air.step(physicsInput, ground);
+        } else {
+            solver.step(physicsInput);
+        }
         if (engineWasOff && solver.enginePower() >= 0.05f) {
             actuators.autoCloseDoorsOnEngineStart();
         }

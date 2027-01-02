@@ -10,11 +10,52 @@ public final class AirHitbox {
     public double y;
     public double z;
 
+    /** Highest support below a world point, or NaN when its column is unavailable. */
+    @FunctionalInterface
+    public interface SupportProbe {
+        double supportAt(double x, double fromY, double z);
+    }
+
+    static boolean inverted(float pitch, float roll) {
+        return Math.cos(Math.toRadians(pitch)) * Math.cos(Math.toRadians(roll)) < 0;
+    }
+
     /** Local bounds of the model's highest visible vertices, independent of the SAT core. */
     public record Roof(double minX, double maxX, double y, double minZ, double maxZ) {
         double clearance(double rightY, double upY, double forwardY) {
             return -upY * y - rightY * (rightY < 0 ? maxX : minX)
                     - forwardY * (forwardY < 0 ? maxZ : minZ);
+        }
+
+        /**
+         * Project the centre and corners in the same order as the seat. Each point has its
+         * own ground column. Start the vertical probe at its pre-step height, so a fast
+         * descent cannot skip the surface or mistake the bridge above the fin for ground.
+         */
+        double minimumOriginY(SupportProbe terrain, double x, double previousY, double z,
+                              float yaw, float pitch, float roll, float previousPitch, float previousRoll) {
+            double a = Math.toRadians(yaw), p = Math.toRadians(pitch), r = Math.toRadians(roll);
+            double ca = Math.cos(a), sa = Math.sin(a), cp = Math.cos(p), sp = Math.sin(p);
+            double cr = Math.cos(r), sr = Math.sin(r);
+            double oldP = Math.toRadians(previousPitch), oldR = Math.toRadians(previousRoll);
+            double oldRight = Math.cos(oldP) * Math.sin(oldR);
+            double oldUp = Math.cos(oldP) * Math.cos(oldR);
+            double oldForward = -Math.sin(oldP);
+            double floor = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < 5; i++) {
+                double lx = i == 4 ? (minX + maxX) * 0.5 : (i & 1) == 0 ? minX : maxX;
+                double lz = i == 4 ? (minZ + maxZ) * 0.5 : (i & 2) == 0 ? minZ : maxZ;
+                double side = lx * cr - y * sr;
+                double up = lx * sr + y * cr;
+                double forward = up * sp + lz * cp;
+                double fromY = previousY + lx * oldRight + y * oldUp + lz * oldForward;
+                double support = terrain.supportAt(x + side * ca - forward * sa, fromY,
+                        z + side * sa + forward * ca);
+                if (Double.isFinite(support)) {
+                    floor = Math.max(floor, support - (up * cp - lz * sp));
+                }
+            }
+            return floor;
         }
     }
 

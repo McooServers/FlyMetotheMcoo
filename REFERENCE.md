@@ -52,6 +52,8 @@
 - `Concorde SST`（RSEGordon，用于大机身核心 OBB 提取与加力音效验证；启动与加力音轨分别源自 Wikimedia Commons 的 [Airbus A320 启动录音](https://commons.wikimedia.org/wiki/File:Start_einer_Airbus_A320_(Air_Berlin).oga)（Huhu Uet，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)）与 [GE F110-GE-100 试车录像](https://commons.wikimedia.org/wiki/File:General_Electric_F110-GE-100_-_177th_Fighter_Wing_gas_turbine_engine_testing.ogv)（Andrew Moseley / U.S. Air National Guard，公有领域））。
 - `Skylark S1`（Mcoo，用于特技固定翼验证；外形比例参考 Extra 300S POH 三视图，见 [Extra Aircraft 技术资料目录](https://extraaircraft.com/tech-service/)）。
 
+[倒飞触地修复 PR #17](https://github.com/McooServers/FlyMetotheMcoo/pull/17)（RSEGordon）记录了 T-65B 与 Skylark S1 的倒置触地对照。本项目沿用这两个本地样包复测起降、机顶净空与尾鳍下方的台阶。测试资产不随模组分发。
+
 ## 飞行控制
 
 飞行手册用来解释现象，游戏和模拟器用来比较操控感。FMM 的参数按每秒 20 次物理更新调试，载具包字段见[规格](VEHICLE_PACK_SPEC.md)第 4.5.11–4.5.14 节。

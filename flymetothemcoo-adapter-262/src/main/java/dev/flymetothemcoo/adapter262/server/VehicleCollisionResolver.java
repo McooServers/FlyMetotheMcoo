@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.server;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.physics.AirHitbox;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundImpactRules;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
@@ -64,6 +65,9 @@ final class VehicleCollisionResolver {
         float height = Math.max(0.1f, hitbox.height());
         if (runtime.definition().isAir()) {
             var solver = runtime.solver();
+            if (y > solver.maxAltitudeY()) {
+                return false;
+            }
             currentBox.update(height, solver.yaw(), solver.pitch(), solver.roll());
             x += currentBox.x;
             y += currentBox.y;
@@ -123,16 +127,14 @@ final class VehicleCollisionResolver {
         long collisionStart = profiled ? System.nanoTime() : 0L;
         if (definition.isAir()) {
             previousBox.update(height, previousYaw, previousPitch, previousRoll);
-            currentBox.update(height, solver.yaw(), solver.pitch(), solver.roll());
-            // A roll can move the box even if the solver origin remains stationary.
-            SweptBlockCollision.resolve(query, query,
-                    previousX + previousBox.x, previousY + previousBox.y, previousZ + previousBox.z,
-                    nextX + currentBox.x, nextY + currentBox.y, nextZ + currentBox.z,
-                    width, height, solver.onGround(), collisionResult);
-            // The solver, seat, rendering and network all use the unshifted model origin.
-            collisionResult.resolvedX -= currentBox.x;
-            collisionResult.resolvedY -= currentBox.y;
-            collisionResult.resolvedZ -= currentBox.z;
+            sweepAir(solver, previousX, previousY, previousZ, width, height);
+            if (collisionResult.blockedY && collisionResult.resolvedY > solver.maxAltitudeY()
+                    && solver instanceof AirPhysicsSolver air) {
+                // A ledge outside the centre column can stop the feet. Retest the
+                // translation at the last valid attitude so the box clears the ledge.
+                air.rejectRotation();
+                sweepAir(solver, previousX, previousY, previousZ, width, height);
+            }
         } else {
             SweptBlockCollision.resolve(query, query,
                     previousX, previousY, previousZ, nextX, nextY, nextZ,
@@ -205,6 +207,19 @@ final class VehicleCollisionResolver {
             return;
         }
         applyImpactDamage(level, impactSpeedMps, height);
+    }
+
+    /** Sweep box feet even for an in-place roll, then return to model-origin coordinates. */
+    private void sweepAir(VehiclePhysicsSolver solver, double previousX, double previousY,
+                          double previousZ, float width, float height) {
+        currentBox.update(height, solver.yaw(), solver.pitch(), solver.roll());
+        SweptBlockCollision.resolve(query, query,
+                previousX + previousBox.x, previousY + previousBox.y, previousZ + previousBox.z,
+                solver.x() + currentBox.x, solver.y() + currentBox.y, solver.z() + currentBox.z,
+                width, height, solver.onGround(), collisionResult);
+        collisionResult.resolvedX -= currentBox.x;
+        collisionResult.resolvedY -= currentBox.y;
+        collisionResult.resolvedZ -= currentBox.z;
     }
 
     /** Applies health loss, cooldown and crash feedback for a validated impact speed. */

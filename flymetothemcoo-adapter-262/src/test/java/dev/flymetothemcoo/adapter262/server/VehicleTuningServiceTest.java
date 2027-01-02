@@ -41,6 +41,24 @@ import org.junit.jupiter.api.Test;
 class VehicleTuningServiceTest {
 
     @Test
+    void airReloadRejectsSeparationAboveTheNewLimitBeforeProbingBlocks() {
+        VehicleDefinition air = airDefinition();
+        VehicleInstance instance = storedInstance(UUID.randomUUID(), air.id());
+        VehicleRuntime runtime = new VehicleRuntime(null, instance, air);
+        VehicleDefinition replacement = new VehicleDefinition(air.id(), air.type(), "Test", "", "",
+                air.iaProperties(), false, 100, 1, 0, List.of(), List.of(), 100, 1, 80, 1,
+                air.proxyEntity(), true, "red", BoundingBoxDescriptor.UnifiedHitbox.of(2, 3),
+                List.of(), air.seatCamera());
+
+        runtime.refreshEffectivePhysics(replacement, instance.tuning());
+        assertEquals(80, runtime.maxAltitudeY());
+        assertFalse(runtime.collision().isPoseFree(null, 0, 80.1, 0));
+        runtime.setMaxAltitudeY(75);
+        runtime.refreshEffectivePhysics(replacement, instance.tuning());
+        assertEquals(75, runtime.maxAltitudeY(), "retuning must preserve the runtime limit");
+    }
+
+    @Test
     void switchingBackRestoresSavedGripWithoutReapplyingOrLeakingToAnotherCar() {
         UUID owner = UUID.randomUUID();
         VehicleDefinition definition = groundDefinition(defaultConfig());

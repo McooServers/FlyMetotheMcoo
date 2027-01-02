@@ -47,7 +47,7 @@ import org.slf4j.LoggerFactory;
  * (wheel heights, last ground sample, chunk palette cache, safe-pose context, water probe) so the
  * tick path keeps the exact zero-allocation behaviour of the original implementation.</p>
  */
-final class VehicleGroundRuntime {
+final class VehicleGroundRuntime implements AirHitbox.SupportProbe {
     private static final Logger LOGGER = LoggerFactory.getLogger(
             FlyMeToTheMcoo.MOD_ID + "/physics");
 
@@ -118,24 +118,14 @@ final class VehicleGroundRuntime {
      */
     double sampleGroundSupportHeight(ServerLevel level) {
         VehiclePhysicsSolver solver = runtime.solver();
-        int blockX = Mth.floor(solver.x());
-        int blockZ = Mth.floor(solver.z());
-        LevelChunk chunk = level.getChunkSource().getChunkNow(blockX >> 4, blockZ >> 4);
-        if (chunk == null) {
-            return Double.NaN;
-        }
-        int columnTop = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                blockX & 15, blockZ & 15) + 1;
-        terrainScanX = blockX;
-        terrainScanZ = blockZ;
         terrainScanLevel = level;
-        double top = GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop,
-                terrainProbe, GroundScan.OVERHEAD_MARGIN, true);
+        double top = supportAt(solver.x(), solver.y(), solver.z());
         // findExactSupportTop falls back to level.getMinY() when nothing solid supports the ship.
         return top <= level.getMinY() ? Double.NaN : top;
     }
 
     double sampleTerrainHeight(ServerLevel level) {
+        terrainScanLevel = level;
         VehiclePhysicsSolver solver = runtime.solver();
         double x = solver.x(), y = solver.y(), z = solver.z();
         if (runtime.definition().isAir()) {
@@ -145,13 +135,19 @@ final class VehicleGroundRuntime {
             y += airBox.y;
             z += airBox.z;
         }
+        double top = supportAt(x, y, z);
+        return Double.isFinite(top) ? top : level.getMinY();
+    }
+
+    @Override
+    public double supportAt(double x, double y, double z) {
+        ServerLevel level = terrainScanLevel;
         int blockX = Mth.floor(x);
         int blockZ = Mth.floor(z);
-        // One chunk-table lookup replaces the previous hasChunk + getHeight pair. getChunkNow
-        // never forces generation, so an unloaded column still falls back to minY immediately.
+        // Never generate or load a chunk solely to check an outlying tail.
         LevelChunk chunk = level.getChunkSource().getChunkNow(blockX >> 4, blockZ >> 4);
         if (chunk == null) {
-            return level.getMinY();
+            return Double.NaN;
         }
         // Level#getHeight adds +1 to LevelChunk#getHeight (first air Y above the highest blocking
         // block). GroundScan expects the Level#getHeight convention, so restore +1 here.
@@ -162,7 +158,10 @@ final class VehicleGroundRuntime {
         // overhead blocks pays for the exact downward scan.
         terrainScanX = blockX;
         terrainScanZ = blockZ;
-        terrainScanLevel = level;
+        terrainScanChunk = chunk;
+        terrainScanChunkLevel = level;
+        terrainScanChunkX = blockX >> 4;
+        terrainScanChunkZ = blockZ >> 4;
         return GroundScan.findExactSupportTop(y, level.getMinY(), columnTop, terrainProbe,
                 GroundScan.OVERHEAD_MARGIN, true);
     }

@@ -51,6 +51,37 @@ class AirHitboxTest {
     }
 
     @Test
+    void eachRoofPointFollowsYawAndUsesItsOwnColumnBelowABridge() {
+        var roof = new AirHitbox.Roof(-1, 1, 4, -8, -6);
+        for (float yaw : new float[] {0, 90, -90, 180}) {
+            var tip = SeatTransform.compute(0.5, 70, 0.5, yaw, 0, 180, 1, 4, -8, 0, 0, 0);
+            double floor = roof.minimumOriginY((x, fromY, z) -> {
+                assertEquals(66, fromY, 1e-7);
+                boolean raised = Math.floor(x) == Math.floor(tip.x()) && Math.floor(z) == Math.floor(tip.z());
+                int top = raised ? 65 : 64;
+                return GroundScan.findExactSupportTop(fromY, -64, 73,
+                        block -> block == 72 ? 73 : block == top - 1 ? top : Double.NaN,
+                        GroundScan.OVERHEAD_MARGIN, true);
+            }, 0.5, 70, 0.5, yaw, 0, 180, 0, 180);
+            assertEquals(69, floor, 1e-7);
+        }
+    }
+
+    @Test
+    void roofUsesPreviousHeightAndCurrentPositionWhenPitchChanges() {
+        var roof = new AirHitbox.Roof(1, 1, 4, -7, -7);
+        var before = SeatTransform.compute(0, 74, 0, 90, 10, 165, 1, 4, -7, 0, 0, 0);
+        var after = SeatTransform.compute(5, 0, 9, 91, -4, 170, 1, 4, -7, 0, 0, 0);
+        double floor = roof.minimumOriginY((x, fromY, z) -> {
+            assertEquals(before.y(), fromY, 1e-7);
+            assertEquals(after.x(), x, 1e-7);
+            assertEquals(after.z(), z, 1e-7);
+            return 65.5;
+        }, 5, 74, 9, 91, -4, 170, 10, 165);
+        assertEquals(65.5 - after.y(), floor, 1e-7);
+    }
+
+    @Test
     void tallFinKeepsItsLongitudinalOffsetAndPackTransform() {
         var config = new ModelConfig("fin.bbmodel", List.of(), 2, 48, 1, null,
                 90, new ModelConfig.OriginOffset(0, 1, -1), "", 1);
