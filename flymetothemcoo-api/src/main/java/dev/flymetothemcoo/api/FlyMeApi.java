@@ -982,7 +982,7 @@ public final class FlyMeApi {
     }
 
     /**
-     * Temporarily suppress just the five numeric rows for the local pilot. Call on the client
+     * Temporarily hide the local pilot's corner instruments. Call on the client
      * thread and release with true when disabling your overlay. Banners, sounds, MouseFlight
      * and saved player preferences are unaffected. Leaving the seat resets the override.
      * @param visible true to respect normal HUD settings, false to hide the numeric panel

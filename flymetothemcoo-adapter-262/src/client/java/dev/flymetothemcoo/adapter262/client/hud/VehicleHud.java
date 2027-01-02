@@ -153,7 +153,7 @@ public final class VehicleHud implements HudElement {
      * @param hudEnabled  player preference
      * @param panelVisible per-session override from {@code setVehicleHudPanelVisible}
      * @param corner      configured corner
-     * @return whether the five numeric rows may render
+     * @return whether the corner instruments may render
      */
     static boolean showCornerPanel(boolean hudEnabled, boolean panelVisible,
                                    VehicleHudState.Corner corner) {

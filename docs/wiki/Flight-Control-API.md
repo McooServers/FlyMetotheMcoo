@@ -62,7 +62,7 @@ public final class PilotOverlay {
 }
 ```
 
-`setVehicleHudPanelVisible(false)` 仅隐藏当前驾驶会话的五行数值，顶部警报、提示音与 MouseFlight 准星保持原有行为。传入 `true` 解除隐藏，仍尊重玩家的 HUD 开关和位置。换车、下机或断线自动释放，无需写配置。同一会话多个附属调用时以最后一次为准。
+`setVehicleHudPanelVisible(false)` 仅隐藏当前驾驶会话的角落仪表（含无框仪表和基础文字 HUD），顶部警报、提示音与 MouseFlight 准星保持原有行为。传入 `true` 解除隐藏，仍尊重玩家的 HUD 开关和位置。换车、下机或断线自动释放，无需写配置。同一会话多个附属调用时以最后一次为准。
 
 ## 引擎喷口与尾焰（API 1.4）
 

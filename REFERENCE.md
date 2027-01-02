@@ -30,7 +30,7 @@
 
 ## 公开示例包
 
-以 [v26.90.168+26.2 发行附件](https://github.com/McooServers/FlyMetotheMcoo/releases/tag/v26.90.168%2B26.2) 的 `public-example-packs.zip` 为核对基准。四个 ZIP 都由服主独立投放。主 Mod JAR 不含这些载具模型和贴图。
+本版 `26.91.168+26.2` 沿用以下四个公开示例。以 [v26.90.168+26.2 发行附件](https://github.com/McooServers/FlyMetotheMcoo/releases/tag/v26.90.168%2B26.2) 的 `public-example-packs.zip` 为核对基准。四个 ZIP 都由服主独立投放。主 Mod JAR 不含这些载具模型和贴图。
 
 | 示例包 | 作者与原始文件 | 许可与改动 |
 | --- | --- | --- |
