@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo 参考资料与致谢
 
-[本体来源](#本体来源) · [公开示例包](#公开示例包) · [飞行控制](#飞行控制) · [地面驾驶](#地面驾驶) · [机库与渲染](#机库与渲染) · [附属与联调](#附属与联调) · [开发文档](#开发文档) · [发布核对](#发布核对)
+[本体来源](#本体来源) · [公开示例包](#公开示例包) · [飞行控制](#飞行控制) · [地面驾驶](#地面驾驶) · [机库与渲染](#机库与渲染) · [驾驶 HUD](#驾驶-hud-设计参考) · [附属与联调](#附属与联调) · [开发文档](#开发文档) · [发布核对](#发布核对)
 
 本体与公开 API 采用 [GPL-3.0-only](LICENSE)，第三方声明见 [NOTICE](NOTICE)。前两节分别列出主 Mod 和独立载具包使用的代码与素材。后续章节按操控、渲染和附属开发列出设计参考与测试入口。安装与使用请看 [README](README.md) 和 [FMM Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)。
 
@@ -108,6 +108,19 @@
 - [Clair de Mcoo 的 Vision 面板](https://github.com/RSEGordon/Clair-de-Mcoo/releases/tag/v6.0.11)是机库玻璃效果的视觉参照。FMM 用 HiOre 绘制自己的面板和图标。车辆与光影联动可继续查阅 [Clair 光照与渲染参考文献](https://github.com/RSEGordon/Clair-de-Mcoo/blob/main/REFERENCE.md)。
 
 排查透明界面打开时的首帧闪黑，可对照 [Mcoo Lights Client 的修复记录](https://github.com/RSDPolarbear/Mcoo-Lights-Addition/releases/tag/v27.1.8)。FMM 的[机库入口](flymetothemcoo-adapter-262/src/client/java/dev/flymetothemcoo/adapter262/client/hiore/HiOreScreens.java)使用 `Gui.setScreen`，可重点检查这一帧是否仍绘制世界。
+
+### 驾驶 HUD 设计参考
+
+以下资料用于评估四角仪表的布局、信息层级和可读性。具体遥测字段以 [VehicleHud](flymetothemcoo-adapter-262/src/client/java/dev/flymetothemcoo/adapter262/client/hud/VehicleHud.java) 和[飞行](docs/wiki/Flight-Control-API.md)、[地面](docs/wiki/Ground-Vehicle-API.md)接口为准。
+
+| 设计问题 | 参考资料 | 在 FMM 中的用途 |
+| --- | --- | --- |
+| 飞行时先读什么 | [FlyByWire A32NX 主飞行显示器](https://docs.flybywiresim.com/pilots-corner/a32nx/a32nx-briefing/flight-deck/front/pfd/) · [微软模拟飞行 2024 外部 HUD 配置](https://docs.flightsimulator.com/msfs2024/retail/content-configuration/cfg-files/cockpit.cfg/) | 并列速度与高度，按机型显示垂直速度、总距或迎角。沿用 FMM 的 m/s 与世界 Y 坐标。 |
+| 驾驶时如何区分主次 | 《Gran Turismo 7》[比赛画面](https://www.gran-turismo.com/us/gt7/manual/race/02)与[多功能显示器](https://www.gran-turismo.com/us/gt7/manual/race/04) | 车速保持固定位置，驾驶状态与临时提示使用独立区域。 |
+| 四角与缩放 | [iRacing 组件编辑器](https://www.iracing.com/iracing-development-update-november-2025/) · [Forza Motorsport 视觉辅助](https://support.forza.net/hc/en-us/articles/46524064744851-Forza-Motorsport-Accessibility-Support) | 分开处理锚点、内缩、字号和底板对比度，切换角落时保持阅读顺序。 |
+| 动态背景下的辨识度 | Xbox 无障碍指南 [101 文字](https://docs.xbox.com/build/game-principles/accessibility/xag-deep-dives/xag-101-text-display) · [102 对比度](https://docs.xbox.com/zh-CN/build/game-principles/accessibility/xag-deep-dives/xag-102-contrast) · [117 动效](https://docs.xbox.com/build/game-principles/accessibility/xag-deep-dives/xag-117-visual-distractions-motion) | 在亮天、雪地和暗景检查普通文字与底板的对比度，目标至少 4.5∶1。告警保留符号和文字，并允许关闭闪动。 |
+| HUD 挂载与坐标 | HiOre [宿主架构](https://github.com/McooServers/HiOre/wiki/Architecture) · [六锚点布局](https://github.com/McooServers/HiOre/wiki/Components-Scrolling-Layout) · [26.98.119 宿主源码](https://github.com/McooServers/HiOre/blob/21e4cf0c832632ca541efb48e6a9e56f19fa8da2/hiore-adapter-262/src/main/java/dev/hiore/adapter262/HiOreHost.java) | 核对 `mountHud` 的绘制顺序、视口缩放、局部字体和卸载时机。 |
+| 画布边缘与窗口边缘 | [HudLayout](https://github.com/McooServers/HiOre/blob/21e4cf0c832632ca541efb48e6a9e56f19fa8da2/hiore-components/src/main/java/dev/hiore/components/layout/HudLayout.java) · [场景布局](https://github.com/McooServers/HiOre/blob/21e4cf0c832632ca541efb48e6a9e56f19fa8da2/hiore-adapter-262/src/main/java/dev/hiore/adapter262/SceneTickDriver.java) · [OreGuiScale](https://github.com/McooServers/HiOre/blob/21e4cf0c832632ca541efb48e6a9e56f19fa8da2/hiore-adapter-262/src/main/java/dev/hiore/adapter262/OreGuiScale.java) · [Fabric 挂载顺序](https://github.com/McooServers/HiOre/blob/21e4cf0c832632ca541efb48e6a9e56f19fa8da2/hiore-adapter-262/src/main/java/dev/hiore/adapter262/HiOreClientInit.java) | 区分画布锚点与实际视口。对照原版 HUD 占用区域，验证窗口缩放与聊天层遮挡。 |
 
 ## 附属与联调
 
