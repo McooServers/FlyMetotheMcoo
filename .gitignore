@@ -11,6 +11,7 @@ run/
 # Local IDE / agent state (may contain machine-specific or private data)
 .idea/
 .vscode/
+.agents/
 .arts/
 .codeartsdoer/
 .research/
